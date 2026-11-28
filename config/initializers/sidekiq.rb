@@ -60,8 +60,22 @@ else
   { url: ENV.fetch("REDIS_URL", "redis://localhost:6379/0") }
 end
 
+SidekiqUniqueJobs.configure do |config|
+  config.enabled = !Rails.env.test?
+end
+
 Sidekiq.configure_server do |config|
   config.redis = redis_config
+
+  config.client_middleware do |chain|
+    chain.add SidekiqUniqueJobs::Middleware::Client
+  end
+
+  config.server_middleware do |chain|
+    chain.add SidekiqUniqueJobs::Middleware::Server
+  end
+
+  SidekiqUniqueJobs::Server.configure(config)
 
   # Initialize auto-sync scheduler when Sidekiq server starts
   config.on(:startup) do
@@ -90,6 +104,10 @@ end
 
 Sidekiq.configure_client do |config|
   config.redis = redis_config
+
+  config.client_middleware do |chain|
+    chain.add SidekiqUniqueJobs::Middleware::Client
+  end
 end
 
 Sidekiq::Cron.configure do |config|

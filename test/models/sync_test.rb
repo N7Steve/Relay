@@ -255,6 +255,21 @@ class SyncTest < ActiveSupport::TestCase
     assert_equal "completed", sync.reload.status
   end
 
+  test "finalize_if_all_children_finalized runs perform_post_sync only once on concurrent child finalizations" do
+    family = families(:dylan_family)
+    parent = Sync.create!(syncable: family, status: :syncing)
+    Sync.create!(syncable: accounts(:depository), parent: parent, status: :completed)
+    Sync.create!(syncable: accounts(:connected), parent: parent, status: :completed)
+
+    Family.any_instance.expects(:perform_post_sync).once
+    Family.any_instance.expects(:broadcast_sync_complete).once
+
+    parent.finalize_if_all_children_finalized
+    parent.finalize_if_all_children_finalized
+
+    assert_equal "completed", parent.reload.status
+  end
+
   test "cancelling a running tree stales pending children and resolves the root to stale without post-sync" do
     family = families(:dylan_family)
     plaid_item = enable_banking_items(:one)

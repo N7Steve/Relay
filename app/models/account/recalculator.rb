@@ -6,7 +6,7 @@ class Account::Recalculator
   def recalculate(window_start_date: nil)
     ExternalAccess.locally do
       @account.transaction do
-        @account.lock! if @account.managed_portfolio?
+        @account.lock! if @account.managed_portfolio? || (@account.accountable.is_a?(Loan) && @account.accountable.interest_tracking?)
         Investment::ValueUpdate.refresh_adjustments!(@account)
         Loan::InterestLedger.refresh!(@account)
         strategy = @account.reverse_balance_history? ? :reverse : :forward

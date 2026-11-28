@@ -152,7 +152,9 @@ class RelayRepository(
         val cashFlow = async { optionalReport { this@RelayRepository.cashFlow(reportingMonthStart(end, startDay.await()), end) } }
         val history = async { optionalReport { netWorthSeries(range, end) } }
         val sheetResult = sheet.await()
-        sheetResult.exceptionOrNull()?.let { if (it is SessionExpiredException || (it is ApiException && it.status != 422)) throw it }
+        sheetResult.exceptionOrNull()?.let { error ->
+            if (error !is ApiException || error.status != 422) throw error
+        }
         // 422: Relay refuses to total amounts it cannot convert to the family currency.
         val sheetError = sheetResult.exceptionOrNull()?.let { "Faltan tipos de cambio para calcular el patrimonio en tu moneda principal." }
         val summary = Summary(accounts.await(), sheetResult.getOrNull(), sheetError, clock(), cashFlow.await(), history.await(),

@@ -17,6 +17,12 @@ export default class extends Controller {
   }
 
   disconnect() {
+    clearTimeout(this.timeout)
+    this.timeout = null
+    if (this.abortController) {
+      this.abortController.abort()
+      this.abortController = null
+    }
     if (this.cleanup) {
       this.cleanup()
       this.cleanup = null
@@ -45,20 +51,27 @@ export default class extends Controller {
     // Basic debounce using a simple timeout
     clearTimeout(this.timeout)
     this.timeout = setTimeout(async () => {
+      if (this.abortController) this.abortController.abort()
+      const controller = new AbortController()
+      this.abortController = controller
+
       try {
         const url = new URL(this.urlValue, window.location.origin)
         url.searchParams.append("account_id", accountId)
         url.searchParams.append("q", query)
 
         const response = await fetch(url.toString(), {
-          headers: { "Accept": "application/json" }
+          headers: { "Accept": "application/json" },
+          signal: controller.signal
         })
 
         if (!response.ok) throw new Error("Network response was not ok")
         
         const descriptions = await response.json()
+        if (controller.signal.aborted || !this.element.isConnected) return
         this.renderResults(descriptions)
       } catch (error) {
+        if (error.name === "AbortError") return
         console.error("Autocomplete fetch error:", error)
         this.hide()
       }

@@ -141,9 +141,9 @@ private fun NetWorthRange.description() = when (this) {
         if (flow == null) {
             WidgetMessage("No se pudo cargar el flujo del mes.")
         } else {
-            val income = flow.income.toBigDecimal()
-            val spending = flow.spending.toBigDecimal()
-            val net = flow.netSavings.toBigDecimal()
+            val income = flow.income.toBigDecimalOrNull() ?: BigDecimal.ZERO
+            val spending = flow.spending.toBigDecimalOrNull() ?: BigDecimal.ZERO
+            val net = flow.netSavings.toBigDecimalOrNull() ?: BigDecimal.ZERO
             val max = maxOf(income.abs(), spending.abs())
             MoneyBar("Ingresos", income, max, flow.currency, Relay.income)
             MoneyBar("Gastos", spending, max, flow.currency, Relay.magenta)
@@ -168,10 +168,10 @@ private fun NetWorthRange.description() = when (this) {
             flow == null -> WidgetMessage("No se pudieron cargar las categorías del mes.")
             rows.isEmpty() -> WidgetMessage("Este mes todavía no hay gastos por categoría.")
             else -> {
-                ShareBar(rows.map { (node, color) -> node.value.toBigDecimal() to color })
-                val max = rows.first().first.value.toBigDecimal()
+                ShareBar(rows.map { (node, color) -> (node.value.toBigDecimalOrNull() ?: BigDecimal.ZERO) to color })
+                val max = rows.first().first.value.toBigDecimalOrNull() ?: BigDecimal.ZERO
                 (if (expanded) rows else rows.take(5)).forEach { (row, color) ->
-                    MoneyBar(row.name, row.value.toBigDecimal(), max, flow.currency, color, dot = true)
+                    MoneyBar(row.name, row.value.toBigDecimalOrNull() ?: BigDecimal.ZERO, max, flow.currency, color, dot = true)
                 }
                 if (rows.size > 5) TextButton(onClick = { expanded = !expanded }) {
                     Text(if (expanded) "Ver menos" else "Ver todas las categorías")

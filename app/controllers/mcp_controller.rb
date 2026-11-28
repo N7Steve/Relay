@@ -85,7 +85,11 @@ class McpController < Api::V1::BaseController
       Current.reset
       return head :not_found unless Mcp::Configuration.enabled? && Mcp::Configuration.resource.present?
       return head :forbidden unless Mcp::Configuration.origin_allowed?(request.headers["Origin"])
-      rpc_error(-32600, "Request too large", :content_too_large) if request.content_length.to_i > MAX_BYTES
+      rpc_error(-32600, "Request too large", :content_too_large) if max_request_bytes && request.content_length.to_i > max_request_bytes
+    end
+
+    def max_request_bytes
+      MAX_BYTES
     end
 
     def authenticate_oauth

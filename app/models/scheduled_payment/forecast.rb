@@ -184,22 +184,29 @@ class ScheduledPayment::Forecast
         return unless entry
         return if entry.date <= start_date
 
-        return Event.new(date: entry.date, delta: -entry.amount, estimated: false, uncertainty: 0.to_d)
+        delta = convert_amount(-entry.amount, entry.currency)
+        return Event.new(date: entry.date, delta:, estimated: false, uncertainty: 0.to_d) if delta
+        return
       end
 
+      amount = convert_amount(payment.amount_for(date), payment.currency)
+      return unless amount
+
       delta = if payment.account_id == account.id
-        payment.income? ? payment.amount : -payment.amount
+        payment.income? ? amount : -amount
       else
-        converted_transfer_amount(payment)
+        amount
       end
       Event.new(
         date:, delta:, estimated: payment.amount_estimated?,
         uncertainty: ScheduledPayment::EstimateUncertainty.for(payment, before: start_date)
-      ) if delta
+      )
     end
 
-    def converted_transfer_amount(payment)
-      Money.new(payment.amount, payment.currency).exchange_to(account.currency, date: start_date).amount
+    def convert_amount(amount, from_currency)
+      return amount.to_d if from_currency == account.currency
+
+      Money.new(amount, from_currency).exchange_to(account.currency, date: start_date).amount
     rescue Money::ConversionError
       @conversion_failures += 1
       nil

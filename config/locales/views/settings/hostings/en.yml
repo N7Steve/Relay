@@ -23,11 +23,11 @@ en:
         invites: Invite Codes
         title: Instance settings
         danger_zone: Danger Zone
-        clear_cache: Clear data cache
-        clear_cache_warning: Clearing the data cache will remove all exchange rates, security prices, account balances, and other data. This will not delete accounts, transactions, categories, or other user-owned data.
+        clear_cache: Recalculate derived data
+        clear_cache_warning: Recalculating derived data queues a full family sync to refresh account balances without deleting stored exchange rates, security prices, holdings, accounts, or transactions.
         confirm_clear_cache:
-          title: Clear data cache?
-          body: Are you sure you want to clear the data cache? This will remove all exchange rates, security prices, account balances, and other data. This action cannot be undone.
+          title: Recalculate derived data?
+          body: Are you sure you want to recalculate derived account balances for this family? Stored exchange rates, security prices, holdings, accounts, and transactions will be preserved.
       brand_fetch_settings:
         enabled_label: Use Brandfetch
         enabled_description: Allow external logos. Your choice takes precedence over the legacy environment setting; a Client ID is still required.

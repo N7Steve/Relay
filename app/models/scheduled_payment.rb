@@ -167,7 +167,7 @@ class ScheduledPayment < ApplicationRecord
     sync_shared_expense = expense? && saved_change_to_shared_expense?
     ActiveRecord::Base.transaction do
       confirmed_spes.each do |spe|
-        if spe.entry.present?
+        if spe.entry.present? && !spe.entry.loan_contract_locked?
           # Solo sincronizar nombre (no importe, no currency, no fecha)
           spe.entry.update_columns(name: title, updated_at: Time.current)
 
@@ -188,7 +188,7 @@ class ScheduledPayment < ApplicationRecord
           end
         end
 
-        if spe.transfer_entry.present?
+        if spe.transfer_entry.present? && !spe.transfer_entry.loan_contract_locked?
           spe.transfer_entry.update_columns(name: title, updated_at: Time.current)
 
           if spe.transfer_entry.entryable.is_a?(Transaction)

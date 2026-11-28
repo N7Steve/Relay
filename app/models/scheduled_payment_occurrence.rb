@@ -36,7 +36,7 @@ class ScheduledPaymentOccurrence
   end
 
   def amount
-    confirmed? && entry.entry ? entry.entry.amount.abs : scheduled_payment.amount.abs
+    confirmed? && entry.entry ? entry.entry.amount.abs : scheduled_payment.amount_for(scheduled_date).abs
   end
 
   def currency

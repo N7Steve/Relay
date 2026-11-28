@@ -22,4 +22,30 @@ class McpFilesControllerTest < ActionDispatch::IntegrationTest
     saved&.each { |key, value| ENV[key] = value }
     %w[RELAY_MCP_ENABLED RELAY_MCP_URL RELAY_MCP_CLIENT_IDS].each { |key| ENV.delete(key) unless saved&.key?(key) }
   end
+
+  test "MCP file channel accepts binary uploads larger than the 256 KiB JSON-RPC limit" do
+    saved = ENV.to_h.slice("RELAY_MCP_ENABLED", "RELAY_MCP_URL", "RELAY_MCP_CLIENT_IDS")
+    ENV["RELAY_MCP_ENABLED"] = "true"
+    ENV["RELAY_MCP_URL"] = "https://relay.example/mcp"
+    client = Doorkeeper::Application.create!(name: "Large files client", redirect_uri: "https://client.example/callback", confidential: false, scopes: "read_write")
+    ENV["RELAY_MCP_CLIENT_IDS"] = client.uid
+    token = Doorkeeper::AccessToken.create!(application: client, resource_owner_id: users(:family_admin).id, scopes: "read_write", expires_in: 3600, mcp_resource: ENV["RELAY_MCP_URL"])
+
+    csv_body = "date,amount,name\n" + ("2026-10-01,10.00,Coffee\n" * 15_000)
+    large_csv = Tempfile.new([ "large", ".csv" ])
+    large_csv.write(csv_body)
+    large_csv.rewind
+    upload = Rack::Test::UploadedFile.new(large_csv.path, "text/csv", original_filename: "large.csv")
+
+    post "/mcp/files",
+      params: { file: upload, idempotency_key: "large-upload-1", sha256: Digest::SHA256.hexdigest(csv_body) },
+      headers: { "Authorization" => "Bearer #{token.plaintext_token}" }
+
+    assert_not_equal 413, response.status
+    assert_response :created
+  ensure
+    large_csv&.close!
+    saved&.each { |key, value| ENV[key] = value }
+    %w[RELAY_MCP_ENABLED RELAY_MCP_URL RELAY_MCP_CLIENT_IDS].each { |key| ENV.delete(key) unless saved&.key?(key) }
+  end
 end

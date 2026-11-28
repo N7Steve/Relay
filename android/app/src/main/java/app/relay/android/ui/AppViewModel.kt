@@ -231,7 +231,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun selectNetWorthRange(range: NetWorthRange) {
         worthJob?.cancel()
         worthLoading.value = true
-        worthJob = viewModelScope.launch {
+        lateinit var job: Job
+        job = viewModelScope.launch {
             try {
                 repository.loadNetWorth(range)
             } catch (error: CancellationException) {
@@ -239,9 +240,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: Throwable) {
                 noticeState.value = "No se pudo cargar la evolución del patrimonio: ${describe(error)}"
             } finally {
-                worthLoading.value = false
+                if (worthJob === job) worthLoading.value = false
             }
         }
+        worthJob = job
     }
 
     fun setDefaultAccount(accountId: String?) {

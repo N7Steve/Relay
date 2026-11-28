@@ -84,8 +84,9 @@ class Loan
       while day <= last
         if liquidation_set.include?(day)
           amount = (loan.daily_accrual? ? accrued : monthly_interest(period[:opening_balance], day)).round(currency_precision)
-          # A loan repaid early accrues nothing more; it gets no zero entries.
-          if amount.nonzero?
+          # A loan repaid early (or overpaid below zero) accrues nothing more;
+          # it gets no zero or negative interest entries.
+          if amount.positive?
             posted << [ day, amount ]
             @details[day] = detail_for(period, day)
             balance += amount
@@ -97,7 +98,7 @@ class Loan
         period = new_period(day, balance) if liquidation_set.include?(day)
         period[:opening_balance] ||= balance
 
-        if day >= origin && day < last
+        if day >= origin && day < last && balance.positive?
           rate = BigDecimal(resolver.accrual_rate_for(day).to_s)
           days_in_year = Date.leap?(day.year) ? 366 : 365
           accrued += balance * rate / 100 / days_in_year

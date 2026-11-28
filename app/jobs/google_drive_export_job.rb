@@ -3,7 +3,7 @@ require "digest"
 class GoogleDriveExportJob < ApplicationJob
   queue_as :default
   sidekiq_options lock: :until_executed,
-                  lock_args: ->(args) { [ args.first ] },
+                  lock_args: ->(args) { [ args.first.is_a?(Hash) ? args.first["arguments"]&.first : args.first ] },
                   on_conflict: :log
 
   def perform(schedule, triggered_by: "scheduled")

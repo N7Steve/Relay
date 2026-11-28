@@ -327,7 +327,7 @@ module Api
         # Find the access token associated with this refresh token
         access_token = Doorkeeper::AccessToken.by_refresh_token(refresh_token)
 
-        if access_token.nil? || access_token.revoked?
+        if access_token.nil? || access_token.revoked? || access_token.mcp_resource.present?
           render json: { error: "Invalid refresh token" }, status: :unauthorized
           return
         end

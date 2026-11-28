@@ -22,8 +22,9 @@ module AccountsHelper
 
     user.family_managed_accounts
       .navigation_visible
-      .includes(:accountable, :owner)
+      .includes(:accountable, :owner, :account_shares, account_providers: :provider)
       .with_attached_logo
+      .with_attached_custom_logo
       .alphabetically
       .group_by(&:owner)
       .map { |owner, accounts| [ owner&.display_name || t("family_accounts.unowned"), accounts ] }

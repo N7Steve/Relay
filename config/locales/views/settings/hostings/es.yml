@@ -22,11 +22,11 @@ es:
         invites: Códigos de Invitación
         title: Configuración de instancia
         danger_zone: Zona de Peligro
-        clear_cache: Limpiar caché de datos
-        clear_cache_warning: Limpiar la caché de datos eliminará todos los tipos de cambio, precios de valores, saldos de cuentas y otros datos temporales. Esto no eliminará cuentas, transacciones, categorías ni otros datos del usuario.
+        clear_cache: Recalcular datos derivados
+        clear_cache_warning: Recalcular los datos derivados encola una sincronización completa de tu familia para refrescar los saldos sin eliminar tipos de cambio, cotizaciones, posiciones, cuentas ni transacciones almacenadas.
         confirm_clear_cache:
-          title: ¿Limpiar caché de datos?
-          body: ¿Estás seguro de que deseas limpiar la caché de datos? Se eliminarán tipos de cambio, precios y saldos históricos. Esta acción no se puede deshacer.
+          title: ¿Recalcular datos derivados?
+          body: ¿Seguro que quieres recalcular los saldos derivados de esta familia? Se conservarán los tipos de cambio, cotizaciones, posiciones, cuentas y transacciones guardadas.
       brand_fetch_settings:
         enabled_label: Usar Brandfetch
         enabled_description: Permite cargar logos externos. Esta elección tiene prioridad sobre la variable de entorno anterior; sigue siendo necesario un Client ID.

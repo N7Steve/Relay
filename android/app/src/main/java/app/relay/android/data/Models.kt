@@ -137,7 +137,7 @@ fun reportingMonthName(start: LocalDate, startDay: Int): LocalDate =
         if (center < 0) return emptyList()
         return links.filter { it.source == center }
             .mapNotNull { nodes.getOrNull(it.target)?.takeIf { node -> node.kind == "expense" && !node.boundaryTransfer } }
-            .sortedByDescending { it.value.toBigDecimal() }
+            .sortedByDescending { it.value.toBigDecimalOrNull() ?: BigDecimal.ZERO }
     }
 
     /**
@@ -156,9 +156,9 @@ fun reportingMonthName(start: LocalDate, startDay: Int): LocalDate =
         fun next(index: Int) = if (outward) links.filter { it.source == index }.map { it.target } else links.filter { it.target == index }.map { it.source }
         return next(center).mapNotNull { root ->
             val node = nodes.getOrNull(root)?.takeIf { it.kind == kind } ?: return@mapNotNull null
-            val children = next(root).mapNotNull { nodes.getOrNull(it) }.filter { it.kind == kind }.sortedByDescending { it.value.toBigDecimal() }
+            val children = next(root).mapNotNull { nodes.getOrNull(it) }.filter { it.kind == kind }.sortedByDescending { it.value.toBigDecimalOrNull() ?: BigDecimal.ZERO }
             FlowCategory(node, children)
-        }.sortedByDescending { it.node.value.toBigDecimal() }
+        }.sortedByDescending { it.node.value.toBigDecimalOrNull() ?: BigDecimal.ZERO }
     }
 }
 

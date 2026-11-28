@@ -162,6 +162,20 @@ class Loan::InterestLedgerTest < ActiveSupport::TestCase
     end
   end
 
+  test "overpaying a loan below zero never accrues or posts negative interest" do
+    travel_to Date.new(2026, 5, 20) do
+      loan = build_structured_mortgage(family: @family, interest_tracking: true)
+      add_opening_valuation(loan)
+      Loan::ContractWrites.allow do
+        create_transaction(account: loan.account, date: Date.new(2026, 2, 15), amount: -160_000, currency: "EUR", name: "Overpayment")
+      end
+
+      postings = Loan::InterestLedger.new(loan.reload).postings
+
+      assert postings.all? { |_date, amount| amount.positive? }, "expected no negative interest postings, got: #{postings.inspect}"
+    end
+  end
+
   private
     def mortgage_with_payments(interest_tracking:, through: Date.new(2026, 11, 12))
       loan = build_structured_mortgage(family: @family, interest_tracking: interest_tracking)

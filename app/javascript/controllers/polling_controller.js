@@ -30,9 +30,18 @@ export default class extends Controller {
       clearInterval(this.poll);
       this.poll = null;
     }
+    if (this.abortController) {
+      this.abortController.abort();
+      this.abortController = null;
+    }
   }
 
   async refresh() {
+    if (this.inFlight) return;
+    this.inFlight = true;
+    const controller = new AbortController();
+    this.abortController = controller;
+
     try {
       const frame = this.frameElement();
       if (!frame) {
@@ -45,10 +54,14 @@ export default class extends Controller {
           Accept: "text/html",
           "Turbo-Frame": frame.id,
         },
+        signal: controller.signal,
       });
+
+      if (controller.signal.aborted || !this.element.isConnected) return;
 
       if (response.ok) {
         const html = await response.text();
+        if (controller.signal.aborted || !this.element.isConnected) return;
         const template = document.createElement("template");
         template.innerHTML = html;
 
@@ -71,7 +84,13 @@ export default class extends Controller {
         }
       }
     } catch (error) {
+      if (error.name === "AbortError") return;
       console.error("Polling error:", error);
+    } finally {
+      this.inFlight = false;
+      if (this.abortController === controller) {
+        this.abortController = null;
+      }
     }
   }
 

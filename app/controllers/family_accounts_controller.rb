@@ -6,8 +6,9 @@ class FamilyAccountsController < ApplicationController
   def show
     accounts = Current.user.family_managed_accounts
       .visible
-      .includes(:accountable)
+      .includes(:accountable, :account_shares, account_providers: :provider)
       .with_attached_logo
+      .with_attached_custom_logo
       .alphabetically
       .to_a
 

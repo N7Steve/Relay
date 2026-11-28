@@ -23,10 +23,12 @@ module Entry::LoanContractGuard
   end
 
   def on_contract_managed_loan?
-    return @on_contract_managed_loan if defined?(@on_contract_managed_loan)
+    if defined?(@on_contract_managed_loan) && @on_contract_managed_loan_account_id == account_id
+      return @on_contract_managed_loan
+    end
 
-    @on_contract_managed_loan = account.present? && account.accountable_type == "Loan" &&
-      account.accountable.is_a?(Loan) && account.accountable.contract_managed?
+    @on_contract_managed_loan_account_id = account_id
+    @on_contract_managed_loan = contract_managed_loan_account?(account)
   end
 
   # Part of the loan's contract: its principal, its interest, an instalment
@@ -47,8 +49,19 @@ module Entry::LoanContractGuard
   end
 
   private
+    def contract_managed_loan_account?(target_account)
+      target_account.present? && target_account.accountable_type == "Loan" &&
+        target_account.accountable.is_a?(Loan) && target_account.accountable.contract_managed?
+    end
+
+    def was_on_contract_managed_loan?
+      return false unless account_id_changed? && account_id_was.present?
+
+      contract_managed_loan_account?(Account.find_by(id: account_id_was))
+    end
+
     def loan_contract_open?
-      Loan::ContractWrites.allowed? || !on_contract_managed_loan?
+      Loan::ContractWrites.allowed? || (!on_contract_managed_loan? && !was_on_contract_managed_loan?)
     end
 
     def opening_principal?

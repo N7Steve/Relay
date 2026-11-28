@@ -14,7 +14,7 @@
   <% if accounts.any? %>
     <div class="space-y-1">
       <% accounts.each do |account| %>
-        <%= render "accounts/sidebar_account_link", account: account, color: account.accountable.color %>
+        <%= render "accounts/sidebar_account_link", account: account, color: account.accountable.color, sparkline_prefix: :family_sparkline %>
       <% end %>
     </div>
   <% else %>

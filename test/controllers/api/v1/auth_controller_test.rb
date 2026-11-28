@@ -557,6 +557,30 @@ class Api::V1::AuthControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Invalid refresh token", response_data["error"]
   end
 
+  test "should not refresh an MCP resource-bound token" do
+    user = users(:family_admin)
+    mcp_token = Doorkeeper::AccessToken.create!(
+      application: @shared_app,
+      resource_owner_id: user.id,
+      expires_in: 1.hour.to_i,
+      scopes: "read_write",
+      mcp_resource: "https://relay.example/mcp",
+      use_refresh_token: true
+    )
+
+    assert_no_difference("Doorkeeper::AccessToken.count") do
+      post "/api/v1/auth/refresh", params: {
+        refresh_token: mcp_token.refresh_token,
+        device: @device_info
+      }
+    end
+
+    assert_response :unauthorized
+    response_data = JSON.parse(response.body)
+    assert_equal "Invalid refresh token", response_data["error"]
+    assert_not mcp_token.reload.revoked?
+  end
+
   test "should not refresh without refresh token" do
     post "/api/v1/auth/refresh", params: {
       device: @device_info

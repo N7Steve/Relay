@@ -20,6 +20,11 @@ export default class extends Controller {
     this.holdActivated = false;
   }
 
+  disconnect() {
+    this.cancelHold();
+    this.resetTouchState();
+  }
+
   // ===== Mouse Drag Events =====
   dragStart(event) {
     // If a touch interaction is in progress, cancel native drag —
@@ -61,6 +66,7 @@ export default class extends Controller {
   drop(event) {
     event.preventDefault();
     event.stopPropagation();
+    if (!this.draggedElement) return;
 
     const afterElement = this.getDragAfterElement(event.clientX, event.clientY);
     const container = this.element;

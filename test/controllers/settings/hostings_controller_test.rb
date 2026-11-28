@@ -110,7 +110,7 @@ class Settings::HostingsControllerTest < ActionDispatch::IntegrationTest
   # cross-field validation fails — the re-rendered model input must reflect the
   # user's submitted (cleared) value, not silently revert to the saved model.
 
-  test "can clear data cache when self hosting is enabled" do
+  test "clearing data cache recalculates family without deleting canonical market or holding data" do
     account = accounts(:investment)
     holding = account.holdings.first
     exchange_rate = exchange_rates(:one)
@@ -118,18 +118,20 @@ class Settings::HostingsControllerTest < ActionDispatch::IntegrationTest
     account_balance = account.balances.create!(date: Date.current, balance: 1000, currency: "USD")
 
     with_self_hosting do
-      perform_enqueued_jobs(only: DataCacheClearJob) do
-        delete clear_cache_settings_hosting_url
+      assert_enqueued_with(job: SyncJob) do
+        perform_enqueued_jobs(only: DataCacheClearJob) do
+          delete clear_cache_settings_hosting_url
+        end
       end
     end
 
     assert_redirected_to settings_hosting_url
     assert_equal I18n.t("settings.hostings.clear_cache.cache_cleared"), flash[:notice]
 
-    assert_not ExchangeRate.exists?(exchange_rate.id)
-    assert_not Security::Price.exists?(security_price.id)
-    assert_not Holding.exists?(holding.id)
-    assert_not Balance.exists?(account_balance.id)
+    assert ExchangeRate.exists?(exchange_rate.id)
+    assert Security::Price.exists?(security_price.id)
+    assert Holding.exists?(holding.id)
+    assert Balance.exists?(account_balance.id)
   end
 
   test "can clear data only when admin" do

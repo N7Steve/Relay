@@ -770,6 +770,6 @@ class Account < ApplicationRecord
       transfers = Transfer.where(inflow_transaction_id: transaction_ids).or(Transfer.where(outflow_transaction_id: transaction_ids))
                          .includes(inflow_transaction: { entry: { account: :family } }, outflow_transaction: { entry: { account: :family } })
 
-      transfers.find_each(&:destroy!)
+      Loan::ContractWrites.allow { transfers.find_each(&:destroy!) }
     end
 end

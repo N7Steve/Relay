@@ -270,7 +270,11 @@ module Api::ReportingOperations
     end
 
     agenda = ScheduledPayment::Agenda.new(family: family, user: user, month: current_month_start.iso8601)
-    recent_insights = family.insights.for_product_frontend.visible.ordered.order(:id).limit(5).map { |row| insight_json(row) }
+    recent_insights = if user.preview_features_enabled? && access.complete_account_visibility?
+      family.insights.for_product_frontend.visible.ordered.order(:id).limit(5).map { |row| insight_json(row) }
+    else
+      []
+    end
 
     ordered_accounts = finance_accounts.order(:accountable_type, :name, :id).to_a
     {

@@ -272,6 +272,8 @@ class Sync < ApplicationRecord
 
   # Finalizes the current sync AND parent (if it exists)
   def finalize_if_all_children_finalized
+    should_run_post_sync = false
+
     Sync.transaction do
       lock!
 
@@ -295,12 +297,20 @@ class Sync < ApplicationRecord
         end
       end
 
-      # If we make it here, the sync is finalized.  Run post-sync, regardless of failure/success —
-      # unless the sync was terminalized externally (marked stale by SyncCleanerJob while its job
-      # was still running). A stale sync's job has been written off: re-running transfer matching,
-      # rules, and broadcasts for it would apply side effects for work the system already abandoned.
-      perform_post_sync unless stale?
+      unless stale?
+        stats = (sync_stats || {}).dup
+        unless stats["post_sync_claimed"]
+          stats["post_sync_claimed"] = true
+          update_columns(sync_stats: stats)
+          should_run_post_sync = true
+        end
+      end
     end
+
+    # Run post-sync exactly once (only for the worker that claims finalization)
+    # and outside the row lock. A stale sync's job has been written off and
+    # never runs post-sync.
+    perform_post_sync if should_run_post_sync
 
     # If this sync has a parent, try to finalize it so the child status propagates up the chain.
     parent&.finalize_if_all_children_finalized

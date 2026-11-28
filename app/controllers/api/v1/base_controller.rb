@@ -235,6 +235,12 @@ class Api::V1::BaseController < ApplicationController
       raise Api::Access::Forbidden, "This family-wide operation requires a family administrator" unless api_access.family_admin?
     end
 
+    def require_complete_api_family_admin!
+      unless api_access.family_admin? && api_access.complete_account_visibility?
+        raise Api::Access::Forbidden, "This family-wide operation requires a family administrator with complete account visibility"
+      end
+    end
+
     def validate_api_references!(attributes)
       family = current_resource_owner.family
       { category_id: family.categories, merchant_id: family.available_merchants_for(current_resource_owner), tag_ids: family.personal_tags_for(current_resource_owner) }.each do |key, scope|

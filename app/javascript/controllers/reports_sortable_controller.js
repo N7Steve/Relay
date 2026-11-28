@@ -19,6 +19,11 @@ export default class extends Controller {
     this.holdActivated = false;
   }
 
+  disconnect() {
+    this.cancelHold();
+    this.resetTouchState();
+  }
+
   // ===== Mouse Drag Events =====
   dragStart(event) {
     this.draggedElement = event.currentTarget;
@@ -52,6 +57,7 @@ export default class extends Controller {
   drop(event) {
     event.preventDefault();
     event.stopPropagation();
+    if (!this.draggedElement) return;
 
     const afterElement = this.getDragAfterElement(event.clientY);
     const container = this.element;

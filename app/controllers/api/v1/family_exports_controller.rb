@@ -97,7 +97,7 @@ class Api::V1::FamilyExportsController < Api::V1::BaseController
     end
 
     def ensure_admin
-      return if current_resource_owner.admin?
+      return if api_access.family_admin? && api_access.complete_account_visibility?
 
       render json: {
         error: "forbidden",

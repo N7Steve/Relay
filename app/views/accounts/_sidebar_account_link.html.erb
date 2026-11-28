@@ -1,4 +1,4 @@
-<%# locals: (account:, color:) %>
+<%# locals: (account:, color:, sparkline_prefix: :sparkline) %>
 
 <%= link_to account_path(account),
           class: class_names(
@@ -38,7 +38,8 @@
 
   <div class="ml-auto text-right grow h-10">
     <%= tag.p format_money(account.balance_money), class: "text-sm font-medium text-primary whitespace-nowrap privacy-sensitive" %>
-    <%= turbo_frame_tag dom_id(account, :sparkline), src: sparkline_account_path(account), loading: "lazy", data: { controller: "turbo-frame-timeout", turbo_frame_timeout_timeout_value: 10000 } do %>
+    <% sparkline_frame_id = dom_id(account, sparkline_prefix) %>
+    <%= turbo_frame_tag sparkline_frame_id, src: sparkline_account_path(account, frame_id: (sparkline_frame_id unless sparkline_prefix == :sparkline)), loading: "lazy", data: { controller: "turbo-frame-timeout", turbo_frame_timeout_timeout_value: 10000 } do %>
       <div class="flex items-center w-8 h-4 ml-auto">
         <div class="w-6 h-px bg-loader"></div>
       </div>

@@ -431,6 +431,9 @@ class Family::Backup::Restorer
         model = Family::Backup.models.fetch(data["model"])
         expected = target_attributes(data)
         actual = model.find(expected["id"])
+        # Reused shared records are never overwritten by a family import, so
+        # their timestamps or values on another instance may legitimately differ.
+        next if shared_record?(data) && @reused.include?(record_key(data))
         expected.each do |field, value|
           next if field == "password_digest"
           cast = model.type_for_attribute(field).cast(value)

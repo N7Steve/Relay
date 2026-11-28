@@ -417,14 +417,14 @@ class ScheduledPayment::WealthForecast
       end
 
       delta = if payment.transfer?
-        transfer_delta(payment)
+        transfer_delta(payment, date)
       elsif current_asset_ids.include?(payment.account_id)
-        payment.income? ? converted_amount(payment) : -converted_amount(payment)
+        payment.income? ? converted_amount(payment, date) : -converted_amount(payment, date)
       else
         0.to_d
       end
       investment_delta = if payment.transfer?
-        scheduled_investment_delta(payment)
+        scheduled_investment_delta(payment, date)
       elsif current_investment_ids.include?(payment.account_id)
         delta
       else
@@ -439,24 +439,24 @@ class ScheduledPayment::WealthForecast
       )
     end
 
-    def transfer_delta(payment)
+    def transfer_delta(payment, date)
       source_included = current_asset_ids.include?(payment.account_id)
       target_included = current_asset_ids.include?(payment.target_account_id)
       return 0.to_d if source_included == target_included
 
-      source_included ? -converted_amount(payment) : converted_amount(payment)
+      source_included ? -converted_amount(payment, date) : converted_amount(payment, date)
     end
 
-    def scheduled_investment_delta(payment)
+    def scheduled_investment_delta(payment, date)
       return 0.to_d unless payment.transfer?
       source = current_investment_ids.include?(payment.account_id)
       target = current_investment_ids.include?(payment.target_account_id)
       return 0.to_d if source == target
 
-      source ? -converted_amount(payment) : converted_amount(payment)
+      source ? -converted_amount(payment, date) : converted_amount(payment, date)
     end
 
-    def converted_amount(payment) = convert(payment.amount, payment.currency, start_date)
+    def converted_amount(payment, date = start_date) = convert(payment.amount_for(date), payment.currency, start_date)
 
     def convert(amount, from_currency, date)
       Money.new(amount, from_currency).exchange_to(currency, date:).amount

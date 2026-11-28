@@ -462,6 +462,46 @@ class Family::BackupTest < ActiveSupport::TestCase
     assert_not modern.protected_from_sync?
   end
 
+  test "restores across instances when shared reference and exchange rates already exist with different timestamps" do
+    reference_rate = ReferenceRate.find_or_create_by!(index_key: "euribor_12m", month: Date.new(2026, 9, 1)) do |row|
+      row.value = BigDecimal("2.500")
+      row.source = "ecb"
+    end
+    exchange_rate = ExchangeRate.find_or_create_by!(from_currency: "USD", to_currency: "EUR", date: Date.new(2026, 10, 1)) do |row|
+      row.rate = BigDecimal("0.92")
+    end
+    loan = Loan.new(
+      rate_type: "variable",
+      interest_rate: BigDecimal("3.0"),
+      term_months: 240
+    )
+    @source.accounts.create!(name: "Mortgage", subtype: "mortgage", accountable: loan, balance: 100_000, currency: "EUR")
+    loan.rate_periods.create!(
+      starts_on: Date.new(2026, 1, 1),
+      rate_kind: "variable",
+      reference_index: "euribor_12m",
+      spread: BigDecimal("0.5"),
+      review_interval_months: 12
+    )
+    @source.accounts.create!(name: "USD Cash", accountable: Depository.new, balance: 500, currency: "USD")
+
+    content = Family::Backup.new(@source).generate_ndjson
+
+    # Simulate another Relay instance where the shared rows already exist with
+    # different timestamps and values.
+    target_timestamp = Time.utc(2026, 11, 20, 12, 0, 0)
+    reference_rate.update_columns(created_at: target_timestamp, updated_at: target_timestamp)
+    exchange_rate.update_columns(created_at: target_timestamp, updated_at: target_timestamp)
+
+    result = Family::DataImporter.new(@target, content).import!
+
+    assert_equal "matched", result[:verification]["status"]
+    assert_equal target_timestamp, reference_rate.reload.updated_at
+    assert_equal target_timestamp, exchange_rate.reload.updated_at
+    assert @target.accounts.exists?(name: "Mortgage")
+    assert @target.accounts.exists?(name: "USD Cash")
+  end
+
   private
     def transaction(account, name, amount)
       account.entries.create!(name: name, amount: amount, currency: "EUR", date: Date.new(2026, 10, 1), entryable: Transaction.new(category: @category, merchant: @merchant))
