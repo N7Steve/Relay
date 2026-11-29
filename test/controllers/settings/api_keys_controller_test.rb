@@ -192,9 +192,7 @@ class Settings::ApiKeysControllerTest < ActionDispatch::IntegrationTest
     assert_equal 64, created_key.plain_key.length
   end
 
-  # API keys are user-scoped self-management: a member manages their own keys
-  # (a key carries only the owning user's permissions, and members reach this
-  # page via the Reports CSV/export flow). Do NOT add an admin gate here.
+  # Members manage their own keys, which carry only the owning user's permissions.
   test "non-admin member can view API keys list" do
     sign_in users(:family_member)
     get settings_api_keys_path
