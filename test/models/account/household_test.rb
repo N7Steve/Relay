@@ -90,6 +90,25 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     assert_equal @member, HouseholdContribution.suggested_contributor(transfer.inflow_transaction.entry)
   end
 
+  test "a payment from an outside-finances household account to a loan is a shared expense" do
+    @account.update!(financial_treatment: "outside_finances")
+    loan = accounts(:loan)
+    personal = @family.accounts.create!(name: "Personal Checking", owner: @admin, balance: 0, currency: "USD", accountable: Depository.new)
+    payment = Transfer::Creator.new(family: @family, source_account_id: @account.id, destination_account_id: loan.id,
+      date: Date.current, amount: 540).create
+    Transfer::Creator.new(family: @family, source_account_id: @account.id, destination_account_id: personal.id,
+      date: Date.current, amount: 60).create
+
+    assert_equal "transfer_from_excluded", payment.outflow_transaction.reload.kind
+    report = @account.household_report(period: @period)
+    assert_equal 540, report.expenses
+    assert_equal 60, report.withdrawals
+    assert_equal 270, report.member_for(@admin).share
+    assert_equal 270, report.member_for(@member).share
+    assert_equal 60, report.member_for(@admin).withdrawn
+    assert_equal 0, report.member_for(@member).withdrawn
+  end
+
   test "a pending transfer match is left for review" do
     personal = @family.accounts.create!(name: "Jakob checking", owner: @member, balance: 100, currency: "USD", accountable: Depository.new)
     outflow = personal.entries.create!(name: "Out", date: Date.current, amount: 10, currency: "USD", entryable: Transaction.new)

@@ -1,8 +1,8 @@
 # Divides a household account's activity among its members for a period.
 #
-# - Expenses are outflows that are not transfers, plus loan payments (the
-#   mortgage instalment). Each is shared by its own members
-#   (Transaction#household_user_ids) or, by default, by every member by weight.
+# - Expenses are outflows that are not transfers, plus loan payments (including
+#   confirmed transfers into a loan across a cashflow boundary). Each is shared
+#   by its own members (Transaction#household_user_ids) or by all members by weight.
 # - Contributions are the recorded HouseholdContribution inflows.
 # - Withdrawals are transfers back to an account a member owns.
 # - Categorized inflows that are neither transfers nor contributions are
@@ -101,7 +101,7 @@ class Account::Household::Report
             @totals[:pending_amount] += -amount
             @totals[:pending_count] += 1
           end
-        elsif transfer.nil? || transaction.kind == "loan_payment"
+        elsif transfer.nil? || transaction.kind == "loan_payment" || (transfer.confirmed? && transfer.to_account&.loan?)
           add_expense(transaction, amount)
         elsif (member = @members[transaction.transfer_counterparty_owner&.id])
           member.withdrawn += amount
