@@ -157,4 +157,128 @@ RSpec.describe 'API V1 Rules', type: :request do
       end
     end
   end
+
+  let(:write_api_key) do
+    key = ApiKey.generate_secure_key
+    ApiKey.create!(
+      user: user,
+      name: 'API Docs Write Key',
+      key: key,
+      scopes: %w[read_write],
+      source: 'mobile'
+    )
+  end
+
+  path '/api/v1/rules/affected_count' do
+    get 'Count transactions all rules would change' do
+      tags 'Rules'
+      description 'Unique transactions that the family rules would change if applied now (the classic apply-all confirmation).'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      response '200', 'count returned' do
+        schema '$ref' => '#/components/schemas/RulesAffectedCount'
+
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/rules/apply_all' do
+    post 'Apply all rules in the background' do
+      tags 'Rules'
+      description 'Queues every family rule, overwriting locked attributes like classic Relay.'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      let(:'X-Api-Key') { write_api_key.plain_key }
+
+      response '202', 'rules queued' do
+        schema '$ref' => '#/components/schemas/RuleApplyQueued'
+
+        run_test!
+      end
+
+      response '403', 'forbidden - requires write scope' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:'X-Api-Key') { api_key.plain_key }
+
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/rules/destroy_all' do
+    delete 'Delete all rules' do
+      tags 'Rules'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      let(:'X-Api-Key') { write_api_key.plain_key }
+
+      response '200', 'rules deleted' do
+        schema '$ref' => '#/components/schemas/RulesDeleted'
+
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/rules/{id}/affected_count' do
+    parameter name: :id, in: :path, type: :string, required: true, description: 'Rule ID'
+
+    get 'Count transactions a rule would change' do
+      tags 'Rules'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      let(:id) { rule.id }
+
+      response '200', 'count returned' do
+        schema '$ref' => '#/components/schemas/RuleAffectedCount'
+
+        run_test!
+      end
+
+      response '404', 'rule not found' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:id) { SecureRandom.uuid }
+
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/rules/{id}/apply' do
+    parameter name: :id, in: :path, type: :string, required: true, description: 'Rule ID'
+
+    post 'Activate a rule and apply it in the background' do
+      tags 'Rules'
+      description 'Activates the rule and queues it for every matching transaction. Locked attributes are overwritten unless ignore_attribute_locks is false.'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+      parameter name: :ignore_attribute_locks, in: :query, required: false,
+                description: 'Overwrite attributes the user locked (default: true)',
+                schema: { type: :boolean }
+
+      let(:id) { rule.id }
+      let(:'X-Api-Key') { write_api_key.plain_key }
+
+      response '202', 'rule queued' do
+        schema '$ref' => '#/components/schemas/RuleApplyQueued'
+
+        run_test!
+      end
+
+      response '403', 'forbidden - requires write scope' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:'X-Api-Key') { api_key.plain_key }
+
+        run_test!
+      end
+    end
+  end
 end

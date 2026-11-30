@@ -21,9 +21,9 @@ class Mcp::Catalog
     name: STRING, balance: MONEY, currency: { type: "string", pattern: "^[A-Z]{3}$" },
     notes: STRING, institution_name: STRING, institution_domain: STRING,
     subtype: STRING, financial_treatment: { type: "string", enum: Account::FINANCIAL_TREATMENTS }, archived: BOOLEAN,
-    enable_category_matcher: BOOLEAN,
+    enable_category_matcher: BOOLEAN, enable_transfer_matcher: BOOLEAN,
     accountable_attributes: { type: "object", additionalProperties: false, properties: {
-      subtype: STRING, tax_treatment: { type: "string", enum: %w[taxable tax_deferred tax_exempt] },
+      subtype: STRING, tax_treatment: { type: "string", enum: Investment::TAX_TREATMENTS },
       tracking_mode: { type: "string", enum: Investment::TRACKING_MODES }, rate_type: STRING, interest_rate: MONEY,
       term_months: { type: "integer", minimum: 1 }, initial_balance: MONEY, start_date: DATE, down_payment: MONEY,
       insurance_rate: MONEY, insurance_rate_type: STRING, make: STRING, model: STRING, year: { type: "integer" },
@@ -31,7 +31,7 @@ class Mcp::Catalog
       available_credit: MONEY, minimum_payment: MONEY, apr: MONEY, annual_fee: MONEY, expiration_date: DATE,
       year_built: { type: "integer" }, area_unit: STRING, area_value: MONEY,
       address_attributes: { type: "object", additionalProperties: false, properties: {
-        line1: STRING, line2: STRING, locality: STRING, region: STRING, country: STRING, postal_code: STRING
+        id: ID, line1: STRING, line2: STRING, locality: STRING, region: STRING, country: STRING, postal_code: STRING
       } },
       rate_changes: { type: "array", maxItems: 100, items: { type: "object", additionalProperties: false,
         properties: { effective_date: DATE, rate: MONEY }, required: %w[effective_date rate] } }
@@ -101,7 +101,7 @@ class Mcp::Catalog
         definition("get_operation", { idempotency_key: KEY }, required: [ "idempotency_key" ], read: true),
         definition("get_account_sync", { account_id: ID }, required: [ "account_id" ], read: true),
         definition("create_account", ACCOUNT.merge(accountable_type: { type: "string", enum: Accountable::TYPES }, opening_balance_date: DATE), required: %w[name balance accountable_type]),
-        definition("update_account", ACCOUNT.merge(account_id: ID), required: [ "account_id" ]),
+        definition("update_account", ACCOUNT.merge(account_id: ID, treat_balance_as_available_credit: BOOLEAN), required: [ "account_id" ]),
         definition("set_account_status", { account_id: ID, active: BOOLEAN, archived: BOOLEAN }, required: [ "account_id" ]),
         definition("set_default_account", { account_id: { type: [ "string", "null" ] } }),
         definition("create_transaction", TRANSACTION.merge(account_id: ID), required: %w[account_id name date amount]),

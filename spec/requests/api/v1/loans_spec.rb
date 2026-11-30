@@ -96,6 +96,56 @@ RSpec.describe 'API V1 Loans', type: :request do
         run_test!
       end
     end
+
+    post 'Create a loan' do
+      description 'Creates a loan account with its terms, as the classic new-loan form: the current debt opens the ' \
+                  'account (on opening_balance_date) and the terms describe the contract. Answers with the loan detail.'
+      tags 'Loans'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+      parameter name: :body, in: :body, required: true, schema: {
+        type: :object,
+        required: %w[loan],
+        properties: {
+          loan: {
+            allOf: [
+              {
+                type: :object,
+                required: %w[name],
+                properties: {
+                  name: { type: :string },
+                  balance: { type: :string, description: 'Current debt' },
+                  currency: { type: :string, description: 'Defaults to the family currency' },
+                  institution_name: { type: :string },
+                  opening_balance_date: { type: :string, format: :date }
+                }
+              },
+              { '$ref' => '#/components/schemas/LoanTermsInput' }
+            ]
+          }
+        }
+      }
+
+      response '201', 'loan created' do
+        schema '$ref' => '#/components/schemas/LoanDetail'
+
+        let(:body) do
+          { loan: { name: 'Coche', balance: '18000', initial_balance: '20000', interest_rate: '5', rate_type: 'fixed',
+                    term_months: 60, start_date: Date.current.prev_year.iso8601, interest_accrual: 'monthly' } }
+        end
+
+        run_test!
+      end
+
+      response '422', 'invalid loan' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:body) { { loan: { name: '', balance: '1000' } } }
+
+        run_test!
+      end
+    end
   end
 
   path '/api/v1/loans/{id}' do
@@ -124,6 +174,156 @@ RSpec.describe 'API V1 Loans', type: :request do
         schema '$ref' => '#/components/schemas/ErrorResponse'
 
         let(:'X-Api-Key') { nil }
+
+        run_test!
+      end
+
+      response '404', 'loan not found or not a loan account' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:id) { checking_account.id }
+
+        run_test!
+      end
+    end
+
+    patch 'Update a loan' do
+      description 'Changes the name and terms of a loan, as the classic loan form. Turning interest posting on closes ' \
+                  'the contract (the account then only takes the loan\'s own movements). Needs owner or full-control ' \
+                  'permission. Answers with the loan detail.'
+      tags 'Loans'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+      parameter name: :body, in: :body, required: true, schema: {
+        type: :object,
+        required: %w[loan],
+        properties: {
+          loan: {
+            allOf: [
+              { type: :object, properties: { name: { type: :string } } },
+              { '$ref' => '#/components/schemas/LoanTermsInput' }
+            ]
+          }
+        }
+      }
+
+      let(:id) { mortgage.id }
+
+      response '200', 'loan updated' do
+        schema '$ref' => '#/components/schemas/LoanDetail'
+
+        let(:body) { { loan: { name: 'Hipoteca vivienda', down_payment: '40000' } } }
+
+        run_test!
+      end
+
+      response '422', 'invalid terms' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:body) { { loan: { interest_accrual: 'weekly' } } }
+
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/loans/{id}/payoff_chart' do
+    parameter name: :id, in: :path, required: true, description: 'Loan account ID',
+              schema: { type: :string, format: :uuid }
+    parameter name: :period, in: :query, required: false,
+              schema: { type: :string, enum: Loan::PayoffChart::WINDOW_KEYS }, description: 'Defaults to the whole life'
+
+    get 'Loan balance chart' do
+      description 'The balance chart of the loan page: the recorded debt, the original contract and where the debt of ' \
+                  'today is heading, over one of the chart periods. Read-only.'
+      tags 'Loans'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      let(:id) { mortgage.id }
+
+      response '200', 'chart series' do
+        schema '$ref' => '#/components/schemas/LoanPayoffChart'
+
+        let(:period) { 'last_365_days' }
+
+        run_test!
+      end
+
+      response '422', 'unknown period' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:period) { 'last_7_days' }
+
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/loans/{id}/interest_entries' do
+    parameter name: :id, in: :path, required: true, description: 'Loan account ID',
+              schema: { type: :string, format: :uuid }
+
+    get 'Posted loan interest' do
+      description 'The interest a loan that posts it charged to its account, newest first, each with the period, ' \
+                  'days, average balance, rates and accrual method it was worked out from. Read-only.'
+      tags 'Loans'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      let(:id) { mortgage.id }
+
+      response '200', 'interest entries' do
+        schema '$ref' => '#/components/schemas/LoanInterestEntries'
+
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/loans/{id}/scenario' do
+    parameter name: :id, in: :path, required: true, description: 'Loan account ID',
+              schema: { type: :string, format: :uuid }
+    parameter name: :index_shift, in: :query, required: false, schema: { type: :number },
+              description: 'Points added to the latest index value for every projected revision (-10 to 10)'
+    parameter name: :change_kind, in: :query, required: false, schema: { type: :string, enum: %w[fixed variable] },
+              description: 'Hypothetical new terms from change_on: a fixed rate or another variable offer (structured loans only)'
+    parameter name: :change_on, in: :query, required: false, schema: { type: :string, format: :date },
+              description: 'When the new terms start; defaults to the next revision'
+    parameter name: :change_rate, in: :query, required: false, schema: { type: :number }, description: 'Final fixed rate, in percent'
+    parameter name: :change_spread, in: :query, required: false, schema: { type: :number }, description: 'Spread over the index, in percent'
+    parameter name: :change_cost, in: :query, required: false, schema: { type: :number }, description: 'One-off cost of the change'
+    parameter name: :keep_bonuses, in: :query, required: false, schema: { type: :boolean }, description: 'Whether the new terms keep the bonuses'
+    parameter name: :prepayment_amount, in: :query, required: false, schema: { type: :number }, description: 'Extra repayment'
+    parameter name: :prepayment_on, in: :query, required: false, schema: { type: :string, format: :date },
+              description: 'Date of the extra repayment; defaults to the next instalment'
+    parameter name: :prepayment_mode, in: :query, required: false, schema: { type: :string, enum: %w[reduce_term reduce_payment] }
+    parameter name: :prepayment_fee, in: :query, required: false, schema: { type: :number }, description: 'Fee on the extra repayment'
+
+    get 'Simulate a loan scenario' do
+      description 'A what-if computed with the loan\'s own engine and never saved: the loan as it stands against a ' \
+                  'change of terms and/or an extra repayment under an index shift, the comparison at -1/0/+1/+2 ' \
+                  'index points, and an extra repayment applied both ways (reduce term, reduce instalment). Read-only.'
+      tags 'Loans'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      let(:id) { mortgage.id }
+
+      response '200', 'scenario simulated' do
+        schema '$ref' => '#/components/schemas/LoanScenario'
+
+        let(:prepayment_amount) { 10_000 }
+        let(:prepayment_on) { (Date.current.next_month.beginning_of_month + 11).iso8601 }
+
+        run_test!
+      end
+
+      response '422', 'invalid scenario' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:change_kind) { 'fixed' }
 
         run_test!
       end

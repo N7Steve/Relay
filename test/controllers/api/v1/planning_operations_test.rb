@@ -3,6 +3,8 @@
 require "test_helper"
 
 class Api::V1::PlanningOperationsTest < ActionDispatch::IntegrationTest
+  include StructuredLoanTestHelper
+
   setup do
     @user = users(:family_admin)
     @user.update!(preferences: @user.preferences.merge("preview_features_enabled" => true))
@@ -143,6 +145,50 @@ class Api::V1::PlanningOperationsTest < ActionDispatch::IntegrationTest
     other = payment.scheduled_payment_entries.create!(scheduled_date: Date.current + 3.months, status: "pending")
     invoke("purge_pending_scheduled_entry", scheduled_payment_id: payment.id, occurrence_id: other.id, idempotency_key: "purge-pending")
     assert_response :success
+  end
+
+  test "Agenda exposes writability older pending annual totals and estimated occurrences" do
+    payment = @user.family.scheduled_payments.create!(schedule_args.except(:idempotency_key)
+      .merge(amount_estimated: true, start_date: Date.current.beginning_of_month - 2.months, next_run_date: Date.current))
+    payment.scheduled_payment_entries.create!(scheduled_date: payment.start_date, status: "pending")
+
+    invoke("get_agenda", month: Date.current.beginning_of_month.iso8601, per_page: 100)
+    assert_response :success, response.body
+    body = response.parsed_body
+    assert_equal 1, body.dig("older_pending", "count")
+    assert_equal payment.start_date.iso8601, body.dig("older_pending", "first_date")
+    assert body.fetch("recurring_annual_expenses").any? { |money| money["currency"] == "USD" && money["amount"].to_d == 600 }
+    row = body.fetch("data").find { |item| item["scheduled_payment_id"] == payment.id }
+    assert row.fetch("amount_estimated")
+    assert_equal row.fetch("scheduled_date") < Date.current.iso8601, row.fetch("overdue")
+
+    invoke("get_scheduled_payment", scheduled_payment_id: payment.id)
+    assert_response :success
+    assert response.parsed_body.fetch("writable")
+    assert_equal false, response.parsed_body.fetch("loan_managed")
+    assert_nil response.parsed_body.fetch("loan_account_id")
+  end
+
+  test "a loan's instalment series is listed read only and refuses edits" do
+    travel_to Date.new(2026, 11, 27) do
+      loan = build_structured_mortgage(family: @user.family, interest_tracking: true)
+      series = loan.adopt_instalment_series!(source_account: @user.family.accounts.create!(
+        name: "Cuenta hipoteca", balance: 5_000, currency: "EUR", owner: @user, accountable: Depository.new))
+
+      invoke("list_scheduled_payments", per_page: 100)
+      assert_response :success, response.body
+      row = response.parsed_body.fetch("data").find { |item| item["id"] == series.id }
+      assert row.fetch("loan_managed")
+      assert_equal loan.account.id, row.fetch("loan_account_id")
+
+      invoke("update_scheduled_payment", scheduled_payment_id: series.id, title: "Otra", idempotency_key: "loan-update")
+      assert_response :unprocessable_entity
+      invoke("set_scheduled_payment_status", scheduled_payment_id: series.id, status: "paused", idempotency_key: "loan-pause")
+      assert_response :unprocessable_entity
+      invoke("delete_scheduled_payment", scheduled_payment_id: series.id, idempotency_key: "loan-delete")
+      assert_response :unprocessable_entity
+      assert ScheduledPayment.exists?(series.id)
+    end
   end
 
   test "schedules enforce permissions for both current and historical accounts" do

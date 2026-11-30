@@ -16,6 +16,13 @@ components:
       name: X-Api-Key
       in: header
       description: API key for authentication. Generate one from your account settings.
+    webSessionAuth:
+      type: apiKey
+      name: session_token
+      in: cookie
+      description: Signed session cookie of the Relay web app (and classic Relay),
+        set by POST /api/v1/web_session. Writes also need the X-CSRF-Token header
+        from GET /api/v1/web_session.
     oauth2:
       type: oauth2
       flows:
@@ -299,12 +306,23 @@ components:
               - dark
               - system
               - relay
+              - ilos
+              - grafito
+              - papel
+              - niebla
               -
             locale:
               type: string
               nullable: true
             preview_features:
               type: boolean
+            family_manager:
+              type: boolean
+              description: Super admin who manages the other members' accounts (Family
+                section).
+            show_family_accounts:
+              type: boolean
+              description: Whether the Family group appears in the accounts sidebar.
             impersonated:
               type: boolean
         family:
@@ -493,6 +511,45 @@ components:
         household:
           type: boolean
           description: Shared household account whose expenses members split
+        shared:
+          type: boolean
+          description: Shared with other family members
+        excluded_from_net_worth:
+          type: boolean
+          description: Left out of net worth and sidebar group totals (for example
+            a mortgage)
+        subtype_label:
+          type: string
+          description: Localized short subtype label
+        owner:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        sparkline:
+          type: object
+          description: 'Only with include_sparkline=true: the last 30 days of balances
+            and their trend'
+          properties:
+            percent:
+              type: number
+              nullable: true
+              description: Change over the period; null when it starts at zero
+            tone:
+              type: string
+              enum:
+              - positive
+              - negative
+              - neutral
+              description: Favourable for the account (assets up, debts down)
+            points:
+              type: array
+              items:
+                type: number
         institution_name:
           type: string
           nullable: true
@@ -509,6 +566,122 @@ components:
         updated_at:
           type: string
           format: date-time
+        details:
+          "$ref": "#/components/schemas/AccountEditDetails"
+    AccountEditDetails:
+      type: object
+      description: 'Only on GET /accounts/{id}: editable attributes, type-specific
+        fields and what the account allows'
+      required:
+      - financial_treatment
+      - archived
+      - enable_transfer_matcher
+      - linked
+      - supports_trades
+      - managed_portfolio
+      - can_delete_holdings
+      - contract_managed
+      - accountable
+      properties:
+        notes:
+          type: string
+          nullable: true
+        financial_treatment:
+          type: string
+          enum:
+          - included
+          - tracking
+          - outside_finances
+        archived:
+          type: boolean
+        enable_transfer_matcher:
+          type: boolean
+        transfer_matcher_enabled:
+          type: boolean
+          description: Automatic transfer matching is enabled for the installation
+        draft:
+          type: boolean
+        linked:
+          type: boolean
+          description: Connected to a bank provider
+        provider_name:
+          type: string
+          nullable: true
+        syncing:
+          type: boolean
+        last_synced_at:
+          type: string
+          format: date-time
+          nullable: true
+        supports_trades:
+          type: boolean
+        managed_portfolio:
+          type: boolean
+        can_delete_holdings:
+          type: boolean
+        contract_managed:
+          type: boolean
+          description: Loan whose account only takes its contract movements
+        mortgage_loan:
+          type: boolean
+        family_managed:
+          type: boolean
+        custom_logo:
+          type: boolean
+        tax_treatment:
+          type: string
+          nullable: true
+        tax_treatment_label:
+          type: string
+          nullable: true
+        accountable:
+          type: object
+          additionalProperties: true
+          description: Type-specific attributes (subtype, credit card, vehicle, property,
+            investment fields)
+        address:
+          type: object
+          nullable: true
+          description: Properties only
+          properties:
+            id:
+              type: string
+              format: uuid
+            line1:
+              type: string
+              nullable: true
+            line2:
+              type: string
+              nullable: true
+            locality:
+              type: string
+              nullable: true
+            region:
+              type: string
+              nullable: true
+            country:
+              type: string
+              nullable: true
+            postal_code:
+              type: string
+              nullable: true
+        treat_balance_as_available_credit:
+          type: boolean
+          nullable: true
+          description: Credit cards only; null unless bank-linked
+        my_share:
+          type: object
+          nullable: true
+          description: The viewer's own share when someone else owns the account
+          properties:
+            permission:
+              type: string
+              enum:
+              - full_control
+              - read_write
+              - read_only
+            include_in_finances:
+              type: boolean
     AccountCollection:
       type: object
       required:
@@ -605,6 +778,12 @@ components:
           "$ref": "#/components/schemas/Money"
           nullable: true
           description: Principal, interest and insurance over the whole term
+        paying_account_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'Account the instalment is paid from: the loan''s Agenda series,
+            or the latest transfer into the loan'
     LoanListItem:
       type: object
       required:
@@ -638,6 +817,11 @@ components:
       - bonus_points
       - composition
       properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Recorded revisions only (to confirm or delete)
         effective_on:
           type: string
           format: date
@@ -694,11 +878,15 @@ components:
     LoanRatePeriod:
       type: object
       required:
+      - id
       - starts_on
       - rate_kind
       - review_interval_months
       - applies_bonuses
       properties:
+        id:
+          type: string
+          format: uuid
         starts_on:
           type: string
           format: date
@@ -732,12 +920,16 @@ components:
     LoanRateBonus:
       type: object
       required:
+      - id
       - name
       - kind
       - points
       - active
       - annual_cost
       properties:
+        id:
+          type: string
+          format: uuid
         name:
           type: string
         kind:
@@ -749,6 +941,448 @@ components:
         annual_cost:
           "$ref": "#/components/schemas/Money"
           nullable: true
+        annual_saving:
+          "$ref": "#/components/schemas/Money"
+          description: A year of the bonus on today's debt
+        annual_net:
+          "$ref": "#/components/schemas/Money"
+          nullable: true
+          description: Saving net of the product cost; null without a cost
+    LoanPrepayment:
+      type: object
+      required:
+      - id
+      - paid_on
+      - amount
+      - fee
+      - mode
+      - linked
+      properties:
+        id:
+          type: string
+          format: uuid
+        paid_on:
+          type: string
+          format: date
+        amount:
+          "$ref": "#/components/schemas/Money"
+        fee:
+          "$ref": "#/components/schemas/Money"
+        mode:
+          type: string
+          enum:
+          - reduce_payment
+          - reduce_term
+        notes:
+          type: string
+          nullable: true
+        linked:
+          type: boolean
+          description: Whether the money reached the loan account
+    LoanTermsInput:
+      type: object
+      description: The terms of a loan, as the classic loan form edits them. A blank
+        value clears the field.
+      properties:
+        subtype:
+          type: string
+          nullable: true
+        initial_balance:
+          type: string
+          nullable: true
+          description: Principal borrowed
+        interest_rate:
+          type: string
+          nullable: true
+          description: Annual rate in percent (loans without rate periods)
+        rate_type:
+          type: string
+          nullable: true
+          description: fixed, variable, adjustable or mixed
+        term_months:
+          type: integer
+          nullable: true
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        down_payment:
+          type: string
+          nullable: true
+        interest_accrual:
+          type: string
+          enum:
+          - monthly
+          - daily
+        interest_tracking:
+          type: boolean
+          description: Post interest to the account (closes the contract)
+        insurance_rate:
+          type: string
+          nullable: true
+        insurance_rate_type:
+          type: string
+          nullable: true
+        rate_changes:
+          type: array
+          description: Replaces the recorded rate changes of a variable loan without
+            rate periods
+          items:
+            type: object
+            required:
+            - effective_date
+            - rate
+            properties:
+              effective_date:
+                type: string
+                format: date
+              rate:
+                type: string
+    LoanBalancePoint:
+      type: object
+      required:
+      - date
+      - balance
+      properties:
+        date:
+          type: string
+          format: date
+        balance:
+          type: number
+    LoanPayoffChart:
+      type: object
+      required:
+      - periods
+      - period
+      - chart
+      properties:
+        periods:
+          type: array
+          items:
+            type: string
+          description: Periods the chart offers
+        period:
+          type: string
+        chart:
+          type: object
+          nullable: true
+          description: Null when the loan has no schedule to draw
+          properties:
+            today:
+              type: string
+              format: date
+            currency:
+              type: string
+            domain_start:
+              type: string
+              format: date
+            domain_end:
+              type: string
+              format: date
+            actual:
+              type: array
+              items:
+                "$ref": "#/components/schemas/LoanBalancePoint"
+              description: Recorded debt, up to today
+            scheduled:
+              type: array
+              items:
+                "$ref": "#/components/schemas/LoanBalancePoint"
+              description: The original contract
+            projected:
+              type: array
+              items:
+                "$ref": "#/components/schemas/LoanBalancePoint"
+              description: Where the debt of today is heading
+            visible:
+              type: array
+              items:
+                type: string
+            scheduled_payoff_date:
+              type: string
+              format: date
+              nullable: true
+            projected_payoff_date:
+              type: string
+              format: date
+              nullable: true
+            months_saved:
+              type: integer
+              nullable: true
+            interest_saved:
+              type: number
+              nullable: true
+            balloon:
+              type: number
+              nullable: true
+    LoanInterestEntries:
+      type: object
+      required:
+      - currency
+      - interest_entries
+      properties:
+        currency:
+          type: string
+        interest_entries:
+          type: array
+          description: Interest the loan posted to its account, newest first, with
+            how it was worked out
+          items:
+            type: object
+            required:
+            - id
+            - date
+            - name
+            - amount
+            properties:
+              id:
+                type: string
+                format: uuid
+              date:
+                type: string
+                format: date
+              name:
+                type: string
+              amount:
+                "$ref": "#/components/schemas/Money"
+              from:
+                type: string
+                format: date
+                nullable: true
+              to:
+                type: string
+                format: date
+                nullable: true
+              days:
+                type: integer
+                nullable: true
+              average_balance:
+                type: string
+                nullable: true
+              rates:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    from:
+                      type: string
+                      format: date
+                    rate:
+                      type: string
+              accrual:
+                type: string
+                nullable: true
+    LoanIndex:
+      type: object
+      required:
+      - key
+      - name
+      - auto_import
+      - latest
+      - history
+      - assumption
+      properties:
+        key:
+          type: string
+          example: euribor_12m
+        name:
+          type: string
+        auto_import:
+          type: boolean
+          description: Whether the index is downloaded automatically
+        latest:
+          type: object
+          nullable: true
+          properties:
+            month:
+              type: string
+              format: date
+            value:
+              type: string
+            source:
+              type: string
+        history:
+          type: array
+          description: Monthly values, oldest first, from two years before the loan
+            started
+          items:
+            type: object
+            required:
+            - month
+            - value
+            - source
+            properties:
+              month:
+                type: string
+                format: date
+              value:
+                type: string
+              source:
+                type: string
+        assumption:
+          type: string
+          enum:
+          - flat
+          description: Projections hold the latest value flat
+    LoanScenarioOutcome:
+      type: object
+      required:
+      - next_payment
+      - payment_after_change
+      - remaining_interest
+      - remaining_paid
+      - costs
+      - total_cost
+      - payoff_date
+      properties:
+        next_payment:
+          "$ref": "#/components/schemas/Money"
+          nullable: true
+        payment_after_change:
+          "$ref": "#/components/schemas/Money"
+          nullable: true
+          description: First instalment after the change (or the next revision)
+        remaining_interest:
+          "$ref": "#/components/schemas/Money"
+        remaining_paid:
+          "$ref": "#/components/schemas/Money"
+          description: Instalments and extra repayments still to pay
+        costs:
+          "$ref": "#/components/schemas/Money"
+          description: One-off costs of the change
+        total_cost:
+          "$ref": "#/components/schemas/Money"
+        payoff_date:
+          type: string
+          format: date
+          nullable: true
+    LoanScenario:
+      type: object
+      required:
+      - as_of
+      - currency
+      - structured
+      - inputs
+      - latest_index
+      - baseline
+      - proposal
+      - net_saving
+      - months_saved
+      - sensitivity
+      - prepayment_modes
+      properties:
+        as_of:
+          type: string
+          format: date
+        currency:
+          type: string
+        structured:
+          type: boolean
+        inputs:
+          type: object
+          description: What was simulated, defaults included
+          properties:
+            index_shift:
+              type: string
+            change_kind:
+              type: string
+              nullable: true
+              enum:
+              - fixed
+              - variable
+              -
+            change_on:
+              type: string
+              format: date
+              nullable: true
+            change_rate:
+              type: string
+              nullable: true
+            change_spread:
+              type: string
+              nullable: true
+            change_cost:
+              type: string
+              nullable: true
+            keep_bonuses:
+              type: boolean
+            prepayment_amount:
+              type: string
+              nullable: true
+            prepayment_on:
+              type: string
+              format: date
+              nullable: true
+            prepayment_mode:
+              type: string
+              enum:
+              - reduce_payment
+              - reduce_term
+            prepayment_fee:
+              type: string
+              nullable: true
+        latest_index:
+          type: object
+          nullable: true
+          properties:
+            index_key:
+              type: string
+            name:
+              type: string
+            month:
+              type: string
+              format: date
+            value:
+              type: string
+        baseline:
+          "$ref": "#/components/schemas/LoanScenarioOutcome"
+        proposal:
+          "$ref": "#/components/schemas/LoanScenarioOutcome"
+          nullable: true
+        net_saving:
+          "$ref": "#/components/schemas/Money"
+          nullable: true
+          description: Interest saved after costs
+        months_saved:
+          type: integer
+          nullable: true
+        sensitivity:
+          type: array
+          description: The comparison with the index shifted -1, 0, +1 and +2 points
+            (structured loans only)
+          items:
+            type: object
+            properties:
+              shift:
+                type: string
+              index_value:
+                type: string
+                nullable: true
+              baseline:
+                "$ref": "#/components/schemas/LoanScenarioOutcome"
+              proposal:
+                "$ref": "#/components/schemas/LoanScenarioOutcome"
+                nullable: true
+        prepayment_modes:
+          type: array
+          description: 'With an extra repayment: the same scenario reducing the term
+            and reducing the instalment'
+          items:
+            type: object
+            properties:
+              mode:
+                type: string
+                enum:
+                - reduce_payment
+                - reduce_term
+              outcome:
+                "$ref": "#/components/schemas/LoanScenarioOutcome"
+              net_saving:
+                "$ref": "#/components/schemas/Money"
+                nullable: true
+              months_saved:
+                type: integer
+                nullable: true
     LoanSchedulePayment:
       type: object
       required:
@@ -777,6 +1411,10 @@ components:
           type: string
         ending_balance:
           type: string
+        rate:
+          type: string
+          nullable: true
+          description: Annual rate the period accrued at, in percent
         past:
           type: boolean
           description: Due on or before as_of
@@ -784,17 +1422,211 @@ components:
       type: object
       required:
       - as_of
+      - can_edit
       - account
       - summary
       - current_instalment
+      - terms
       - rate
       - schedule
+      - prepayments
+      - contract
       properties:
         as_of:
           type: string
           format: date
+        can_edit:
+          type: boolean
+          description: 'Owner or full control: may change the terms in Relay'
+        can_edit_index:
+          type: boolean
+          description: May also type index values (super administrators only)
+        write_options:
+          type: object
+          nullable: true
+          description: What the forms of the loan offer; only for a user who may change
+            the loan
+          properties:
+            source_accounts:
+              type: array
+              description: Accounts money can come from (prepayments, the instalment
+                series)
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+            series_candidates:
+              type: array
+              description: Monthly Agenda transfers into the loan that could be adopted
+                as its instalment
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  title:
+                    type: string
+                  account_name:
+                    type: string
+                  amount:
+                    "$ref": "#/components/schemas/Money"
+                  next_run_date:
+                    type: string
+                    format: date
+                    nullable: true
+            default_series_title:
+              type: string
+            next_payment_date:
+              type: string
+              format: date
+              nullable: true
         account:
           "$ref": "#/components/schemas/AccountDetail"
+        terms:
+          type: object
+          properties:
+            subtype:
+              type: string
+              nullable: true
+            mortgage:
+              type: boolean
+            rate_type:
+              type: string
+              nullable: true
+            interest_accrual:
+              type: string
+              enum:
+              - monthly
+              - daily
+            interest_tracking:
+              type: boolean
+            contract_managed:
+              type: boolean
+              description: 'Closed contract: the account only takes the loan''s own
+                movements'
+            origination_date:
+              type: string
+              format: date
+              nullable: true
+            maturity_date:
+              type: string
+              format: date
+              nullable: true
+            term_months:
+              type: integer
+              nullable: true
+            months_elapsed:
+              type: integer
+            remaining_months:
+              type: integer
+              nullable: true
+            original_payoff_date:
+              type: string
+              format: date
+              nullable: true
+            total_cost:
+              "$ref": "#/components/schemas/Money"
+              nullable: true
+            insurance:
+              type: boolean
+            total_insurance:
+              "$ref": "#/components/schemas/Money"
+              nullable: true
+            insurance_rate:
+              type: string
+              nullable: true
+            insurance_rate_type:
+              type: string
+              nullable: true
+            down_payment:
+              "$ref": "#/components/schemas/Money"
+              nullable: true
+            leverage_ratio:
+              type: string
+              nullable: true
+              description: Borrowed per unit of down payment, a decimal string
+            leverage_band:
+              type: string
+              nullable: true
+              enum:
+              - conservative
+              - moderate
+              - high
+              -
+            initial_balance:
+              type: string
+              nullable: true
+            interest_rate:
+              type: string
+              nullable: true
+            start_date:
+              type: string
+              format: date
+              nullable: true
+            rate_changes:
+              type: array
+              description: Recorded rate changes of a loan without rate periods, oldest
+                first
+              items:
+                type: object
+                properties:
+                  effective_date:
+                    type: string
+                    format: date
+                  rate:
+                    type: string
+        prepayments:
+          type: array
+          items:
+            "$ref": "#/components/schemas/LoanPrepayment"
+        contract:
+          type: object
+          required:
+          - managed
+          - series
+          - foreign_entries
+          properties:
+            managed:
+              type: boolean
+            series:
+              type: object
+              nullable: true
+              description: The Agenda series the loan owns to pay its instalment
+              properties:
+                title:
+                  type: string
+                source_account_name:
+                  type: string
+                next_run_date:
+                  type: string
+                  format: date
+                  nullable: true
+                next_amount:
+                  "$ref": "#/components/schemas/Money"
+                  nullable: true
+            foreign_entries:
+              type: array
+              description: Movements a managed loan's contract does not account for
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  date:
+                    type: string
+                    format: date
+                  name:
+                    type: string
+                  amount:
+                    "$ref": "#/components/schemas/Money"
+                  entryable_type:
+                    type: string
         summary:
           "$ref": "#/components/schemas/LoanSummary"
         current_instalment:
@@ -840,17 +1672,26 @@ components:
           required:
           - structured
           - current_rate
+          - exact_interest
           - current
           - next_revision
           - revisions
+          - forecast
+          - index_gap
           - periods
+          - bonus_balance
           - bonuses
+          - index
           properties:
             structured:
               type: boolean
             current_rate:
               type: string
               nullable: true
+            exact_interest:
+              type: boolean
+              description: Interest posted with daily accrual, as the lender computes
+                it
             current:
               "$ref": "#/components/schemas/LoanRateRevision"
               nullable: true
@@ -861,14 +1702,32 @@ components:
               type: array
               items:
                 "$ref": "#/components/schemas/LoanRateRevision"
+            forecast:
+              type: array
+              description: Every revision still ahead, projected with the latest index
+                value held flat
+              items:
+                "$ref": "#/components/schemas/LoanRateRevision"
+            index_gap:
+              type: string
+              format: date
+              nullable: true
+              description: First review date with no index value to project from
             periods:
               type: array
               items:
                 "$ref": "#/components/schemas/LoanRatePeriod"
+            bonus_balance:
+              "$ref": "#/components/schemas/Money"
+              nullable: true
+              description: Debt the bonus savings are computed on
             bonuses:
               type: array
               items:
                 "$ref": "#/components/schemas/LoanRateBonus"
+            index:
+              "$ref": "#/components/schemas/LoanIndex"
+              nullable: true
         schedule:
           type: object
           nullable: true
@@ -878,8 +1737,10 @@ components:
           - opening_payment
           - total_interest
           - total_paid
+          - remaining_interest
           - payoff_date
           - projected_payoff_date
+          - projection
           - payments
           properties:
             currency:
@@ -892,6 +1753,27 @@ components:
               "$ref": "#/components/schemas/Money"
             total_paid:
               "$ref": "#/components/schemas/Money"
+            remaining_interest:
+              "$ref": "#/components/schemas/Money"
+              description: Interest still to pay after as_of
+            projection:
+              type: object
+              description: Where today's balance is heading at the contractual instalments
+              properties:
+                applicable:
+                  type: boolean
+                converged:
+                  type: boolean
+                  nullable: true
+                months_saved:
+                  type: integer
+                  nullable: true
+                interest_saved:
+                  "$ref": "#/components/schemas/Money"
+                  nullable: true
+                balloon:
+                  "$ref": "#/components/schemas/Money"
+                  nullable: true
             payoff_date:
               type: string
               format: date
@@ -964,6 +1846,48 @@ components:
         updated_at:
           type: string
           format: date-time
+    FamilyMember:
+      type: object
+      required:
+      - id
+      - name
+      - role
+      - accounts
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        role:
+          type: string
+          enum:
+          - guest
+          - member
+          - admin
+          - super_admin
+        accounts:
+          type: array
+          items:
+            "$ref": "#/components/schemas/AccountDetail"
+    FamilyAccounts:
+      type: object
+      required:
+      - show_family_accounts
+      - members
+      - unowned_accounts
+      properties:
+        show_family_accounts:
+          type: boolean
+          description: Whether the Family group appears in the accounts sidebar.
+        members:
+          type: array
+          items:
+            "$ref": "#/components/schemas/FamilyMember"
+        unowned_accounts:
+          type: array
+          items:
+            "$ref": "#/components/schemas/AccountDetail"
     BudgetSummary:
       type: object
       required:
@@ -1517,16 +2441,334 @@ components:
           enum:
           - FamilyMerchant
           - ProviderMerchant
+        color:
+          type: string
+          nullable: true
+          description: Hex colour (family merchants only)
+        website_url:
+          type: string
+          nullable: true
         logo_url:
           type: string
           nullable: true
           description: HTTPS URL or a same-origin path for a custom merchant logo
+        converted:
+          type: boolean
+          description: 'Update only: a renamed provider merchant became a family merchant'
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
+    MerchantWriteRequest:
+      type: object
+      required:
+      - merchant
+      properties:
+        merchant:
+          type: object
+          properties:
+            name:
+              type: string
+              description: Required when creating. Renaming a provider merchant converts
+                it into a family merchant.
+            color:
+              type: string
+              description: 'Hex colour, e.g. #4da568 (family merchants only)'
+            website_url:
+              type: string
+              description: Used to fetch the logo when external logos are enabled
+            custom_logo:
+              type: string
+              format: binary
+              description: 'Multipart only: an image to use as the logo for this family'
+            delete_custom_logo:
+              type: boolean
+              description: Removes the family custom logo
+    MergeRequest:
+      type: object
+      required:
+      - target_id
+      - source_ids
+      properties:
+        target_id:
+          type: string
+          format: uuid
+          description: Record that receives the transactions
+        source_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Records merged into the target and then removed
+    MergeResult:
+      type: object
+      required:
+      - merged_count
+      - target_id
+      properties:
+        merged_count:
+          type: integer
+          minimum: 0
+        target_id:
+          type: string
+          format: uuid
+    CategoryBootstrapResult:
+      type: object
+      required:
+      - created_count
+      properties:
+        created_count:
+          type: integer
+          minimum: 0
+          description: Default categories that were missing and have been created
+    AccountSecurity:
+      type: object
+      required:
+      - has_password
+      - mfa_enabled
+      - sso_available
+      - sso_unlinkable
+      - passkeys
+      - sso_identities
+      properties:
+        has_password:
+          type: boolean
+        mfa_enabled:
+          type: boolean
+        encryption_unconfigured:
+          type: boolean
+          description: Active Record encryption keys are not configured on the server
+        sso_available:
+          type: boolean
+          description: The user has SSO identities or the instance offers SSO providers
+        sso_unlinkable:
+          type: boolean
+          description: False when the only identity of a passwordless user would be
+            removed
+        passkeys:
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - nickname
+            - created_at
+            properties:
+              id:
+                type: string
+                format: uuid
+              nickname:
+                type: string
+              created_at:
+                type: string
+                format: date-time
+              last_used_at:
+                type: string
+                format: date-time
+                nullable: true
+        sso_identities:
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - provider
+            - label
+            properties:
+              id:
+                type: string
+                format: uuid
+              provider:
+                type: string
+              label:
+                type: string
+              email:
+                type: string
+                nullable: true
+              last_authenticated_at:
+                type: string
+                format: date-time
+                nullable: true
+    HostingSettings:
+      type: object
+      required:
+      - super_admin
+      - external_logos_enabled
+      - external_reference_rates_enabled
+      - brand_fetch
+      - auto_sync_enabled
+      - auto_sync_time
+      - require_email_confirmation
+      properties:
+        super_admin:
+          type: boolean
+        external_logos_enabled:
+          type: boolean
+        external_reference_rates_enabled:
+          type: boolean
+        brand_fetch:
+          type: object
+          description: 'Logo provider. The client id is write-only: only whether it
+            is configured is returned.'
+          properties:
+            configured:
+              type: boolean
+            environment_override:
+              type: boolean
+            high_res_logos:
+              type: boolean
+            high_res_environment_override:
+              type: boolean
+        auto_sync_enabled:
+          type: boolean
+        auto_sync_time:
+          type: string
+          example: '02:22'
+        auto_sync_timezone:
+          type: string
+        require_email_confirmation:
+          type: boolean
+        onboarding_state:
+          type: string
+          enum:
+          - open
+          - closed
+          - invite_only
+          description: Super administrators only
+        invite_only_default_family_id:
+          type: string
+          nullable: true
+          description: Super administrators only
+        families:
+          type: array
+          description: Super administrators only
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+        invite_codes:
+          type: array
+          description: Super administrators only
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              token:
+                type: string
+              created_at:
+                type: string
+                format: date-time
+    ApiKeyCreated:
+      type: object
+      required:
+      - id
+      - name
+      - scopes
+      - key
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+            enum:
+            - read
+            - read_write
+        source:
+          type: string
+        key:
+          type: string
+          description: The plain key. Returned only in this response; store it now.
+        created_at:
+          type: string
+          format: date-time
+    PendingChange:
+      type: object
+      required:
+      - id
+      - status
+      - created_at
+      - operations_count
+      - applied_count
+      - groups
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - pending
+          - approved
+          - applying
+          - applied
+          - failed
+          - rejected
+        created_at:
+          type: string
+          format: date-time
+        credential_name:
+          type: string
+          nullable: true
+          description: Agent connection that proposed the changes
+        operations_count:
+          type: integer
+        applied_count:
+          type: integer
+        connection_unavailable:
+          type: boolean
+          description: The proposing connection was revoked; approving will fail
+        review_token:
+          type: string
+          nullable: true
+          description: Pass to approve or reject. Expires after an hour and when the
+            proposal changes.
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+              action:
+                type: string
+              currency:
+                type: string
+                nullable: true
+              accounts:
+                type: array
+                items:
+                  type: object
+              names:
+                type: array
+                items:
+                  type: string
+              count:
+                type: integer
+              amount:
+                type: string
+                nullable: true
+              states:
+                type: object
+                additionalProperties:
+                  type: integer
+              details:
+                type: array
+                items:
+                  type: object
     MerchantImportResult:
       type: object
       required:
@@ -1677,6 +2919,57 @@ components:
         updated_at:
           type: string
           format: date-time
+    RuleAffectedCount:
+      type: object
+      required:
+      - rule_id
+      - count
+      properties:
+        rule_id:
+          type: string
+          format: uuid
+        count:
+          type: integer
+          minimum: 0
+          description: Transactions the rule would change now
+    RulesAffectedCount:
+      type: object
+      required:
+      - rules_count
+      - count
+      properties:
+        rules_count:
+          type: integer
+          minimum: 0
+        count:
+          type: integer
+          minimum: 0
+          description: Unique transactions all rules would change now
+    RuleApplyQueued:
+      type: object
+      required:
+      - status
+      properties:
+        rule_id:
+          type: string
+          format: uuid
+        active:
+          type: boolean
+        rules_count:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum:
+          - queued
+    RulesDeleted:
+      type: object
+      required:
+      - deleted
+      properties:
+        deleted:
+          type: integer
+          minimum: 0
     RuleResponse:
       type: object
       required:
@@ -1762,6 +3055,10 @@ components:
         transactions_modified:
           type: integer
           minimum: 0
+        transactions_blocked:
+          type: integer
+          minimum: 0
+          description: Processed but left unchanged (for example, locked attributes)
         pending_jobs_count:
           type: integer
           minimum: 0
@@ -4202,6 +5499,8 @@ components:
           type: boolean
         enable_category_matcher:
           type: boolean
+        enable_transfer_matcher:
+          type: boolean
         accountable_attributes:
           type: object
           additionalProperties: false
@@ -4215,6 +5514,7 @@ components:
               - taxable
               - tax_deferred
               - tax_exempt
+              - tax_advantaged
             tracking_mode:
               type: string
               enum:
@@ -4295,6 +5595,9 @@ components:
               type: object
               additionalProperties: false
               properties:
+                id:
+                  type: string
+                  pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
                 line1:
                   type: string
                   maxLength: 2000
@@ -4390,6 +5693,8 @@ components:
           type: boolean
         enable_category_matcher:
           type: boolean
+        enable_transfer_matcher:
+          type: boolean
         accountable_attributes:
           type: object
           additionalProperties: false
@@ -4403,6 +5708,7 @@ components:
               - taxable
               - tax_deferred
               - tax_exempt
+              - tax_advantaged
             tracking_mode:
               type: string
               enum:
@@ -4483,6 +5789,9 @@ components:
               type: object
               additionalProperties: false
               properties:
+                id:
+                  type: string
+                  pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
                 line1:
                   type: string
                   maxLength: 2000
@@ -4521,6 +5830,8 @@ components:
         account_id:
           type: string
           pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        treat_balance_as_available_credit:
+          type: boolean
         idempotency_key:
           type: string
           minLength: 1
@@ -5762,6 +7073,102 @@ components:
           enum:
           - income
           - expense
+      required:
+      - start_date
+      - end_date
+      additionalProperties: false
+    DailyInputGetTransactionsBreakdown:
+      type: object
+      properties:
+        start_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        end_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        account_ids:
+          type: array
+          items:
+            type: string
+            pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          maxItems: 100
+          uniqueItems: true
+        sort_by:
+          type: string
+          enum:
+          - amount
+          - count
+        sort_direction:
+          type: string
+          enum:
+          - asc
+          - desc
+        adjust_shared_expenses:
+          type: boolean
+      required:
+      - start_date
+      - end_date
+      additionalProperties: false
+    DailyInputGetTransactionsBreakdownEntries:
+      type: object
+      properties:
+        start_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        end_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        account_ids:
+          type: array
+          items:
+            type: string
+            pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          maxItems: 100
+          uniqueItems: true
+        group_key:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The key of a get_transactions_breakdown group (a category id,
+            uncategorized, other_investments, transfer_fallback or a transfer pair
+            key).
+        type:
+          type: string
+          enum:
+          - income
+          - expense
+          - transfer
+        subcategory_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        adjust_shared_expenses:
+          type: boolean
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+      required:
+      - start_date
+      - end_date
+      - group_key
+      - type
+      additionalProperties: false
+    DailyInputExportTransactionsBreakdown:
+      type: object
+      properties:
+        start_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        end_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        account_ids:
+          type: array
+          items:
+            type: string
+            pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          maxItems: 100
+          uniqueItems: true
       required:
       - start_date
       - end_date
@@ -7023,6 +8430,9 @@ components:
         date:
           type: string
           pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        valuation_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
       required:
       - account_id
       - amount
@@ -7239,9 +8649,11 @@ components:
         name:
           type: string
           maxLength: 2000
+          nullable: true
         effective_date:
           type: string
           pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          nullable: true
         active:
           type: boolean
         conditions:
@@ -7336,9 +8748,11 @@ components:
         name:
           type: string
           maxLength: 2000
+          nullable: true
         effective_date:
           type: string
           pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          nullable: true
         active:
           type: boolean
         conditions:
@@ -7502,6 +8916,27 @@ components:
           pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
       required:
       - import_id
+      additionalProperties: false
+    DailyInputGetImportCsvTemplate:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - TransactionImport
+          - TradeImport
+          - AccountImport
+          - CategoryImport
+          - MerchantImport
+          - RuleImport
+          - MintImport
+          - ActualImport
+          - YnabImport
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      required:
+      - type
       additionalProperties: false
     DailyInputStartImport:
       type: object
@@ -7737,6 +9172,8 @@ components:
         import_id:
           type: string
           pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        only_invalid:
+          type: boolean
       required:
       - import_id
       additionalProperties: false
@@ -8418,6 +9855,10 @@ components:
           - dark
           - system
           - relay
+          - ilos
+          - grafito
+          - papel
+          - niebla
         preview_features_enabled:
           type: boolean
         idempotency_key:
@@ -9642,6 +11083,44 @@ components:
       - members
       - idempotency_key
       additionalProperties: false
+    DailyInputGetHouseholdOverview:
+      type: object
+      properties:
+        start_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        end_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      required:
+      - start_date
+      - end_date
+      additionalProperties: false
+    DailyInputRecordSuggestedHouseholdContributions:
+      type: object
+      properties:
+        start_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        end_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - account_id
+      - start_date
+      - end_date
+      - idempotency_key
+      additionalProperties: false
     DailyInputGetHouseholdReport:
       type: object
       properties:
@@ -9777,6 +11256,212 @@ components:
       - idempotency_key
       additionalProperties: false
 paths:
+  "/api/v1/account_security":
+    get:
+      summary: Show how the signed-in person enters Relay
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: Password, two-step verification, passkeys and linked SSO identities.
+        Relay web session only; never returns secrets.
+      responses:
+        '200':
+          description: sign-in methods
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccountSecurity"
+  "/api/v1/account_security/password":
+    patch:
+      summary: Change the password
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: Needs the current password (password_challenge), like the classic
+        password page.
+      parameters: []
+      responses:
+        '200':
+          description: password changed
+        '422':
+          description: wrong current password or invalid new password
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - user
+              properties:
+                user:
+                  type: object
+                  required:
+                  - password_challenge
+                  - password
+                  - password_confirmation
+                  properties:
+                    password_challenge:
+                      type: string
+                      description: Current password
+                    password:
+                      type: string
+                    password_confirmation:
+                      type: string
+        required: true
+  "/api/v1/account_security/mfa/setup":
+    post:
+      summary: Start two-step verification enrolment
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: Creates (or reuses) the pending TOTP secret and returns it with
+        its QR code so it can be added to an authenticator app. Not available once
+        two-step verification is enabled.
+      responses:
+        '200':
+          description: pending secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - secret
+                - provisioning_uri
+                - qr_svg
+                properties:
+                  secret:
+                    type: string
+                  provisioning_uri:
+                    type: string
+                  qr_svg:
+                    type: string
+                    description: Standalone SVG
+  "/api/v1/account_security/mfa":
+    post:
+      summary: Enable two-step verification
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: 'Confirms enrolment with a code from the app and returns the backup
+        codes once. A wrong code discards the pending secret (restart: true); a replayed
+        code keeps it.'
+      parameters: []
+      responses:
+        '200':
+          description: enabled
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - enabled
+                - backup_codes
+                properties:
+                  enabled:
+                    type: boolean
+                  backup_codes:
+                    type: array
+                    items:
+                      type: string
+        '422':
+          description: invalid code
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                - restart
+                properties:
+                  error:
+                    type: string
+                  message:
+                    type: string
+                  restart:
+                    type: boolean
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - code
+              properties:
+                code:
+                  type: string
+        required: true
+    delete:
+      summary: Disable two-step verification
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: Also removes the passkeys, which need two-step verification.
+      responses:
+        '200':
+          description: disabled
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccountSecurity"
+  "/api/v1/account_security/passkeys/{passkey_id}":
+    parameters:
+    - name: passkey_id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    delete:
+      summary: Remove a passkey
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      responses:
+        '200':
+          description: removed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccountSecurity"
+        '404':
+          description: not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/account_security/sso_identities/{identity_id}":
+    parameters:
+    - name: identity_id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    delete:
+      summary: Unlink an SSO identity
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: The last identity of a user without a password cannot be unlinked.
+      responses:
+        '200':
+          description: unlinked
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccountSecurity"
   "/api/v1/accounts":
     get:
       summary: List accounts
@@ -9804,6 +11489,20 @@ paths:
         in: query
         required: false
         description: Include disabled accounts in the response. Defaults to false.
+        schema:
+          type: boolean
+      - name: include_sparkline
+        in: query
+        required: false
+        description: Add each account's 30-day balance sparkline and trend (as in
+          the web sidebar).
+        schema:
+          type: boolean
+      - name: family_managed
+        in: query
+        required: false
+        description: List the other members' accounts a family manager manages instead
+          of the caller's own. Empty for other users.
         schema:
           type: boolean
       responses:
@@ -9919,6 +11618,53 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/api_keys":
+    post:
+      summary: Create a personal API key
+      tags:
+      - API keys
+      security:
+      - webSessionAuth: []
+      description: 'Relay web session only: API keys and OAuth tokens cannot create
+        keys. The plain key is returned once. List and revoke keys with the list_api_keys
+        and revoke_api_key actions.'
+      parameters: []
+      responses:
+        '201':
+          description: key created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ApiKeyCreated"
+        '422':
+          description: invalid name or permission
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - api_key
+              properties:
+                api_key:
+                  type: object
+                  required:
+                  - name
+                  - scopes
+                  properties:
+                    name:
+                      type: string
+                      description: Unique among your active keys
+                    scopes:
+                      type: string
+                      enum:
+                      - read
+                      - read_write
+        required: true
   "/api/v1/auth/signup":
     post:
       summary: Sign up a new user
@@ -11004,6 +12750,104 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Update a category
+      description: Requires a family administrator. Same fields as creation; parent_id
+        must be another root category of the family, or empty to make it a root.
+      tags:
+      - Categories
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: category updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/CategoryDetail"
+        '422':
+          description: invalid parent
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/CategoryCreateRequest"
+        required: true
+    delete:
+      summary: Delete a category
+      description: Requires a family administrator. Transactions and scheduled payments
+        move to replacement_id, or become uncategorized when it is omitted.
+      tags:
+      - Categories
+      security:
+      - apiKeyAuth: []
+      parameters:
+      - name: replacement_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Category that receives the transactions
+      responses:
+        '204':
+          description: category deleted
+        '422':
+          description: invalid replacement
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/categories/merge":
+    post:
+      summary: Merge categories
+      description: Requires a family administrator. Moves transactions, budget lines
+        and subcategories of the sources into the target, then deletes the sources.
+      tags:
+      - Categories
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: categories merged
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MergeResult"
+        '422':
+          description: invalid merge
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MergeRequest"
+        required: true
+  "/api/v1/categories/bootstrap":
+    post:
+      summary: Restore default categories
+      description: Requires a family administrator. Creates the default categories
+        that are missing; existing ones are kept.
+      tags:
+      - Categories
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: defaults restored
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/CategoryBootstrapResult"
   "/api/v1/context":
     get:
       summary: Read the authenticated identity and effective capability contract
@@ -14009,8 +15853,8 @@ paths:
   "/api/v1/actions/get_category_report":
     post:
       summary: Net income and net expense totals grouped by top-level category (with
-        percentage weights, sorted descending) for a period in family currency. Use
-        this instead of summing search_transactions.
+        percentage weights and gross subcategory amounts, sorted descending) for a
+        period in family currency. Use this instead of summing search_transactions.
       tags:
       - Daily operations
       security:
@@ -14236,8 +16080,9 @@ paths:
   "/api/v1/actions/get_investment_report":
     post:
       summary: 'Investment statement for a period: portfolio value, cash, holdings,
-        unrealized gains, period return trend, and per-account managed portfolio returns
-        with tax treatment.'
+        unrealized gains, period return trend, managed portfolio totals (value, flows,
+        period and lifetime return), and per-account managed portfolio returns with
+        tax treatment.'
       tags:
       - Daily operations
       security:
@@ -14293,7 +16138,8 @@ paths:
   "/api/v1/actions/get_net_worth":
     post:
       summary: 'Current balance sheet snapshot in family currency: net worth, total
-        assets, and total liabilities across finance-eligible accounts.'
+        assets, total liabilities, and their totals per account type across finance-eligible
+        accounts.'
       tags:
       - Daily operations
       security:
@@ -14513,6 +16359,179 @@ paths:
               properties:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputExportTransactions"
+        required: true
+  "/api/v1/actions/get_transactions_breakdown":
+    post:
+      summary: Gross income, expenses and transfers to excluded accounts of a period
+        grouped by top-level category in family currency, with subcategories, their
+        largest entries and transaction counts, plus each managed portfolio's market
+        movement (neither income nor expense). adjust_shared_expenses counts only
+        the user's part of shared expenses.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetTransactionsBreakdown"
+        required: true
+  "/api/v1/actions/get_transactions_breakdown_entries":
+    post:
+      summary: Every movement behind one get_transactions_breakdown row (or one of
+        its subcategories) in the period, newest first, in family currency with the
+        same amounts the row adds up (default limit 200, truncated flag when there
+        are more).
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetTransactionsBreakdownEntries"
+        required: true
+  "/api/v1/actions/export_transactions_breakdown":
+    post:
+      summary: CSV of income and expense categories with one column per (custom) month
+        of the period and totals, as the classic reports export.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputExportTransactionsBreakdown"
         required: true
   "/api/v1/actions/get_account_forecast":
     post:
@@ -17652,8 +19671,9 @@ paths:
         required: true
   "/api/v1/actions/preview_reconciliation":
     post:
-      summary: Preview reconciliation. Uses authenticated account permissions and
-        Relay financial rules.
+      summary: 'Dry run of a balance update: the account value, and for investment
+        accounts the cash left after holdings, that a new valuation (or, with valuation_id,
+        the edit of that valuation) would leave. Saves nothing.'
       tags:
       - Daily operations
       security:
@@ -18769,6 +20789,62 @@ paths:
               properties:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputGetImport"
+        required: true
+  "/api/v1/actions/get_import_csv_template":
+    post:
+      summary: Sample CSV with the columns an import type expects (required ones end
+        in *). With account_id, transaction imports drop the account column.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetImportCsvTemplate"
         required: true
   "/api/v1/actions/start_import":
     post:
@@ -25103,6 +27179,123 @@ paths:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputSetHouseholdMembers"
         required: true
+  "/api/v1/actions/get_household_overview":
+    post:
+      summary: 'Household page for the caller: the household accounts they belong
+        to, the members'' combined wealth (assets, liabilities, net, in the family
+        currency) with its history, the lifetime contributed/withdrawn/shortfall per
+        member of the selected account (default: the first deposit account), and that
+        account''s adjustments and expenses in the period. portfolio, history or lifetime
+        are null when an exchange rate is missing.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetHouseholdOverview"
+        required: true
+  "/api/v1/actions/record_suggested_household_contributions":
+    post:
+      summary: Record, as common contributions, every household inflow of the period
+        whose contributor is unambiguous (a confirmed transfer from a member's own
+        account). Requires write access to the household account.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputRecordSuggestedHouseholdContributions"
+        required: true
   "/api/v1/actions/get_household_report":
     post:
       summary: 'Household report in the account currency: net expenses by top-level
@@ -25445,6 +27638,69 @@ paths:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputSetTransactionHouseholdSplit"
         required: true
+  "/api/v1/family_accounts":
+    get:
+      summary: Retrieve the family section
+      description: 'For a family manager (super admin): the other family members with
+        their role and the accounts they own, plus accounts without an owner. These
+        accounts are managed from the Family section and never join the manager''s
+        own finances.'
+      tags:
+      - Family Accounts
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: family accounts retrieved
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/FamilyAccounts"
+        '401':
+          description: unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: not a family manager
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Show or hide the family group in the sidebar
+      description: Stores the family manager's preference for the Family group in
+        the accounts sidebar.
+      tags:
+      - Family Accounts
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: preference saved
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/FamilyAccounts"
+        '422':
+          description: invalid value
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - show_family_accounts
+              properties:
+                show_family_accounts:
+                  type: boolean
+        required: true
   "/api/v1/family_exports":
     get:
       summary: Lists family exports
@@ -25708,6 +27964,65 @@ paths:
           description: original unavailable
         '422':
           description: backup not ready or historical original missing
+  "/api/v1/help/guide":
+    get:
+      summary: Getting-started guide
+      tags:
+      - Help
+      security:
+      - webSessionAuth: []
+      - apiKeyAuth: []
+      description: The onboarding guide rendered to HTML. Images point at the server
+        assets.
+      responses:
+        '200':
+          description: guide
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - html
+                properties:
+                  html:
+                    type: string
+  "/api/v1/help/changelog":
+    get:
+      summary: Latest release notes
+      tags:
+      - Help
+      security:
+      - webSessionAuth: []
+      - apiKeyAuth: []
+      description: From GitHub, cached by the server. available is false when they
+        cannot be fetched.
+      responses:
+        '200':
+          description: release notes
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - available
+                - url
+                properties:
+                  available:
+                    type: boolean
+                  name:
+                    type: string
+                  username:
+                    type: string
+                  avatar:
+                    type: string
+                    nullable: true
+                  published_at:
+                    type: string
+                    format: date-time
+                  body_html:
+                    type: string
+                  url:
+                    type: string
   "/api/v1/holdings":
     get:
       summary: List holdings
@@ -25821,6 +28136,128 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/hosting":
+    get:
+      summary: Show self-hosting settings
+      tags:
+      - Hosting
+      security:
+      - webSessionAuth: []
+      description: Administrators only; registration, default family and invite codes
+        are added for super administrators. Relay web session only.
+      responses:
+        '200':
+          description: settings
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/HostingSettings"
+    patch:
+      summary: Update self-hosting settings
+      tags:
+      - Hosting
+      security:
+      - webSessionAuth: []
+      description: Only the fields sent change. onboarding_state and invite_only_default_family_id
+        need a super administrator. An empty brand_fetch_client_id clears the stored
+        key. A new auto_sync_time also takes the family time zone.
+      parameters: []
+      responses:
+        '200':
+          description: updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/HostingSettings"
+        '422':
+          description: invalid value
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - setting
+              properties:
+                setting:
+                  type: object
+                  properties:
+                    onboarding_state:
+                      type: string
+                      enum:
+                      - open
+                      - closed
+                      - invite_only
+                    require_email_confirmation:
+                      type: boolean
+                    invite_only_default_family_id:
+                      type: string
+                      nullable: true
+                    external_logos_enabled:
+                      type: boolean
+                    external_reference_rates_enabled:
+                      type: boolean
+                    brand_fetch_client_id:
+                      type: string
+                      description: Write-only
+                    brand_fetch_high_res_logos:
+                      type: boolean
+                    auto_sync_enabled:
+                      type: boolean
+                    auto_sync_time:
+                      type: string
+                      example: '02:22'
+        required: true
+  "/api/v1/hosting/cache":
+    delete:
+      summary: Clear the family data cache
+      tags:
+      - Hosting
+      security:
+      - webSessionAuth: []
+      responses:
+        '202':
+          description: queued
+  "/api/v1/hosting/invite_codes":
+    post:
+      summary: Generate an invite code
+      tags:
+      - Hosting
+      security:
+      - webSessionAuth: []
+      description: Super administrators only.
+      responses:
+        '201':
+          description: generated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/HostingSettings"
+  "/api/v1/hosting/invite_codes/{code_id}":
+    parameters:
+    - name: code_id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    delete:
+      summary: Delete an invite code
+      tags:
+      - Hosting
+      security:
+      - webSessionAuth: []
+      responses:
+        '200':
+          description: deleted
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/HostingSettings"
   "/api/v1/import_sessions":
     post:
       summary: Create import session
@@ -26827,6 +29264,1133 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/instance_system/health":
+    get:
+      summary: Background worker health
+      tags:
+      - Instance system
+      security:
+      - webSessionAuth: []
+      description: Super administrators only, Relay web session only. Always read
+        fresh from Sidekiq.
+      responses:
+        '200':
+          description: health
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - healthy
+                - queues
+                properties:
+                  healthy:
+                    type: boolean
+                  reason:
+                    type: string
+                    nullable: true
+                    enum:
+                    -
+                    - redis_unreachable
+                    - no_worker_processes
+                    - stale_heartbeat
+                    - queue_backed_up
+                  processes_count:
+                    type: integer
+                  last_heartbeat_at:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  max_queue_latency:
+                    type: number
+                  enqueued_count:
+                    type: integer
+                  failed_count:
+                    type: integer
+                  processed_count:
+                    type: integer
+                  retry_count:
+                    type: integer
+                  queues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        size:
+                          type: integer
+                        latency:
+                          type: number
+  "/api/v1/instance_system/background_jobs":
+    get:
+      summary: In-flight operations across every family
+      tags:
+      - Instance system
+      security:
+      - webSessionAuth: []
+      responses:
+        '200':
+          description: operations
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - redis_error
+                - operations
+                properties:
+                  redis_error:
+                    type: boolean
+                  scan_complete:
+                    type: boolean
+                  stats:
+                    type: object
+                    nullable: true
+                  queues:
+                    type: array
+                    items:
+                      type: object
+                  operations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        record_type:
+                          type: string
+                          enum:
+                          - Sync
+                          - Import
+                          - ImportSession
+                          - FamilyExport
+                        type:
+                          type: string
+                        family_name:
+                          type: string
+                          nullable: true
+                        status:
+                          type: string
+                        updated_at:
+                          type: string
+                          format: date-time
+                        liveness:
+                          type: string
+                          enum:
+                          - running
+                          - unknown
+                          - queued
+                          - recent
+                          - stuck
+                        cancellable:
+                          type: boolean
+                        action:
+                          type: string
+                          enum:
+                          - mark_stale
+                          - release_claim
+                          - mark_failed
+  "/api/v1/instance_system/background_jobs/{record_type}/{id}/cancel":
+    parameters:
+    - name: record_type
+      in: path
+      enum:
+      - Sync
+      - Import
+      - ImportSession
+      - FamilyExport
+      required: true
+      schema:
+        type: string
+    - name: id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    post:
+      summary: Mark a lost operation
+      tags:
+      - Instance system
+      security:
+      - webSessionAuth: []
+      description: Only when no worker runs or holds it and it has been idle for 30
+        minutes; audited in the debug log.
+      responses:
+        '404':
+          description: not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/instance_system/debug_logs":
+    get:
+      summary: Debug log
+      tags:
+      - Instance system
+      security:
+      - webSessionAuth: []
+      parameters:
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: level
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: source
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: provider_key
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: start_date
+        in: query
+        required: false
+        format: date
+        schema:
+          type: string
+      - name: end_date
+        in: query
+        required: false
+        format: date
+        schema:
+          type: string
+      - name: family_id
+        in: query
+        required: false
+        format: uuid
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: entries, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - pagination
+                - filters
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                  pagination:
+                    type: object
+                  filters:
+                    type: object
+                    properties:
+                      categories:
+                        type: array
+                        items:
+                          type: string
+                      levels:
+                        type: array
+                        items:
+                          type: string
+                      sources:
+                        type: array
+                        items:
+                          type: string
+                      provider_keys:
+                        type: array
+                        items:
+                          type: string
+  "/api/v1/instance_users":
+    get:
+      summary: List the users of every family
+      tags:
+      - Instance users
+      security:
+      - webSessionAuth: []
+      description: Super administrators only, Relay web session only. Families with
+        their users and pending invitations, families without users and blocked SSO
+        identities.
+      parameters:
+      - name: role
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - guest
+          - member
+          - admin
+          - super_admin
+      responses:
+        '200':
+          description: users by family
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - families
+                - all_families
+                - unused_families
+                - sso_identity_blocks
+                properties:
+                  families:
+                    type: array
+                    items:
+                      type: object
+                  all_families:
+                    type: array
+                    items:
+                      type: object
+                  unused_families:
+                    type: array
+                    items:
+                      type: object
+                  sso_identity_blocks:
+                    type: array
+                    items:
+                      type: object
+  "/api/v1/instance_users/{id}":
+    parameters:
+    - name: id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    patch:
+      summary: Change a role, password or family
+      tags:
+      - Instance users
+      security:
+      - webSessionAuth: []
+      description: A password change and a family change cannot be combined. The last
+        super administrator keeps its role.
+      parameters: []
+      responses:
+        '200':
+          description: updated
+        '422':
+          description: rejected
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - user
+              properties:
+                user:
+                  type: object
+                  properties:
+                    role:
+                      type: string
+                      enum:
+                      - guest
+                      - member
+                      - admin
+                      - super_admin
+                    family_id:
+                      type: string
+                      description: A family id, or "new" with new_family_name
+                    new_family_name:
+                      type: string
+                    new_family_moniker:
+                      type: string
+                      enum:
+                      - Family
+                      - Group
+                    password:
+                      type: string
+                      description: 8+ characters with upper and lower case, a number
+                        and a symbol
+        required: true
+    delete:
+      summary: Remove a user permanently
+      tags:
+      - Instance users
+      security:
+      - webSessionAuth: []
+      description: Needs confirmation_text equal to the confirmation returned by the
+        deletion endpoint.
+      parameters:
+      - name: confirmation_text
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: removed
+        '422':
+          description: confirmation mismatch
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/instance_users/{id}/deletion":
+    parameters:
+    - name: id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    get:
+      summary: Preview a permanent removal
+      tags:
+      - Instance users
+      security:
+      - webSessionAuth: []
+      responses:
+        '200':
+          description: what is deleted and the text to type
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - confirmation
+                - deletes_family
+                properties:
+                  email:
+                    type: string
+                  deletes_family:
+                    type: boolean
+                  family_name:
+                    type: string
+                    nullable: true
+                  accounts_count:
+                    type: integer
+                  transactions_count:
+                    type: integer
+                  confirmation:
+                    type: string
+  "/api/v1/instance_users/invitations/{invitation_id}":
+    parameters:
+    - name: invitation_id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    delete:
+      summary: Revoke a pending invitation
+      tags:
+      - Instance users
+      security:
+      - webSessionAuth: []
+      responses:
+        '200':
+          description: revoked
+  "/api/v1/instance_users/families/{family_id}/invitations":
+    parameters:
+    - name: family_id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    delete:
+      summary: Revoke a family's pending invitations
+      tags:
+      - Instance users
+      security:
+      - webSessionAuth: []
+      responses:
+        '200':
+          description: revoked
+  "/api/v1/instance_users/families/{family_id}":
+    parameters:
+    - name: family_id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    delete:
+      summary: Delete a family without users
+      tags:
+      - Instance users
+      security:
+      - webSessionAuth: []
+      responses:
+        '200':
+          description: deleted
+        '422':
+          description: the family still has users
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/instance_users/sso_identity_blocks/{block_id}":
+    parameters:
+    - name: block_id
+      in: path
+      format: uuid
+      required: true
+      schema:
+        type: string
+    delete:
+      summary: Allow a removed SSO identity again
+      tags:
+      - Instance users
+      security:
+      - webSessionAuth: []
+      responses:
+        '404':
+          description: not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/loans/{loan_id}/rate_periods":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    post:
+      summary: Add a rate period
+      description: 'Adds a rate period (tramo): a fixed rate, or an index plus a spread,
+        from a date. Revisions now due are recorded and the calculated ones from its
+        start are recorded again; confirmed revisions are never touched. Needs owner
+        or full-control permission on the loan.'
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '201':
+          description: rate period added
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanRatePeriod"
+        '422':
+          description: invalid rate period
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - rate_period
+              properties:
+                rate_period:
+                  type: object
+                  required:
+                  - starts_on
+                  - rate_kind
+                  - review_interval_months
+                  properties:
+                    starts_on:
+                      type: string
+                      format: date
+                    rate_kind:
+                      type: string
+                      enum:
+                      - fixed
+                      - variable
+                    base_rate:
+                      type: string
+                      description: Fixed rate before bonuses, in percent
+                    reference_index:
+                      type: string
+                      enum:
+                      - euribor_12m
+                    spread:
+                      type: string
+                      description: Spread over the index, in percent
+                    review_interval_months:
+                      type: integer
+                    floor_rate:
+                      type: string
+                    applies_bonuses:
+                      type: boolean
+                    lender_name:
+                      type: string
+        required: true
+  "/api/v1/loans/{loan_id}/rate_periods/{id}":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    - name: id
+      in: path
+      required: true
+      description: Rate period ID
+      schema:
+        type: string
+        format: uuid
+    patch:
+      summary: Update a rate period
+      description: Corrects a rate period. Its calculated revisions are recorded again
+        from the earlier of its old and new start; confirmed revisions are never touched.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: rate period updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanRatePeriod"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rate_period:
+                  type: object
+                  description: Any field of the rate period
+        required: true
+    delete:
+      summary: Delete a rate period
+      description: Removes a rate period and records its calculated revisions again
+        from the remaining terms.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      responses:
+        '204':
+          description: rate period deleted
+        '404':
+          description: rate period not found
+  "/api/v1/loans/{loan_id}/rate_bonuses":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    post:
+      summary: Add a rate bonus
+      description: 'Adds a bonus: points off the rate while a product is held. Only
+        revisions not recorded yet move.'
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '201':
+          description: bonus added
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanRateBonus"
+        '422':
+          description: invalid bonus
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - rate_bonus
+              properties:
+                rate_bonus:
+                  type: object
+                  required:
+                  - name
+                  - points
+                  properties:
+                    name:
+                      type: string
+                    kind:
+                      type: string
+                      enum:
+                      - payroll
+                      - life_insurance
+                      - home_insurance
+                      - pension
+                      - other
+                    points:
+                      type: string
+                    annual_cost:
+                      type: string
+                      description: Yearly cost of the linked product
+                    active:
+                      type: boolean
+        required: true
+  "/api/v1/loans/{loan_id}/rate_bonuses/{id}":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    - name: id
+      in: path
+      required: true
+      description: Bonus ID
+      schema:
+        type: string
+        format: uuid
+    patch:
+      summary: Update a rate bonus
+      description: Changes a bonus, for instance switching it off when its product
+        is no longer held.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: bonus updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanRateBonus"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rate_bonus:
+                  type: object
+                  description: Any field of the bonus
+        required: true
+    delete:
+      summary: Delete a rate bonus
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      responses:
+        '204':
+          description: bonus deleted
+  "/api/v1/loans/{loan_id}/rate_revisions/{id}":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    - name: id
+      in: path
+      required: true
+      description: Recorded revision ID
+      schema:
+        type: string
+        format: uuid
+    patch:
+      summary: Confirm a rate revision
+      description: 'Brings a recorded revision in line with the lender''s notice and
+        marks it confirmed: recalculations never touch it again.'
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: revision confirmed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanRateRevision"
+        '422':
+          description: invalid rate
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - rate_revision
+              properties:
+                rate_revision:
+                  type: object
+                  required:
+                  - rate
+                  properties:
+                    rate:
+                      type: string
+                      description: Annual rate in percent
+                    index_value:
+                      type: string
+                      description: Index value applied (variable revisions)
+        required: true
+    delete:
+      summary: Delete a rate revision
+      description: Deletes a recorded revision so it is recorded again from the current
+        terms.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      responses:
+        '204':
+          description: revision deleted
+  "/api/v1/loans/{loan_id}/rate_review":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    post:
+      summary: Review the loan rate now
+      description: Records the revisions now due without waiting for the daily job.
+        With recalculate, every calculated (not confirmed) revision is recorded again
+        from the current periods, bonuses and index values.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: revisions recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - recalculated
+                - revisions
+                properties:
+                  recalculated:
+                    type: boolean
+                  revisions:
+                    type: integer
+                    description: Recorded revisions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                recalculate:
+                  type: boolean
+  "/api/v1/loans/{loan_id}/reference_rates":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    post:
+      summary: Enter an index value
+      description: Types a monthly index value by hand (from the lender's notice or
+        the official bulletin). Index values are instance-wide, so only super administrators
+        may enter them.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '201':
+          description: index value stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - index_key
+                - month
+                - value
+                - source
+                properties:
+                  index_key:
+                    type: string
+                  month:
+                    type: string
+                    format: date
+                  value:
+                    type: string
+                  source:
+                    type: string
+        '422':
+          description: invalid index value
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reference_rate
+              properties:
+                reference_rate:
+                  type: object
+                  required:
+                  - index_key
+                  - month
+                  - value
+                  properties:
+                    index_key:
+                      type: string
+                      enum:
+                      - euribor_12m
+                    month:
+                      type: string
+                      example: 2026-10
+                      description: YYYY-MM
+                    value:
+                      type: string
+                      description: Monthly average in percent
+        required: true
+  "/api/v1/loans/{loan_id}/prepayments":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    post:
+      summary: Record a prepayment
+      description: Records an extra repayment with the borrower's choice (reduce term
+        or instalment). With a source account the transfer is created too, the fee
+        charged on the paying side; a contract-managed loan requires it.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '201':
+          description: prepayment recorded
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanPrepayment"
+        '422':
+          description: invalid prepayment
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - prepayment
+              properties:
+                prepayment:
+                  type: object
+                  required:
+                  - paid_on
+                  - amount
+                  - mode
+                  properties:
+                    paid_on:
+                      type: string
+                      format: date
+                    amount:
+                      type: string
+                    mode:
+                      type: string
+                      enum:
+                      - reduce_term
+                      - reduce_payment
+                    fee:
+                      type: string
+                    notes:
+                      type: string
+                    source_account_id:
+                      type: string
+                      format: uuid
+                      description: One of write_options.source_accounts
+        required: true
+  "/api/v1/loans/{loan_id}/prepayments/{id}":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    - name: id
+      in: path
+      required: true
+      description: Prepayment ID
+      schema:
+        type: string
+        format: uuid
+    delete:
+      summary: Delete a prepayment
+      description: Removes the prepayment; on a contract-managed loan its transfer
+        is removed too.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      responses:
+        '204':
+          description: prepayment deleted
+  "/api/v1/loans/{loan_id}/instalment_series":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    post:
+      summary: Link the instalment series
+      description: Hands an Agenda transfer series to the loan (one of write_options.series_candidates),
+        or creates it from a paying account. From then on each occurrence pays the
+        schedule's instalment and Agenda shows it read-only.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '201':
+          description: series linked
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - title
+                - source_account_id
+                - amount
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  title:
+                    type: string
+                  source_account_id:
+                    type: string
+                    format: uuid
+                  next_run_date:
+                    type: string
+                    format: date
+                    nullable: true
+                  amount:
+                    "$ref": "#/components/schemas/Money"
+        '422':
+          description: nothing to link
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - instalment_series
+              properties:
+                instalment_series:
+                  type: object
+                  properties:
+                    scheduled_payment_id:
+                      type: string
+                      format: uuid
+                      description: Series to adopt
+                    source_account_id:
+                      type: string
+                      format: uuid
+                      description: Account to create the series from
+                    title:
+                      type: string
+        required: true
+  "/api/v1/loans/{loan_id}/foreign_entries/{id}":
+    parameters:
+    - name: loan_id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    - name: id
+      in: path
+      required: true
+      description: Entry ID from contract.foreign_entries
+      schema:
+        type: string
+        format: uuid
+    delete:
+      summary: Remove a movement outside the contract
+      description: Deletes a movement on a contract-managed loan that its contract
+        does not account for. The contract's own entries (principal, posted interest,
+        instalments, prepayments) cannot be removed.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      responses:
+        '404':
+          description: not a movement outside the contract
   "/api/v1/loans":
     get:
       summary: List loans
@@ -26850,6 +30414,58 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+    post:
+      summary: Create a loan
+      description: 'Creates a loan account with its terms, as the classic new-loan
+        form: the current debt opens the account (on opening_balance_date) and the
+        terms describe the contract. Answers with the loan detail.'
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '201':
+          description: loan created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanDetail"
+        '422':
+          description: invalid loan
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - loan
+              properties:
+                loan:
+                  allOf:
+                  - type: object
+                    required:
+                    - name
+                    properties:
+                      name:
+                        type: string
+                      balance:
+                        type: string
+                        description: Current debt
+                      currency:
+                        type: string
+                        description: Defaults to the family currency
+                      institution_name:
+                        type: string
+                      opening_balance_date:
+                        type: string
+                        format: date
+                  - "$ref": "#/components/schemas/LoanTermsInput"
+        required: true
   "/api/v1/loans/{id}":
     parameters:
     - name: id
@@ -26880,6 +30496,229 @@ paths:
                 "$ref": "#/components/schemas/LoanDetail"
         '401':
           description: unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: loan not found or not a loan account
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Update a loan
+      description: Changes the name and terms of a loan, as the classic loan form.
+        Turning interest posting on closes the contract (the account then only takes
+        the loan's own movements). Needs owner or full-control permission. Answers
+        with the loan detail.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: loan updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanDetail"
+        '422':
+          description: invalid terms
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - loan
+              properties:
+                loan:
+                  allOf:
+                  - type: object
+                    properties:
+                      name:
+                        type: string
+                  - "$ref": "#/components/schemas/LoanTermsInput"
+        required: true
+  "/api/v1/loans/{id}/payoff_chart":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    - name: period
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - current_month
+        - last_90_days
+        - current_year
+        - last_365_days
+        - last_5_years
+        - last_10_years
+        - all_time
+      description: Defaults to the whole life
+    get:
+      summary: Loan balance chart
+      description: 'The balance chart of the loan page: the recorded debt, the original
+        contract and where the debt of today is heading, over one of the chart periods.
+        Read-only.'
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: chart series
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanPayoffChart"
+        '422':
+          description: unknown period
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/loans/{id}/interest_entries":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    get:
+      summary: Posted loan interest
+      description: The interest a loan that posts it charged to its account, newest
+        first, each with the period, days, average balance, rates and accrual method
+        it was worked out from. Read-only.
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: interest entries
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanInterestEntries"
+  "/api/v1/loans/{id}/scenario":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: Loan account ID
+      schema:
+        type: string
+        format: uuid
+    - name: index_shift
+      in: query
+      required: false
+      schema:
+        type: number
+      description: Points added to the latest index value for every projected revision
+        (-10 to 10)
+    - name: change_kind
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - fixed
+        - variable
+      description: 'Hypothetical new terms from change_on: a fixed rate or another
+        variable offer (structured loans only)'
+    - name: change_on
+      in: query
+      required: false
+      schema:
+        type: string
+        format: date
+      description: When the new terms start; defaults to the next revision
+    - name: change_rate
+      in: query
+      required: false
+      schema:
+        type: number
+      description: Final fixed rate, in percent
+    - name: change_spread
+      in: query
+      required: false
+      schema:
+        type: number
+      description: Spread over the index, in percent
+    - name: change_cost
+      in: query
+      required: false
+      schema:
+        type: number
+      description: One-off cost of the change
+    - name: keep_bonuses
+      in: query
+      required: false
+      schema:
+        type: boolean
+      description: Whether the new terms keep the bonuses
+    - name: prepayment_amount
+      in: query
+      required: false
+      schema:
+        type: number
+      description: Extra repayment
+    - name: prepayment_on
+      in: query
+      required: false
+      schema:
+        type: string
+        format: date
+      description: Date of the extra repayment; defaults to the next instalment
+    - name: prepayment_mode
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - reduce_term
+        - reduce_payment
+    - name: prepayment_fee
+      in: query
+      required: false
+      schema:
+        type: number
+      description: Fee on the extra repayment
+    get:
+      summary: Simulate a loan scenario
+      description: 'A what-if computed with the loan''s own engine and never saved:
+        the loan as it stands against a change of terms and/or an extra repayment
+        under an index shift, the comparison at -1/0/+1/+2 index points, and an extra
+        repayment applied both ways (reduce term, reduce instalment). Read-only.'
+      tags:
+      - Loans
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: scenario simulated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoanScenario"
+        '422':
+          description: invalid scenario
           content:
             application/json:
               schema:
@@ -27028,7 +30867,9 @@ paths:
                 items:
                   "$ref": "#/components/schemas/MerchantDetail"
     post:
-      summary: Import merchants from CSV
+      summary: Create a merchant or import merchants from CSV
+      description: Send a merchant payload (JSON, or multipart with custom_logo) to
+        create one family merchant, or a CSV file to import many.
       tags:
       - Merchants
       security:
@@ -27093,6 +30934,174 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Update a merchant
+      description: 'Edits a family merchant, or a provider merchant used in the family
+        transactions (only its website and custom logo, unless it is renamed: then
+        it becomes a family merchant).'
+      tags:
+      - Merchants
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: merchant updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MerchantDetail"
+        '404':
+          description: merchant not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MerchantWriteRequest"
+          multipart/form-data:
+            schema:
+              "$ref": "#/components/schemas/MerchantWriteRequest"
+        required: true
+    delete:
+      summary: Delete a merchant
+      description: Deletes a family merchant. A provider merchant is only unlinked
+        from the family transactions.
+      tags:
+      - Merchants
+      security:
+      - apiKeyAuth: []
+      responses:
+        '204':
+          description: merchant deleted
+  "/api/v1/merchants/merge":
+    post:
+      summary: Merge merchants
+      description: Moves the transactions of the sources to the target and removes
+        the sources.
+      tags:
+      - Merchants
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: merchants merged
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MergeResult"
+        '422':
+          description: invalid merge
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MergeRequest"
+        required: true
+  "/api/v1/pending_changes":
+    get:
+      summary: List proposals waiting for review
+      tags:
+      - Pending changes
+      security:
+      - webSessionAuth: []
+      description: Changes an MCP agent proposed, newest first (up to 50), with a
+        review summary. Relay web session only.
+      responses:
+        '200':
+          description: proposals listed
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/PendingChange"
+  "/api/v1/pending_changes/{id}/approve":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      summary: Approve a proposal
+      tags:
+      - Pending changes
+      security:
+      - webSessionAuth: []
+      description: Relay web session only; the proposing agent cannot approve its
+        own changes. Applies in the background.
+      parameters: []
+      responses:
+        '200':
+          description: proposal approved
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PendingChange"
+        '422':
+          description: stale review
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - review_token
+              properties:
+                review_token:
+                  type: string
+        required: true
+  "/api/v1/pending_changes/{id}/reject":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      summary: Reject a proposal
+      tags:
+      - Pending changes
+      security:
+      - webSessionAuth: []
+      description: Relay web session only. Pending or failed proposals can be rejected.
+      parameters: []
+      responses:
+        '200':
+          description: proposal rejected
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PendingChange"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - review_token
+              properties:
+                review_token:
+                  type: string
+        required: true
   "/api/v1/provider_connections":
     get:
       summary: Lists provider connection status summaries
@@ -27449,6 +31458,121 @@ paths:
                 "$ref": "#/components/schemas/ErrorResponse"
         '404':
           description: rule not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/rules/affected_count":
+    get:
+      summary: Count transactions all rules would change
+      tags:
+      - Rules
+      description: Unique transactions that the family rules would change if applied
+        now (the classic apply-all confirmation).
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: count returned
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RulesAffectedCount"
+  "/api/v1/rules/apply_all":
+    post:
+      summary: Apply all rules in the background
+      tags:
+      - Rules
+      description: Queues every family rule, overwriting locked attributes like classic
+        Relay.
+      security:
+      - apiKeyAuth: []
+      responses:
+        '202':
+          description: rules queued
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RuleApplyQueued"
+        '403':
+          description: forbidden - requires write scope
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/rules/destroy_all":
+    delete:
+      summary: Delete all rules
+      tags:
+      - Rules
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: rules deleted
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RulesDeleted"
+  "/api/v1/rules/{id}/affected_count":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: Rule ID
+      schema:
+        type: string
+    get:
+      summary: Count transactions a rule would change
+      tags:
+      - Rules
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: count returned
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RuleAffectedCount"
+        '404':
+          description: rule not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/rules/{id}/apply":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: Rule ID
+      schema:
+        type: string
+    post:
+      summary: Activate a rule and apply it in the background
+      tags:
+      - Rules
+      description: Activates the rule and queues it for every matching transaction.
+        Locked attributes are overwritten unless ignore_attribute_locks is false.
+      security:
+      - apiKeyAuth: []
+      parameters:
+      - name: ignore_attribute_locks
+        in: query
+        required: false
+        description: 'Overwrite attributes the user locked (default: true)'
+        schema:
+          type: boolean
+      responses:
+        '202':
+          description: rule queued
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RuleApplyQueued"
+        '403':
+          description: forbidden - requires write scope
           content:
             application/json:
               schema:
@@ -27956,11 +32080,23 @@ paths:
       - Tags
       security:
       - apiKeyAuth: []
+      description: With replacement_id, the transactions of the tag get that tag instead
+        before it is deleted.
+      parameters:
+      - name: replacement_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Another of your tags that receives the taggings
       responses:
         '204':
           description: tag deleted
         '404':
           description: tag not found
+        '422':
+          description: invalid replacement
   "/api/v1/trades":
     get:
       summary: List trades

@@ -286,6 +286,126 @@ class Api::V1::CategoriesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "bad_request", body["error"]
   end
 
+  # Update, delete, merge and defaults (classic settings flows)
+
+  test "update renames and recolours a category" do
+    patch "/api/v1/categories/#{@category.id}",
+      params: { category: { name: "Groceries", color: "#22c55e", icon: "carrot" } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :success
+    @category.reload
+    assert_equal "Groceries", @category.name
+    assert_equal "#22c55e", @category.color
+    assert_equal "carrot", @category.lucide_icon
+  end
+
+  test "update can move a root category under another root" do
+    other = @user.family.categories.create!(name: "Leisure", color: "#6471eb", lucide_icon: "drama")
+
+    patch "/api/v1/categories/#{other.id}",
+      params: { category: { parent_id: categories(:income).id } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :success
+    assert_equal categories(:income).id, other.reload.parent_id
+  end
+
+  test "update rejects a parent from another family" do
+    foreign = families(:empty).categories.create!(name: "Foreign", color: "#6471eb", lucide_icon: "shapes")
+
+    patch "/api/v1/categories/#{@category.id}",
+      params: { category: { parent_id: foreign.id } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :unprocessable_entity
+    assert_nil @category.reload.parent_id
+  end
+
+  test "update requires a family administrator" do
+    @user.update!(role: "member")
+
+    patch "/api/v1/categories/#{@category.id}",
+      params: { category: { name: "Nope" } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :forbidden
+    assert_equal "Food & Drink", @category.reload.name
+  end
+
+  test "destroy moves transactions to the replacement" do
+    transaction = @user.family.transactions.where(category: @category).first
+    assert transaction, "fixture transaction with the category expected"
+    replacement = categories(:income)
+
+    delete "/api/v1/categories/#{@subcategory.id}", headers: api_headers(read_write_api_key)
+    assert_response :no_content
+
+    delete "/api/v1/categories/#{@category.id}",
+      params: { replacement_id: replacement.id },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :no_content
+    assert_not Category.exists?(@category.id)
+    assert_equal replacement.id, transaction.reload.category_id
+  end
+
+  test "destroy without replacement leaves transactions uncategorized" do
+    transaction = @user.family.transactions.where(category: @category).first
+
+    delete "/api/v1/categories/#{@category.id}", headers: api_headers(read_write_api_key)
+
+    assert_response :no_content
+    assert_nil transaction.reload.category_id
+  end
+
+  test "destroy rejects the category itself as replacement" do
+    delete "/api/v1/categories/#{@category.id}",
+      params: { replacement_id: @category.id },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :unprocessable_entity
+    assert Category.exists?(@category.id)
+  end
+
+  test "merge moves sources into the target and deletes them" do
+    source = @user.family.categories.create!(name: "Snacks", color: "#6471eb", lucide_icon: "cookie")
+    target = categories(:income)
+
+    post "/api/v1/categories/merge",
+      params: { target_id: target.id, source_ids: [ source.id ] },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :success
+    assert_equal 1, response.parsed_body["merged_count"]
+    assert_not Category.exists?(source.id)
+  end
+
+  test "merge rejects a target that is also a source" do
+    post "/api/v1/categories/merge",
+      params: { target_id: @category.id, source_ids: [ @category.id ] },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :unprocessable_entity
+    assert Category.exists?(@category.id)
+  end
+
+  test "bootstrap restores the default categories" do
+    before = @user.family.categories.count
+    post "/api/v1/categories/bootstrap", headers: api_headers(read_write_api_key)
+
+    assert_response :success
+    created = response.parsed_body["created_count"]
+    assert_operator created, :>, 0
+    assert_equal before + created, @user.family.categories.count
+  end
+
+  test "bootstrap requires write scope" do
+    post "/api/v1/categories/bootstrap", headers: api_headers(read_only_api_key)
+
+    assert_response :forbidden
+  end
+
   private
 
     def read_write_api_key

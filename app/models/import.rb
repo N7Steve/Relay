@@ -42,6 +42,8 @@ class Import < ApplicationRecord
 
   BACKUP_TYPES = %w[RelayImport SureImport].freeze
   TYPES = (%w[TransactionImport TradeImport AccountImport MintImport ActualImport YnabImport CategoryImport RuleImport MerchantImport PdfImport QifImport] + BACKUP_TYPES).freeze
+  # Types whose upload step offers a sample CSV.
+  CSV_TEMPLATE_TYPES = %w[TransactionImport TradeImport AccountImport CategoryImport MerchantImport RuleImport MintImport ActualImport YnabImport].freeze
   SIGNAGE_CONVENTIONS = %w[inflows_positive inflows_negative]
   SEPARATORS = [ [ "Comma (,)", "," ], [ "Semicolon (;)", ";" ] ].freeze
 

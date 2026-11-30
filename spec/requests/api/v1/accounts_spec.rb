@@ -88,6 +88,10 @@ RSpec.describe 'API V1 Accounts', type: :request do
                 description: 'Items per page (default: 25, max: 100)'
       parameter name: :include_disabled, in: :query, type: :boolean, required: false,
                 description: 'Include disabled accounts in the response. Defaults to false.'
+      parameter name: :include_sparkline, in: :query, type: :boolean, required: false,
+                description: 'Add each account\'s 30-day balance sparkline and trend (as in the web sidebar).'
+      parameter name: :family_managed, in: :query, type: :boolean, required: false,
+                description: 'List the other members\' accounts a family manager manages instead of the caller\'s own. Empty for other users.'
 
       response '200', 'accounts listed' do
         schema '$ref' => '#/components/schemas/AccountCollection'

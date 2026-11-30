@@ -198,6 +198,9 @@ RSpec.describe 'API V1 Tags', type: :request do
     delete 'Delete a tag' do
       tags 'Tags'
       security [ { apiKeyAuth: [] } ]
+      description 'With replacement_id, the transactions of the tag get that tag instead before it is deleted.'
+      parameter name: :replacement_id, in: :query, required: false, schema: { type: :string, format: :uuid },
+                description: 'Another of your tags that receives the taggings'
 
       let(:id) { recurring_tag.id }
 
@@ -207,6 +210,12 @@ RSpec.describe 'API V1 Tags', type: :request do
 
       response '404', 'tag not found' do
         let(:id) { SecureRandom.uuid }
+
+        run_test!
+      end
+
+      response '422', 'invalid replacement' do
+        let(:replacement_id) { recurring_tag.id }
 
         run_test!
       end

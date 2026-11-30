@@ -5,12 +5,6 @@ import { TransactionList } from '../shared/transaction-list';
   selector: 'relay-transactions',
   imports: [TransactionList],
   template: `
-    <header class="page-header">
-      <div>
-        <p class="eyebrow">Todas tus cuentas</p>
-        <h1>Transacciones</h1>
-      </div>
-    </header>
     <relay-transaction-list />
   `,
 })

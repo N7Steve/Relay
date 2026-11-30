@@ -28,3 +28,6 @@ json.remaining_months loan.remaining_months(as_of: as_of)
 json.start_date loan.origination_date&.iso8601
 json.payoff_date schedule&.payoff_date&.iso8601
 json.total_cost loan.total_cost&.as_json
+# The account the instalment comes from (its Agenda series, or the latest
+# transfer into the loan), e.g. a shared household account.
+json.paying_account_id loan.paying_account&.id

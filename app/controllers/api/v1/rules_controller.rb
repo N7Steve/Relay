@@ -12,7 +12,8 @@ class Api::V1::RulesController < Api::V1::BaseController
   RESOURCE_TYPES = %w[transaction].freeze
 
   before_action :ensure_read_scope
-  before_action :set_rule, only: :show
+  before_action :ensure_write_scope, only: %i[apply apply_all destroy_all]
+  before_action :set_rule, only: %i[show affected_count apply]
 
   def index
     return render_invalid_resource_type_filter if invalid_resource_type_filter?
@@ -43,6 +44,37 @@ class Api::V1::RulesController < Api::V1::BaseController
     render :show
   end
 
+  # Transactions the rule would change now (classic "Confirm" dialog).
+  def affected_count
+    render json: { rule_id: @rule.id, count: @rule.affected_resource_count }
+  end
+
+  # Unique transactions all the family's rules would change ("Apply all").
+  def total_affected_count
+    rules = family_rules.to_a
+    render json: { rules_count: rules.size, count: Rule.total_affected_resource_count(rules) }
+  end
+
+  # Activates the rule and applies it in the background, like classic
+  # RulesController#apply. Locked attributes are overwritten unless the client
+  # asks to respect them.
+  def apply
+    @rule.update!(active: true)
+    @rule.apply_later(ignore_attribute_locks: ignore_attribute_locks?)
+    render json: { rule_id: @rule.id, active: true, status: "queued" }, status: :accepted
+  end
+
+  def apply_all
+    ApplyAllRulesJob.perform_later(current_resource_owner.family)
+    render json: { status: "queued", rules_count: family_rules.count }, status: :accepted
+  end
+
+  def destroy_all
+    count = family_rules.count
+    family_rules.destroy_all
+    render json: { deleted: count }
+  end
+
   private
 
     def set_rule
@@ -53,6 +85,20 @@ class Api::V1::RulesController < Api::V1::BaseController
 
     def ensure_read_scope
       authorize_scope!(:read)
+    end
+
+    def ensure_write_scope
+      authorize_scope!(:write)
+    end
+
+    def family_rules
+      current_resource_owner.family.rules
+    end
+
+    def ignore_attribute_locks?
+      return true unless params.key?(:ignore_attribute_locks)
+
+      ActiveModel::Type::Boolean.new.cast(params[:ignore_attribute_locks])
     end
 
     def parse_boolean_filter(value)

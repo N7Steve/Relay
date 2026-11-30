@@ -8,9 +8,11 @@ class Api::V1::AccountsController < Api::V1::BaseController
 
   def index
     @per_page = safe_per_page_param
+    @include_sparkline = boolean_param(:include_sparkline)
+    scope = boolean_param(:family_managed) ? family_managed_scope : accounts_scope
 
     @pagy, @accounts = pagy(
-      accounts_scope.alphabetically.includes(:household_members),
+      scope.alphabetically.includes(:household_members, :account_shares, :owner),
       page: safe_page_param,
       limit: @per_page
     )
@@ -35,7 +37,8 @@ class Api::V1::AccountsController < Api::V1::BaseController
       return
     end
 
-    @account = accounts_scope.find(params[:id])
+    # Family managers also open the accounts they manage from the Family section.
+    @account = reachable_scope.find(params[:id])
 
     render :show
   rescue ActiveRecord::RecordNotFound
@@ -68,6 +71,24 @@ class Api::V1::AccountsController < Api::V1::BaseController
     end
 
     def include_disabled_accounts?
-      ActiveModel::Type::Boolean.new.cast(params[:include_disabled])
+      boolean_param(:include_disabled)
+    end
+
+    # Other members' accounts a family manager (super admin) manages, as in the
+    # classic Family sidebar section. Empty for everyone else.
+    def family_managed_scope
+      current_resource_owner.family.accounts.family_managed_by(current_resource_owner).navigation_visible
+                            .includes(:accountable, account_providers: :provider)
+                            .with_attached_logo.with_attached_custom_logo
+    end
+
+    def reachable_scope
+      scope = current_resource_owner.family.accounts.reachable_by(current_resource_owner)
+                                    .includes(:accountable, account_providers: :provider)
+      include_disabled_accounts? ? scope : scope.visible
+    end
+
+    def boolean_param(name)
+      ActiveModel::Type::Boolean.new.cast(params[name]) || false
     end
 end

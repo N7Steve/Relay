@@ -198,6 +198,92 @@ class Api::V1::MerchantsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "invalid_file_type", body["error"]
   end
 
+  # Single create, edit, delete and merge (classic family merchants settings)
+
+  test "create adds one merchant from a merchant payload" do
+    assert_difference -> { @user.family.merchants.count }, 1 do
+      post "/api/v1/merchants",
+        params: { merchant: { name: "Corner Shop", color: "#4da568", website_url: "corner.example" } },
+        headers: api_headers(read_write_api_key)
+    end
+
+    assert_response :created
+    body = response.parsed_body
+    assert_equal "Corner Shop", body["name"]
+    assert_equal "#4da568", body["color"]
+  end
+
+  test "create returns 422 for a duplicate name" do
+    post "/api/v1/merchants",
+      params: { merchant: { name: merchants(:netflix).name } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :unprocessable_entity
+  end
+
+  test "update edits a family merchant" do
+    merchant = merchants(:netflix)
+
+    patch "/api/v1/merchants/#{merchant.id}",
+      params: { merchant: { name: "Netflix ES", color: "#e99537" } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :success
+    assert_equal "Netflix ES", merchant.reload.name
+    assert_equal "#e99537", merchant.color
+  end
+
+  test "update requires write scope" do
+    patch "/api/v1/merchants/#{merchants(:netflix).id}",
+      params: { merchant: { name: "Nope" } },
+      headers: api_headers(read_only_api_key)
+
+    assert_response :forbidden
+  end
+
+  test "update returns 404 for another family's merchant" do
+    foreign = FamilyMerchant.create!(family: families(:empty), name: "Foreign shop")
+
+    patch "/api/v1/merchants/#{foreign.id}",
+      params: { merchant: { name: "Hijacked" } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :not_found
+    assert_equal "Foreign shop", foreign.reload.name
+  end
+
+  test "destroy deletes a family merchant" do
+    merchant = FamilyMerchant.create!(family: @user.family, name: "Temporary shop")
+
+    delete "/api/v1/merchants/#{merchant.id}", headers: api_headers(read_write_api_key)
+
+    assert_response :no_content
+    assert_not Merchant.exists?(merchant.id)
+  end
+
+  test "merge moves transactions to the target merchant" do
+    source = merchants(:amazon)
+    target = merchants(:netflix)
+    transaction = @user.family.transactions.where(merchant: source).first
+    assert transaction, "fixture transaction with the merchant expected"
+
+    post "/api/v1/merchants/merge",
+      params: { target_id: target.id, source_ids: [ source.id ] },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :success
+    assert_equal 1, response.parsed_body["merged_count"]
+    assert_equal target.id, transaction.reload.merchant_id
+  end
+
+  test "merge rejects an unknown target" do
+    post "/api/v1/merchants/merge",
+      params: { target_id: SecureRandom.uuid, source_ids: [ merchants(:amazon).id ] },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :unprocessable_entity
+  end
+
   private
 
     def auth_headers

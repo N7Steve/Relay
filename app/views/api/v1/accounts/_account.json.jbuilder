@@ -13,9 +13,36 @@ json.currency account.currency
 json.classification account.classification
 json.account_type account.accountable_type&.underscore
 json.subtype account.subtype
+json.subtype_label account.short_subtype_label
 json.status account.status
 # Shared household account (members split its expenses; see get_household_report).
 json.household account.household?
+json.shared account.shared?
+json.excluded_from_net_worth account.excluded_from_net_worth?
+json.owner do
+  if account.owner
+    json.id account.owner.id
+    json.name account.owner.display_name
+  else
+    json.nil!
+  end
+end
+
+# Same 30-day series and trend as the classic sidebar sparkline.
+if @include_sparkline
+  json.sparkline do
+    series = account.sparkline_series
+    trend = series.trend
+    json.percent trend&.percent&.finite? ? trend.percent : nil
+    tone = case trend&.color
+    when "var(--color-success)" then "positive"
+    when "var(--color-destructive)" then "negative"
+    else "neutral"
+    end
+    json.tone tone
+    json.points series.values.map { |value| value.value.amount.to_f.round(2) }
+  end
+end
 json.capabilities api_access.account_capabilities(account)
 json.institution_name account.institution_name
 json.institution_domain account.institution_domain

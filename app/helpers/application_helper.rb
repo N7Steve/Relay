@@ -152,12 +152,13 @@ module ApplicationHelper
 
   # Root theme attributes rendered before JavaScript runs, so the stored
   # preference paints without a flash. Palettes such as "relay" are dark themes
-  # with their own data-palette layer.
+  # with their own data-palette layer. Relay web palettes fall back to their
+  # base mode here, since classic has no styles for them.
   def theme_root_attributes(preference = Current.user&.theme)
     preference = preference.presence || "system"
     {
-      "data-theme" => preference == "relay" ? "dark" : preference,
-      "data-palette" => ("relay" if preference == "relay"),
+      "data-theme" => User::THEME_PALETTES.fetch(preference, preference),
+      "data-palette" => (preference if User::CLASSIC_PALETTES.include?(preference)),
       "data-theme-user-preference-value" => preference
     }.compact
   end

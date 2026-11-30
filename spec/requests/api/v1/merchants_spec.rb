@@ -48,7 +48,9 @@ RSpec.describe 'API V1 Merchants', type: :request do
       end
     end
 
-    post 'Import merchants from CSV' do
+    post 'Create a merchant or import merchants from CSV' do
+      description 'Send a merchant payload (JSON, or multipart with custom_logo) to create one family merchant, ' \
+                  'or a CSV file to import many.'
       tags 'Merchants'
       security [ { apiKeyAuth: [] } ]
       consumes 'multipart/form-data'
@@ -82,6 +84,7 @@ RSpec.describe 'API V1 Merchants', type: :request do
       response '401', 'unauthorized' do
         schema '$ref' => '#/components/schemas/ErrorResponse'
         let(:'X-Api-Key') { nil }
+        let(:file) { nil }
         run_test!
       end
 
@@ -114,6 +117,66 @@ RSpec.describe 'API V1 Merchants', type: :request do
 
         let(:id) { SecureRandom.uuid }
 
+        run_test!
+      end
+    end
+
+    patch 'Update a merchant' do
+      description 'Edits a family merchant, or a provider merchant used in the family transactions (only its ' \
+                  'website and custom logo, unless it is renamed: then it becomes a family merchant).'
+      tags 'Merchants'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json', 'multipart/form-data'
+      produces 'application/json'
+      parameter name: :body, in: :body, required: true, schema: { '$ref' => '#/components/schemas/MerchantWriteRequest' }
+
+      response '200', 'merchant updated' do
+        schema '$ref' => '#/components/schemas/MerchantDetail'
+        let(:id) { family_merchant.id }
+        let(:body) { { merchant: { name: 'Coffee Corner', color: '#4da568' } } }
+        run_test!
+      end
+
+      response '404', 'merchant not found' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+        let(:id) { SecureRandom.uuid }
+        let(:body) { { merchant: { name: 'Nobody' } } }
+        run_test!
+      end
+    end
+
+    delete 'Delete a merchant' do
+      description 'Deletes a family merchant. A provider merchant is only unlinked from the family transactions.'
+      tags 'Merchants'
+      security [ { apiKeyAuth: [] } ]
+
+      response '204', 'merchant deleted' do
+        let(:id) { family_merchant.id }
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/merchants/merge' do
+    post 'Merge merchants' do
+      description 'Moves the transactions of the sources to the target and removes the sources.'
+      tags 'Merchants'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+      parameter name: :body, in: :body, required: true, schema: { '$ref' => '#/components/schemas/MergeRequest' }
+
+      let!(:other_merchant) { family.merchants.create!(name: 'Coffee Shop Duplicate') }
+
+      response '200', 'merchants merged' do
+        schema '$ref' => '#/components/schemas/MergeResult'
+        let(:body) { { target_id: family_merchant.id, source_ids: [ other_merchant.id ] } }
+        run_test!
+      end
+
+      response '422', 'invalid merge' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+        let(:body) { { target_id: SecureRandom.uuid, source_ids: [ other_merchant.id ] } }
         run_test!
       end
     end

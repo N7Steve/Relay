@@ -138,6 +138,29 @@
         22
       ],
       "note": "The APK path comes from the server's own android-release directory and the manifest is validated by AndroidRelease (fixed file name, version_name restricted to [0-9A-Za-z.-+]). No request input reaches the path."
+    },
+    {
+      "warning_type": "Mass Assignment",
+      "warning_code": 105,
+      "fingerprint": "489c973a8ea59826b7d2318d99ad21b4c8d2cd94d636dd40151710b3c162e8bc",
+      "check_name": "PermitAttributes",
+      "message": "Potentially dangerous key allowed for mass assignment",
+      "file": "app/controllers/api/v1/instance_users_controller.rb",
+      "line": 42,
+      "link": "https://brakemanscanner.org/docs/warning_types/mass_assignment/",
+      "code": "params.require(:user).permit(:role, :family_id, :new_family_name, :new_family_moniker, :password)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Api::V1::InstanceUsersController",
+        "method": "update"
+      },
+      "user_input": ":role",
+      "confidence": "Medium",
+      "cwe_id": [
+        915
+      ],
+      "note": "Same rules as Admin::UsersController: require_super_admin! (Relay web session only), role limited by the User enum, and the last super admin cannot be demoted"
     }
   ],
   "brakeman_version": "7.1.0"

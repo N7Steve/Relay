@@ -81,9 +81,74 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
+  test "the overview summarizes wealth, lifetime balances, adjustments and fundable expenses" do
+    @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    deposit = @account.entries.create!(name: "Ingreso", date: Date.current, amount: -90, currency: "USD", entryable: Transaction.new)
+    expense = @account.entries.create!(name: "Groceries", date: Date.current, amount: 40, currency: "USD", entryable: Transaction.new)
+    adjustment = @account.entries.create!(name: "Fix", date: Date.current, amount: 5, currency: "USD",
+      entryable: Transaction.new(household_adjustment: true))
+    @account.household_contributions.create!(inflow_transaction: deposit.transaction, contributor: @member, purpose: "common")
+
+    invoke("get_household_overview", @period.merge(account_id: @account.id))
+
+    assert_response :success, response.body
+    body = response.parsed_body
+    assert_equal @account.id, body["account_id"]
+    assert_equal @admin.family.currency, body["currency"]
+    assert_includes body["accounts"].map { |row| row["account_id"] }, @account.id
+    assert body["wealth_accounts"]
+    assert body["portfolio"].key?("net")
+    member = body.dig("lifetime", "members").find { |row| row["user_id"] == @member.id }
+    assert_equal "90.0", member["contributed"]
+    admin = body.dig("lifetime", "members").find { |row| row["user_id"] == @admin.id }
+    assert_equal "90.0", admin["shortfall"]
+    assert_equal [ adjustment.entryable_id ], body["adjustments"].map { |row| row["transaction_id"] }
+    assert_includes body["expenses"].map { |row| row["transaction_id"] }, expense.entryable_id
+
+    invoke("list_household_contributions", account_id: @account.id)
+    assert_equal false, response.parsed_body["data"].sole["excluded"]
+
+    invoke("get_household_report", @period.merge(account_id: @account.id))
+    assert_equal "0.0", response.parsed_body.dig("totals", "mortgage_paid")
+  end
+
+  test "the overview needs a household account the caller belongs to" do
+    invoke("get_household_overview", @period)
+    assert_response :not_found
+
+    @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    invoke("get_household_overview", @period.merge(account_id: accounts(:depository).id))
+    assert_response :not_found
+
+    invoke("get_household_overview", start_date: "2026-13-01", end_date: @period[:end_date])
+    assert_response :unprocessable_entity
+  end
+
+  test "suggested contributions are recorded from confirmed member transfers" do
+    @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    personal = @admin.family.accounts.create!(name: "Personal", owner: @member, balance: 200, currency: "USD", accountable: Depository.new)
+    transfer = Transfer::Creator.new(family: @admin.family, source_account_id: personal.id, destination_account_id: @account.id,
+      date: Date.current, amount: 25).create
+    HouseholdContribution.where(inflow_transaction_id: transfer.inflow_transaction_id).delete_all
+
+    invoke("record_suggested_household_contributions", @period.merge(account_id: @account.id, idempotency_key: "suggested"))
+
+    assert_response :success, response.body
+    assert_equal 1, response.parsed_body["recorded"]
+    assert_equal @member.id, response.parsed_body["contributions"].sole["contributor_id"]
+    assert HouseholdContribution.exists?(inflow_transaction_id: transfer.inflow_transaction_id)
+
+    @account.account_shares.find_by!(user: @member).update!(permission: "read_only")
+    reader = ApiKey.create!(user: @member, name: "Reader", scopes: %w[read_write], source: "web", display_key: "household_ro_#{SecureRandom.hex(12)}")
+    post "/api/v1/actions/record_suggested_household_contributions", headers: { "X-Api-Key" => reader.display_key }, as: :json,
+      params: { arguments: @period.merge(account_id: @account.id, idempotency_key: "denied") }
+    assert_response :forbidden
+  end
+
   test "household tools are part of the MCP catalog" do
     %w[get_household set_household_members get_household_report list_household_contributions list_household_contribution_candidates
-      record_household_contribution delete_household_contribution set_transaction_household_split].each do |name|
+      record_household_contribution delete_household_contribution set_transaction_household_split
+      get_household_overview record_suggested_household_contributions].each do |name|
       assert Mcp::Catalog.all.key?(name), name
     end
     assert_equal "accounts", Mcp::ChangeSet.domain_for("record_household_contribution")

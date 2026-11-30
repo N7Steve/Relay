@@ -378,6 +378,32 @@ class Loan < ApplicationRecord
       .order(:date)
   end
 
+  # The account the instalment is paid from: the one the loan's own Agenda
+  # series draws on, or else the source of the latest transfer into the loan.
+  # Lets a shared household account show the mortgage it pays.
+  def paying_account
+    return instalment_series.account if instalment_series
+    return nil unless account
+
+    Transfer.joins(inflow_transaction: :entry)
+            .where(entries: { account_id: account.id })
+            .order("entries.date DESC")
+            .first&.outflow_transaction&.entry&.account
+  end
+
+  # The terms changed (a period, a bonus, an index value, a revision): record
+  # any revision now due, bring the Agenda instalment along and recalculate the
+  # account so the posted interest follows. `recalculate_from` is set when a
+  # period changed: its calculated revisions from that date are recorded again
+  # from the corrected terms. Confirmed revisions are never touched.
+  def terms_changed!(recalculate_from: nil)
+    reload
+    rate_reviewer.prune!(from: recalculate_from)
+    rate_reviewer.record_due!
+    sync_scheduled_payments!
+    account.sync_later
+  end
+
   # Active monthly transfer series into this loan's account that could be
   # adopted as its instalment.
   def instalment_series_candidates

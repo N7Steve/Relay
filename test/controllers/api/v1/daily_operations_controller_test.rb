@@ -57,6 +57,46 @@ class Api::V1::DailyOperationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @account.id, @user.reload.default_account_id
   end
 
+  test "account editing saves type fields, the property address and the transfer matcher together" do
+    property = accounts(:property)
+    address = addresses(:one)
+    invoke("update_account", account_id: property.id, name: "Casa", balance: property.balance.to_s("F"), enable_transfer_matcher: false,
+      accountable_attributes: { year_built: 1990, area_value: "120", area_unit: "sqm", address_attributes: { id: address.id, locality: "Madrid" } },
+      idempotency_key: "edit-property")
+    assert_response :success, response.body
+    property.reload
+    assert_equal "Casa", property.name
+    assert_not property.enable_transfer_matcher
+    assert_equal 1990, property.accountable.year_built
+    assert_equal "sqm", property.accountable.area_unit
+    assert_equal address.id, property.accountable.address.id
+    assert_equal "Madrid", address.reload.locality
+    assert_equal "123 Main Street", address.line1
+    assert_equal 0, property.entries.valuations.where(date: Date.current).count
+
+    invoke("update_account", account_id: property.id, accountable_attributes: { address_attributes: { id: SecureRandom.uuid, locality: "Otra" } }, idempotency_key: "foreign-address")
+    assert_response :unprocessable_entity
+    assert_equal "Madrid", address.reload.locality
+  end
+
+  test "account editing rolls back the balance when the other fields are invalid" do
+    invoke("update_account", account_id: @account.id, name: "", balance: "9999", idempotency_key: "invalid-edit")
+    assert_response :unprocessable_entity
+    assert_not_equal 9999.to_d, @account.reload.balance
+  end
+
+  test "available credit setting only applies to bank linked credit cards" do
+    invoke("update_account", account_id: accounts(:credit_card).id, treat_balance_as_available_credit: true, idempotency_key: "manual-card")
+    assert_response :unprocessable_entity
+
+    card = accounts(:credit_card)
+    provider_account = enable_banking_accounts(:one)
+    AccountProvider.create!(account: card, provider: provider_account)
+    invoke("update_account", account_id: card.id, treat_balance_as_available_credit: true, idempotency_key: "linked-card")
+    assert_response :success, response.body
+    assert provider_account.reload.treat_balance_as_available_credit
+  end
+
   test "ledger signs replays collisions splits unsplit protection and deletion" do
     args = { account_id: @account.id, name: "Daily expense", date: Date.current.iso8601, amount: "12.50", idempotency_key: "txn-create" }
     assert_difference "Transaction.count", 1 do

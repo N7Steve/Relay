@@ -75,6 +75,44 @@ class Api::V1::ReportingOperationsTest < ActionDispatch::IntegrationTest
     assert_equal "USD", response.parsed_body.fetch("currency")
   end
 
+  test "category report nests subcategories and net worth groups balances by account type" do
+    user = users(:empty)
+    @key.update!(user: user)
+    account = user.family.accounts.create!(name: "Checking", balance: 500, currency: "USD", accountable: Depository.new)
+    user.family.accounts.create!(name: "Card", balance: 120, currency: "USD", accountable: CreditCard.new)
+    food = user.family.categories.create!(name: "Food")
+    restaurants = user.family.categories.create!(name: "Restaurants", parent: food)
+    account.entries.create!(name: "Groceries", date: Date.current, amount: 30, currency: "USD", entryable: Transaction.new(category: food))
+    account.entries.create!(name: "Dinner", date: Date.current, amount: 45, currency: "USD", entryable: Transaction.new(category: restaurants))
+
+    invoke("get_category_report", @period)
+    assert_response :success, response.body
+    row = response.parsed_body.fetch("expenses").find { |item| item.fetch("category_id") == food.id }
+    assert_equal 75, row.fetch("amount").to_d
+    assert_equal [ { "category_id" => restaurants.id, "name" => "Restaurants", "amount" => "45.0" } ], row.fetch("subcategories")
+
+    invoke("get_net_worth", {})
+    assert_response :success, response.body
+    assets = response.parsed_body.fetch("asset_groups")
+    assert_equal [ "depository" ], assets.map { |group| group.fetch("key") }
+    assert_equal 500, assets.first.fetch("total").to_d
+    assert_equal 1, assets.first.fetch("accounts_count")
+    assert_equal [ "credit_card" ], response.parsed_body.fetch("liability_groups").map { |group| group.fetch("key") }
+  end
+
+  test "investment report summarizes managed portfolios" do
+    user = users(:empty)
+    @key.update!(user: user)
+    portfolio = user.family.accounts.create!(name: "Managed", balance: 1000, currency: "USD", accountable: Investment.new(subtype: "roboadvisor"))
+
+    invoke("get_investment_report", @period)
+    assert_response :success, response.body
+    managed = response.parsed_body.fetch("managed_accounts")
+    assert_equal [ [ portfolio.id, "Managed" ] ], managed.map { |row| [ row.fetch("account_id"), row.fetch("name") ] }
+    assert response.parsed_body.fetch("managed_totals").key?("period_contributions")
+    assert_equal 1000, response.parsed_body.dig("managed_totals", "portfolio_value", "amount").to_d
+  end
+
   test "CSV is bounded paginated and keeps original signed denominations" do
     entry = accounts(:depository).entries.create!(name: "=unsafe", date: Date.current, amount: "-25.75", currency: "USD", entryable: Transaction.new)
     invoke("export_transactions", @period.merge(search: "=unsafe", per_page: 1))
@@ -121,9 +159,14 @@ class Api::V1::ReportingOperationsTest < ActionDispatch::IntegrationTest
     invoke("get_account_forecast", account_id: accounts(:depository).id, horizon_months: 1)
     assert_response :success, response.body
     assert response.parsed_body.fetch("chart").key?("points")
+    assert_equal %w[normal optimistic pessimistic], response.parsed_body.fetch("ending_balances").keys.sort
+    assert response.parsed_body.key?("historical_monthly_savings")
+    assert_not response.parsed_body.key?("expected_investment_return")
     invoke("get_wealth_forecast", horizon_months: 1)
     assert_response :success, response.body
     assert response.parsed_body.fetch("chart").key?("points")
+    assert response.parsed_body.key?("scheduled_monthly_change")
+    assert response.parsed_body.key?("expected_investment_return")
     invoke("get_investment_report", @period)
     assert_response :success, response.body
     assert response.parsed_body.key?("portfolio_value")

@@ -3,6 +3,14 @@ import { Controller } from "@hotwired/stimulus";
 // Palettes layered on top of the dark theme. They keep data-theme="dark" so
 // every dark-mode token and chart keeps working, and add data-palette.
 const DARK_PALETTES = ["relay"];
+// Relay web themes (User::THEME_PALETTES) have no classic styles, so classic
+// paints them with their base mode.
+const WEB_THEME_MODES = {
+  ilos: "dark",
+  grafito: "dark",
+  papel: "light",
+  niebla: "light",
+};
 
 export default class extends Controller {
   static values = { userPreference: String };
@@ -35,6 +43,8 @@ export default class extends Controller {
       this.setTheme(this.systemPrefersDark());
     } else if (DARK_PALETTES.includes(preference)) {
       this.setTheme(true, preference);
+    } else if (Object.hasOwn(WEB_THEME_MODES, preference)) {
+      this.setTheme(WEB_THEME_MODES[preference] === "dark");
     } else {
       this.setTheme(preference === "dark");
     }

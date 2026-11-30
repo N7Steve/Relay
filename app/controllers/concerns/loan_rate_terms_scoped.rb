@@ -24,10 +24,6 @@ module LoanRateTermsScoped
     # `recalculate_from` is set when a period changed: its calculated
     # revisions from that date are recorded again from the corrected terms.
     def after_terms_change!(recalculate_from: nil)
-      @loan.reload
-      @loan.rate_reviewer.prune!(from: recalculate_from)
-      @loan.rate_reviewer.record_due!
-      @loan.sync_scheduled_payments!
-      @account.sync_later
+      @loan.terms_changed!(recalculate_from: recalculate_from)
     end
 end

@@ -27,6 +27,8 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @user.id, body.dig("user", "id")
     assert_equal @user.family_id, body.dig("family", "id")
     assert_equal @user.family.currency, body.dig("family", "currency")
+    assert_equal false, body.dig("user", "family_manager")
+    assert_equal true, body.dig("user", "show_family_accounts")
     assert cookies[:session_token].present?
 
     # The classic interface accepts the same cookie.
@@ -141,6 +143,11 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "dark", response.parsed_body["theme"]
     assert_equal "dark", @user.reload.theme
+
+    post "/api/v1/actions/update_preferences", params: { arguments: { theme: "ilos", idempotency_key: "web-prefs-2" } }, as: :json
+    assert_response :success
+    assert_equal "ilos", response.parsed_body["theme"]
+    assert_equal "ilos", @user.reload.theme
 
     post "/api/v1/actions/get_security_status", params: { arguments: {} }, as: :json
     assert_response :success

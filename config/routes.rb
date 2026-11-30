@@ -479,9 +479,24 @@ Rails.application.routes.draw do
       resources :balances, only: [ :index, :show ]
       resources :budgets, only: [ :index, :show ]
       resources :budget_categories, only: [ :index, :show ]
-      resources :categories, only: [ :index, :show, :create ]
-      resources :merchants, only: [ :index, :show, :create ]
-      resources :rules, only: [ :index, :show ]
+      resources :categories, only: [ :index, :show, :create, :update, :destroy ] do
+        post :merge, on: :collection
+        post :bootstrap, on: :collection
+      end
+      resources :merchants, only: [ :index, :show, :create, :update, :destroy ] do
+        post :merge, on: :collection
+      end
+      resources :rules, only: [ :index, :show ] do
+        member do
+          get :affected_count
+          post :apply
+        end
+        collection do
+          get :affected_count, action: :total_affected_count
+          post :apply_all
+          delete :destroy_all
+        end
+      end
       resources :rule_runs, only: [ :index, :show ]
       resources :securities, only: [ :index, :show ]
       resources :security_prices, only: [ :index, :show ]
@@ -490,14 +505,66 @@ Rails.application.routes.draw do
       resources :transactions, only: [ :index, :show, :create, :update, :destroy ]
       resources :trades, only: [ :index, :show, :create, :update, :destroy ]
       resources :holdings, only: [ :index, :show ]
-      # Read-only loan figures: debt, instalment, rate revisions and schedule
-      resources :loans, only: [ :index, :show ]
+      # Loan figures (debt, instalment, rate revisions, schedule, balance
+      # chart, posted interest) and a stateless what-if simulation, plus the
+      # loan's terms as the classic loan screens edit them
+      resources :loans, only: [ :index, :show, :create, :update ] do
+        member do
+          get :scenario
+          get :payoff_chart
+          get :interest_entries
+        end
+        scope module: :loans do
+          resources :rate_periods, only: [ :create, :update, :destroy ]
+          resources :rate_bonuses, only: [ :create, :update, :destroy ]
+          resources :rate_revisions, only: [ :update, :destroy ]
+          resource :rate_review, only: :create
+          resources :reference_rates, only: :create
+          resources :prepayments, only: [ :create, :destroy ]
+          resource :instalment_series, only: :create
+          resources :foreign_entries, only: :destroy
+        end
+      end
       resources :transfers, only: [ :index, :show ]
       resources :rejected_transfers, only: [ :index, :show ]
       resources :valuations, only: [ :index, :create, :update, :show ]
       resources :family_exports, only: [ :index, :show, :create ] do
         get :download, on: :member
       end
+      # Settings flows that need a person in the browser: the Relay web session only
+      resources :api_keys, only: [ :create ]
+      resources :pending_changes, only: [ :index ] do
+        post :approve, on: :member
+        post :reject, on: :member
+      end
+      resource :account_security, only: :show, controller: :account_security do
+        patch :password, action: :update_password
+        post "mfa/setup", action: :setup_mfa
+        post :mfa, action: :enable_mfa
+        delete :mfa, action: :disable_mfa
+        delete "passkeys/:passkey_id", action: :destroy_passkey
+        delete "sso_identities/:identity_id", action: :destroy_sso_identity
+      end
+      resource :hosting, only: %i[show update], controller: :hosting do
+        delete :cache, action: :clear_cache
+        post :invite_codes, action: :create_invite_code
+        delete "invite_codes/:code_id", action: :destroy_invite_code
+      end
+      resources :instance_users, only: %i[index update destroy] do
+        get :deletion, on: :member
+        collection do
+          delete "invitations/:invitation_id", action: :destroy_invitation
+          delete "families/:family_id/invitations", action: :destroy_family_invitations
+          delete "families/:family_id", action: :destroy_family
+          delete "sso_identity_blocks/:block_id", action: :destroy_identity_block
+        end
+      end
+      get "instance_system/health", to: "instance_system#health"
+      get "instance_system/background_jobs", to: "instance_system#background_jobs"
+      post "instance_system/background_jobs/:record_type/:id/cancel", to: "instance_system#cancel_operation"
+      get "instance_system/debug_logs", to: "instance_system#debug_logs"
+      get "help/guide", to: "help#guide"
+      get "help/changelog", to: "help#changelog"
       resources :imports, only: [ :index, :show, :create ] do
         post :preflight, on: :collection
         get :rows, on: :member
@@ -512,6 +579,8 @@ Rails.application.routes.draw do
       resource :balance_sheet, only: [ :show ], controller: :balance_sheet
       resources :insights, only: [ :index ]
       resource :family_settings, only: [ :show ], controller: :family_settings
+      # Family section: a family manager's view of the other members' accounts
+      resource :family_accounts, only: %i[show update], controller: :family_accounts
       post :sync, to: "sync#create", as: :sync_job
       resources :syncs, only: [ :index, :show ] do
         get :latest, on: :collection

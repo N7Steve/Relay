@@ -250,6 +250,27 @@ class Api::V1::TagsControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "destroy moves taggings to the replacement tag" do
+    source = @user.family.tags.create!(user: @user, name: "Source #{SecureRandom.hex(4)}", color: "#c44fe9")
+    transaction = transactions(:one)
+    transaction.taggings.create!(tag: source)
+
+    delete api_v1_tag_url(source), params: { replacement_id: @tag.id }, headers: read_write_headers
+
+    assert_response :no_content
+    assert_not Tag.exists?(source.id)
+    assert_includes transaction.reload.tag_ids, @tag.id
+  end
+
+  test "destroy rejects a replacement from another family" do
+    other_tag = @other_family_user.family.tags.create!(name: "Foreign #{SecureRandom.hex(4)}", color: "#3b82f6")
+
+    delete api_v1_tag_url(@tag), params: { replacement_id: other_tag.id }, headers: read_write_headers
+
+    assert_response :unprocessable_entity
+    assert Tag.exists?(@tag.id)
+  end
+
   private
 
     def read_headers

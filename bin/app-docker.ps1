@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('start', 'stop', 'logs')]
+    [ValidateSet('start', 'stop', 'logs', 'seed-web')]
     [string]$Task = 'start',
     [switch]$NoBrowser
 )
@@ -45,6 +45,12 @@ function Invoke-LocalCompose {
 switch ($Task) {
     'stop' { Invoke-LocalCompose -Arguments @('down') }
     'logs' { Invoke-LocalCompose -Arguments @('logs', '--tail', '150', 'app', 'worker') }
+    'seed-web' {
+        # Demo family for Relay web development (script/dev/relay_web_seed.rb).
+        # Copied in so the latest script runs without rebuilding the image.
+        Invoke-LocalCompose -Arguments @('cp', (Join-Path $repoRoot 'script/dev/relay_web_seed.rb'), 'app:/tmp/relay_web_seed.rb')
+        Invoke-LocalCompose -Arguments @('exec', 'app', 'bin/rails', 'runner', '/tmp/relay_web_seed.rb')
+    }
     'start' {
         Invoke-LocalCompose -Arguments @('build', 'app')
         Invoke-LocalCompose -Arguments @('up', '--detach', '--wait', '--wait-timeout', '300')

@@ -16,6 +16,17 @@ class UserTest < ActiveSupport::TestCase
     clear_performed_jobs
   end
 
+  test "accepts the Relay web themes and rejects unknown ones" do
+    %w[light dark system relay ilos grafito papel niebla].each do |theme|
+      @user.theme = theme
+      assert @user.valid?, "#{theme} should be a valid theme"
+    end
+
+    @user.theme = "neon"
+    assert_not @user.valid?
+    assert @user.errors.of_kind?(:theme, :inclusion)
+  end
+
   test "should be valid" do
     assert @user.valid?, @user.errors.full_messages.to_sentence
   end

@@ -171,7 +171,17 @@ instead link an existing movement.
 [`Loan::Scenario`](../../app/models/loan/scenario.rb) (Scenarios tab, lazy turbo
 frame, stateless GET form) compares the loan with a hypothetical period (final
 rate, optional bonuses, one-off cost) and/or a prepayment under an index shift,
-plus a sensitivity table for Euribor −1/0/+1/+2. Hypothetical periods and
+plus a sensitivity table for Euribor −1/0/+1/+2. The same comparison is served
+read-only at `GET /api/v1/loans/:id/scenario` (with an extra repayment also
+applied both ways), and `GET /api/v1/loans/:id` exposes every tab of the loan
+page (terms, revisions and their flat-index forecast, index history, bonuses,
+prepayments, contract) for Relay web (`web/src/app/pages/loans/`). Relay web writes
+through the same flows as the classic screens: `POST/PATCH /api/v1/loans` (terms),
+`Api::V1::Loans::*` for periods, bonuses, revisions, rate reviews, index values
+(super admins), prepayments (`PrepaymentRecorder`), the instalment series and
+foreign entries (only `Loan#foreign_entries`); every terms change ends in
+`Loan#terms_changed!`. `GET …/payoff_chart` and `…/interest_entries` serve the
+balance chart and the posted-interest detail. Hypothetical periods and
 projected revisions are built **by `loan_id`, never through the association**:
 with `has_many` inversing (`load_defaults 8.1`) an unsaved record built via
 `loan:` joins the loan's collections in memory and would leak into real figures.

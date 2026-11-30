@@ -135,7 +135,13 @@ module Api::InvestmentOperations
   end
 
   def preview_reconciliation(args)
-    reconciliation_result(account(args.fetch("account_id")).create_reconciliation(balance: decimal(args.fetch("amount")), date: date(args.fetch("date")), dry_run: true))
+    record = account(args.fetch("account_id"))
+    balance, on = decimal(args.fetch("amount")), date(args.fetch("date"))
+    return reconciliation_result(record.create_reconciliation(balance: balance, date: on, dry_run: true)) unless args["valuation_id"]
+
+    row = investment_entry(args["valuation_id"], "Valuation")
+    invalid!("Valuation does not belong to this account") unless row.account_id == record.id
+    reconciliation_result(record.update_reconciliation(row, balance: balance, date: on, dry_run: true))
   end
 
   def reconcile_account(args)
@@ -231,11 +237,17 @@ module Api::InvestmentOperations
     end
 
     def investment_entry_json(row)
-      financial_json(row.attributes.slice("id", "date", "name", "notes", "amount", "currency", "account_id", "entryable_id", "excluded", "import_protected")).merge("details" => financial_json(row.entryable.attributes.except("created_at", "updated_at")))
+      json = financial_json(row.attributes.slice("id", "date", "name", "notes", "amount", "currency", "account_id", "entryable_id", "excluded", "import_protected")).merge(
+        "details" => financial_json(row.entryable.attributes.except("created_at", "updated_at")), "linked" => row.linked?, "protection" => row.protection_reason)
+      security = row.entryable.security if row.entryable.is_a?(Trade)
+      security ? json.merge("security" => { "id" => security.id, "ticker" => security.ticker, "name" => security.name, "exchange_operating_mic" => security.exchange_operating_mic, "cash" => security.cash? }) : json
     end
 
     def holding_json(row)
-      financial_json(row.attributes).merge("name" => row.name)
+      avg_cost = row.avg_cost
+      financial_json(row.attributes).merge("name" => row.name, "ticker" => row.ticker, "exchange_operating_mic" => row.security.exchange_operating_mic, "avg_cost" => avg_cost&.amount&.to_s("F"),
+        "weight" => row.weight&.to_d&.round(4)&.to_s("F"), "cost_basis_source_label" => row.cost_basis_source_label,
+        "security_remapped" => row.security_remapped?, "provider_ticker" => row.provider_security&.ticker)
     end
 
     def reconciliation_result(result)

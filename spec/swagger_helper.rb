@@ -32,6 +32,12 @@ RSpec.configure do |config|
             in: :header,
             description: 'API key for authentication. Generate one from your account settings.'
           },
+          webSessionAuth: {
+            type: :apiKey,
+            name: 'session_token',
+            in: :cookie,
+            description: 'Signed session cookie of the Relay web app (and classic Relay), set by POST /api/v1/web_session. '                          'Writes also need the X-CSRF-Token header from GET /api/v1/web_session.'
+          },
           oauth2: {
             type: :oauth2,
             flows: {
@@ -168,9 +174,11 @@ RSpec.configure do |config|
                   initials: { type: :string },
                   role: { type: :string, enum: %w[guest member admin super_admin] },
                   admin: { type: :boolean },
-                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'system', 'relay', nil ] },
+                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'system', 'relay', 'ilos', 'grafito', 'papel', 'niebla', nil ] },
                   locale: { type: :string, nullable: true },
                   preview_features: { type: :boolean },
+                  family_manager: { type: :boolean, description: 'Super admin who manages the other members\' accounts (Family section).' },
+                  show_family_accounts: { type: :boolean, description: 'Whether the Family group appears in the accounts sidebar.' },
                   impersonated: { type: :boolean }
                 }
               },
@@ -277,11 +285,68 @@ RSpec.configure do |config|
               capabilities: { '$ref' => '#/components/schemas/AccountCapabilities' },
               status: { type: :string, enum: %w[active draft disabled pending_deletion] },
               household: { type: :boolean, description: 'Shared household account whose expenses members split' },
+              shared: { type: :boolean, description: 'Shared with other family members' },
+              excluded_from_net_worth: { type: :boolean, description: 'Left out of net worth and sidebar group totals (for example a mortgage)' },
+              subtype_label: { type: :string, description: 'Localized short subtype label' },
+              owner: {
+                type: :object, nullable: true,
+                properties: { id: { type: :string, format: :uuid }, name: { type: :string } }
+              },
+              sparkline: {
+                type: :object,
+                description: 'Only with include_sparkline=true: the last 30 days of balances and their trend',
+                properties: {
+                  percent: { type: :number, nullable: true, description: 'Change over the period; null when it starts at zero' },
+                  tone: { type: :string, enum: %w[positive negative neutral], description: 'Favourable for the account (assets up, debts down)' },
+                  points: { type: :array, items: { type: :number } }
+                }
+              },
               institution_name: { type: :string, nullable: true },
               logo_url: { type: :string, nullable: true, description: 'HTTPS logo URL or same-origin storage path' },
               institution_domain: { type: :string, nullable: true },
               created_at: { type: :string, format: :'date-time' },
-              updated_at: { type: :string, format: :'date-time' }
+              updated_at: { type: :string, format: :'date-time' },
+              details: { '$ref' => '#/components/schemas/AccountEditDetails' }
+            }
+          },
+          AccountEditDetails: {
+            type: :object,
+            description: 'Only on GET /accounts/{id}: editable attributes, type-specific fields and what the account allows',
+            required: %w[financial_treatment archived enable_transfer_matcher linked supports_trades managed_portfolio can_delete_holdings contract_managed accountable],
+            properties: {
+              notes: { type: :string, nullable: true },
+              financial_treatment: { type: :string, enum: %w[included tracking outside_finances] },
+              archived: { type: :boolean },
+              enable_transfer_matcher: { type: :boolean },
+              transfer_matcher_enabled: { type: :boolean, description: 'Automatic transfer matching is enabled for the installation' },
+              draft: { type: :boolean },
+              linked: { type: :boolean, description: 'Connected to a bank provider' },
+              provider_name: { type: :string, nullable: true },
+              syncing: { type: :boolean },
+              last_synced_at: { type: :string, format: :'date-time', nullable: true },
+              supports_trades: { type: :boolean },
+              managed_portfolio: { type: :boolean },
+              can_delete_holdings: { type: :boolean },
+              contract_managed: { type: :boolean, description: 'Loan whose account only takes its contract movements' },
+              mortgage_loan: { type: :boolean },
+              family_managed: { type: :boolean },
+              custom_logo: { type: :boolean },
+              tax_treatment: { type: :string, nullable: true },
+              tax_treatment_label: { type: :string, nullable: true },
+              accountable: { type: :object, additionalProperties: true, description: 'Type-specific attributes (subtype, credit card, vehicle, property, investment fields)' },
+              address: {
+                type: :object, nullable: true, description: 'Properties only',
+                properties: {
+                  id: { type: :string, format: :uuid }, line1: { type: :string, nullable: true }, line2: { type: :string, nullable: true },
+                  locality: { type: :string, nullable: true }, region: { type: :string, nullable: true },
+                  country: { type: :string, nullable: true }, postal_code: { type: :string, nullable: true }
+                }
+              },
+              treat_balance_as_available_credit: { type: :boolean, nullable: true, description: 'Credit cards only; null unless bank-linked' },
+              my_share: {
+                type: :object, nullable: true, description: "The viewer's own share when someone else owns the account",
+                properties: { permission: { type: :string, enum: %w[full_control read_write read_only] }, include_in_finances: { type: :boolean } }
+              }
             }
           },
           AccountCollection: {
@@ -318,7 +383,9 @@ RSpec.configure do |config|
               remaining_months: { type: :integer, nullable: true },
               start_date: { type: :string, format: :date, nullable: true },
               payoff_date: { type: :string, format: :date, nullable: true, description: 'Date of the last contractual payment' },
-              total_cost: { '$ref' => '#/components/schemas/Money', nullable: true, description: 'Principal, interest and insurance over the whole term' }
+              total_cost: { '$ref' => '#/components/schemas/Money', nullable: true, description: 'Principal, interest and insurance over the whole term' },
+              paying_account_id: { type: :string, format: :uuid, nullable: true,
+                                   description: 'Account the instalment is paid from: the loan\'s Agenda series, or the latest transfer into the loan' }
             }
           },
           LoanListItem: {
@@ -341,6 +408,7 @@ RSpec.configure do |config|
             type: :object,
             required: %w[effective_on rate rate_kind status bonus_points composition],
             properties: {
+              id: { type: :string, format: :uuid, nullable: true, description: 'Recorded revisions only (to confirm or delete)' },
               effective_on: { type: :string, format: :date },
               rate: { type: :string, description: 'Resulting annual rate in percent' },
               rate_kind: { type: :string, enum: %w[fixed variable] },
@@ -359,8 +427,9 @@ RSpec.configure do |config|
           },
           LoanRatePeriod: {
             type: :object,
-            required: %w[starts_on rate_kind review_interval_months applies_bonuses],
+            required: %w[id starts_on rate_kind review_interval_months applies_bonuses],
             properties: {
+              id: { type: :string, format: :uuid },
               starts_on: { type: :string, format: :date },
               rate_kind: { type: :string, enum: %w[fixed variable] },
               base_rate: { type: :string, nullable: true },
@@ -375,13 +444,216 @@ RSpec.configure do |config|
           },
           LoanRateBonus: {
             type: :object,
-            required: %w[name kind points active annual_cost],
+            required: %w[id name kind points active annual_cost],
             properties: {
+              id: { type: :string, format: :uuid },
               name: { type: :string },
               kind: { type: :string },
               points: { type: :string },
               active: { type: :boolean },
-              annual_cost: { '$ref' => '#/components/schemas/Money', nullable: true }
+              annual_cost: { '$ref' => '#/components/schemas/Money', nullable: true },
+              annual_saving: { '$ref' => '#/components/schemas/Money', description: 'A year of the bonus on today\'s debt' },
+              annual_net: { '$ref' => '#/components/schemas/Money', nullable: true, description: 'Saving net of the product cost; null without a cost' }
+            }
+          },
+          LoanPrepayment: {
+            type: :object,
+            required: %w[id paid_on amount fee mode linked],
+            properties: {
+              id: { type: :string, format: :uuid },
+              paid_on: { type: :string, format: :date },
+              amount: { '$ref' => '#/components/schemas/Money' },
+              fee: { '$ref' => '#/components/schemas/Money' },
+              mode: { type: :string, enum: %w[reduce_payment reduce_term] },
+              notes: { type: :string, nullable: true },
+              linked: { type: :boolean, description: 'Whether the money reached the loan account' }
+            }
+          },
+          LoanTermsInput: {
+            type: :object,
+            description: 'The terms of a loan, as the classic loan form edits them. A blank value clears the field.',
+            properties: {
+              subtype: { type: :string, nullable: true },
+              initial_balance: { type: :string, nullable: true, description: 'Principal borrowed' },
+              interest_rate: { type: :string, nullable: true, description: 'Annual rate in percent (loans without rate periods)' },
+              rate_type: { type: :string, nullable: true, description: 'fixed, variable, adjustable or mixed' },
+              term_months: { type: :integer, nullable: true },
+              start_date: { type: :string, format: :date, nullable: true },
+              down_payment: { type: :string, nullable: true },
+              interest_accrual: { type: :string, enum: %w[monthly daily] },
+              interest_tracking: { type: :boolean, description: 'Post interest to the account (closes the contract)' },
+              insurance_rate: { type: :string, nullable: true },
+              insurance_rate_type: { type: :string, nullable: true },
+              rate_changes: {
+                type: :array,
+                description: 'Replaces the recorded rate changes of a variable loan without rate periods',
+                items: {
+                  type: :object,
+                  required: %w[effective_date rate],
+                  properties: { effective_date: { type: :string, format: :date }, rate: { type: :string } }
+                }
+              }
+            }
+          },
+          LoanBalancePoint: {
+            type: :object,
+            required: %w[date balance],
+            properties: { date: { type: :string, format: :date }, balance: { type: :number } }
+          },
+          LoanPayoffChart: {
+            type: :object,
+            required: %w[periods period chart],
+            properties: {
+              periods: { type: :array, items: { type: :string }, description: 'Periods the chart offers' },
+              period: { type: :string },
+              chart: {
+                type: :object, nullable: true,
+                description: 'Null when the loan has no schedule to draw',
+                properties: {
+                  today: { type: :string, format: :date },
+                  currency: { type: :string },
+                  domain_start: { type: :string, format: :date },
+                  domain_end: { type: :string, format: :date },
+                  actual: { type: :array, items: { '$ref' => '#/components/schemas/LoanBalancePoint' }, description: 'Recorded debt, up to today' },
+                  scheduled: { type: :array, items: { '$ref' => '#/components/schemas/LoanBalancePoint' }, description: 'The original contract' },
+                  projected: { type: :array, items: { '$ref' => '#/components/schemas/LoanBalancePoint' }, description: 'Where the debt of today is heading' },
+                  visible: { type: :array, items: { type: :string } },
+                  scheduled_payoff_date: { type: :string, format: :date, nullable: true },
+                  projected_payoff_date: { type: :string, format: :date, nullable: true },
+                  months_saved: { type: :integer, nullable: true },
+                  interest_saved: { type: :number, nullable: true },
+                  balloon: { type: :number, nullable: true }
+                }
+              }
+            }
+          },
+          LoanInterestEntries: {
+            type: :object,
+            required: %w[currency interest_entries],
+            properties: {
+              currency: { type: :string },
+              interest_entries: {
+                type: :array,
+                description: 'Interest the loan posted to its account, newest first, with how it was worked out',
+                items: {
+                  type: :object,
+                  required: %w[id date name amount],
+                  properties: {
+                    id: { type: :string, format: :uuid },
+                    date: { type: :string, format: :date },
+                    name: { type: :string },
+                    amount: { '$ref' => '#/components/schemas/Money' },
+                    from: { type: :string, format: :date, nullable: true },
+                    to: { type: :string, format: :date, nullable: true },
+                    days: { type: :integer, nullable: true },
+                    average_balance: { type: :string, nullable: true },
+                    rates: {
+                      type: :array,
+                      items: { type: :object, properties: { from: { type: :string, format: :date }, rate: { type: :string } } }
+                    },
+                    accrual: { type: :string, nullable: true }
+                  }
+                }
+              }
+            }
+          },
+          LoanIndex: {
+            type: :object,
+            required: %w[key name auto_import latest history assumption],
+            properties: {
+              key: { type: :string, example: 'euribor_12m' },
+              name: { type: :string },
+              auto_import: { type: :boolean, description: 'Whether the index is downloaded automatically' },
+              latest: {
+                type: :object, nullable: true,
+                properties: { month: { type: :string, format: :date }, value: { type: :string }, source: { type: :string } }
+              },
+              history: {
+                type: :array,
+                description: 'Monthly values, oldest first, from two years before the loan started',
+                items: {
+                  type: :object,
+                  required: %w[month value source],
+                  properties: { month: { type: :string, format: :date }, value: { type: :string }, source: { type: :string } }
+                }
+              },
+              assumption: { type: :string, enum: %w[flat], description: 'Projections hold the latest value flat' }
+            }
+          },
+          LoanScenarioOutcome: {
+            type: :object,
+            required: %w[next_payment payment_after_change remaining_interest remaining_paid costs total_cost payoff_date],
+            properties: {
+              next_payment: { '$ref' => '#/components/schemas/Money', nullable: true },
+              payment_after_change: { '$ref' => '#/components/schemas/Money', nullable: true, description: 'First instalment after the change (or the next revision)' },
+              remaining_interest: { '$ref' => '#/components/schemas/Money' },
+              remaining_paid: { '$ref' => '#/components/schemas/Money', description: 'Instalments and extra repayments still to pay' },
+              costs: { '$ref' => '#/components/schemas/Money', description: 'One-off costs of the change' },
+              total_cost: { '$ref' => '#/components/schemas/Money' },
+              payoff_date: { type: :string, format: :date, nullable: true }
+            }
+          },
+          LoanScenario: {
+            type: :object,
+            required: %w[as_of currency structured inputs latest_index baseline proposal net_saving months_saved sensitivity prepayment_modes],
+            properties: {
+              as_of: { type: :string, format: :date },
+              currency: { type: :string },
+              structured: { type: :boolean },
+              inputs: {
+                type: :object,
+                description: 'What was simulated, defaults included',
+                properties: {
+                  index_shift: { type: :string },
+                  change_kind: { type: :string, nullable: true, enum: [ 'fixed', 'variable', nil ] },
+                  change_on: { type: :string, format: :date, nullable: true },
+                  change_rate: { type: :string, nullable: true },
+                  change_spread: { type: :string, nullable: true },
+                  change_cost: { type: :string, nullable: true },
+                  keep_bonuses: { type: :boolean },
+                  prepayment_amount: { type: :string, nullable: true },
+                  prepayment_on: { type: :string, format: :date, nullable: true },
+                  prepayment_mode: { type: :string, enum: %w[reduce_payment reduce_term] },
+                  prepayment_fee: { type: :string, nullable: true }
+                }
+              },
+              latest_index: {
+                type: :object, nullable: true,
+                properties: {
+                  index_key: { type: :string }, name: { type: :string },
+                  month: { type: :string, format: :date }, value: { type: :string }
+                }
+              },
+              baseline: { '$ref' => '#/components/schemas/LoanScenarioOutcome' },
+              proposal: { '$ref' => '#/components/schemas/LoanScenarioOutcome', nullable: true },
+              net_saving: { '$ref' => '#/components/schemas/Money', nullable: true, description: 'Interest saved after costs' },
+              months_saved: { type: :integer, nullable: true },
+              sensitivity: {
+                type: :array,
+                description: 'The comparison with the index shifted -1, 0, +1 and +2 points (structured loans only)',
+                items: {
+                  type: :object,
+                  properties: {
+                    shift: { type: :string },
+                    index_value: { type: :string, nullable: true },
+                    baseline: { '$ref' => '#/components/schemas/LoanScenarioOutcome' },
+                    proposal: { '$ref' => '#/components/schemas/LoanScenarioOutcome', nullable: true }
+                  }
+                }
+              },
+              prepayment_modes: {
+                type: :array,
+                description: 'With an extra repayment: the same scenario reducing the term and reducing the instalment',
+                items: {
+                  type: :object,
+                  properties: {
+                    mode: { type: :string, enum: %w[reduce_payment reduce_term] },
+                    outcome: { '$ref' => '#/components/schemas/LoanScenarioOutcome' },
+                    net_saving: { '$ref' => '#/components/schemas/Money', nullable: true },
+                    months_saved: { type: :integer, nullable: true }
+                  }
+                }
+              }
             }
           },
           LoanSchedulePayment: {
@@ -395,15 +667,105 @@ RSpec.configure do |config|
               interest: { type: :string },
               prepayment: { type: :string },
               ending_balance: { type: :string },
+              rate: { type: :string, nullable: true, description: 'Annual rate the period accrued at, in percent' },
               past: { type: :boolean, description: 'Due on or before as_of' }
             }
           },
           LoanDetail: {
             type: :object,
-            required: %w[as_of account summary current_instalment rate schedule],
+            required: %w[as_of can_edit account summary current_instalment terms rate schedule prepayments contract],
             properties: {
               as_of: { type: :string, format: :date },
+              can_edit: { type: :boolean, description: 'Owner or full control: may change the terms in Relay' },
+              can_edit_index: { type: :boolean, description: 'May also type index values (super administrators only)' },
+              write_options: {
+                type: :object, nullable: true,
+                description: 'What the forms of the loan offer; only for a user who may change the loan',
+                properties: {
+                  source_accounts: {
+                    type: :array, description: 'Accounts money can come from (prepayments, the instalment series)',
+                    items: { type: :object, properties: { id: { type: :string, format: :uuid }, name: { type: :string } } }
+                  },
+                  series_candidates: {
+                    type: :array, description: 'Monthly Agenda transfers into the loan that could be adopted as its instalment',
+                    items: {
+                      type: :object,
+                      properties: {
+                        id: { type: :string, format: :uuid }, title: { type: :string }, account_name: { type: :string },
+                        amount: { '$ref' => '#/components/schemas/Money' }, next_run_date: { type: :string, format: :date, nullable: true }
+                      }
+                    }
+                  },
+                  default_series_title: { type: :string },
+                  next_payment_date: { type: :string, format: :date, nullable: true }
+                }
+              },
               account: { '$ref' => '#/components/schemas/AccountDetail' },
+              terms: {
+                type: :object,
+                properties: {
+                  subtype: { type: :string, nullable: true },
+                  mortgage: { type: :boolean },
+                  rate_type: { type: :string, nullable: true },
+                  interest_accrual: { type: :string, enum: %w[monthly daily] },
+                  interest_tracking: { type: :boolean },
+                  contract_managed: { type: :boolean, description: 'Closed contract: the account only takes the loan\'s own movements' },
+                  origination_date: { type: :string, format: :date, nullable: true },
+                  maturity_date: { type: :string, format: :date, nullable: true },
+                  term_months: { type: :integer, nullable: true },
+                  months_elapsed: { type: :integer },
+                  remaining_months: { type: :integer, nullable: true },
+                  original_payoff_date: { type: :string, format: :date, nullable: true },
+                  total_cost: { '$ref' => '#/components/schemas/Money', nullable: true },
+                  insurance: { type: :boolean },
+                  total_insurance: { '$ref' => '#/components/schemas/Money', nullable: true },
+                  insurance_rate: { type: :string, nullable: true },
+                  insurance_rate_type: { type: :string, nullable: true },
+                  down_payment: { '$ref' => '#/components/schemas/Money', nullable: true },
+                  leverage_ratio: { type: :string, nullable: true, description: 'Borrowed per unit of down payment, a decimal string' },
+                  leverage_band: { type: :string, nullable: true, enum: [ 'conservative', 'moderate', 'high', nil ] },
+                  initial_balance: { type: :string, nullable: true },
+                  interest_rate: { type: :string, nullable: true },
+                  start_date: { type: :string, format: :date, nullable: true },
+                  rate_changes: {
+                    type: :array,
+                    description: 'Recorded rate changes of a loan without rate periods, oldest first',
+                    items: { type: :object, properties: { effective_date: { type: :string, format: :date }, rate: { type: :string } } }
+                  }
+                }
+              },
+              prepayments: { type: :array, items: { '$ref' => '#/components/schemas/LoanPrepayment' } },
+              contract: {
+                type: :object,
+                required: %w[managed series foreign_entries],
+                properties: {
+                  managed: { type: :boolean },
+                  series: {
+                    type: :object, nullable: true,
+                    description: 'The Agenda series the loan owns to pay its instalment',
+                    properties: {
+                      title: { type: :string },
+                      source_account_name: { type: :string },
+                      next_run_date: { type: :string, format: :date, nullable: true },
+                      next_amount: { '$ref' => '#/components/schemas/Money', nullable: true }
+                    }
+                  },
+                  foreign_entries: {
+                    type: :array,
+                    description: 'Movements a managed loan\'s contract does not account for',
+                    items: {
+                      type: :object,
+                      properties: {
+                        id: { type: :string, format: :uuid },
+                        date: { type: :string, format: :date },
+                        name: { type: :string },
+                        amount: { '$ref' => '#/components/schemas/Money' },
+                        entryable_type: { type: :string }
+                      }
+                    }
+                  }
+                }
+              },
               summary: { '$ref' => '#/components/schemas/LoanSummary' },
               current_instalment: {
                 type: :object,
@@ -425,27 +787,48 @@ RSpec.configure do |config|
               },
               rate: {
                 type: :object,
-                required: %w[structured current_rate current next_revision revisions periods bonuses],
+                required: %w[structured current_rate exact_interest current next_revision revisions forecast index_gap periods bonus_balance bonuses index],
                 properties: {
                   structured: { type: :boolean },
                   current_rate: { type: :string, nullable: true },
+                  exact_interest: { type: :boolean, description: 'Interest posted with daily accrual, as the lender computes it' },
                   current: { '$ref' => '#/components/schemas/LoanRateRevision', nullable: true },
                   next_revision: { '$ref' => '#/components/schemas/LoanRateRevision', nullable: true },
                   revisions: { type: :array, items: { '$ref' => '#/components/schemas/LoanRateRevision' } },
+                  forecast: {
+                    type: :array,
+                    description: 'Every revision still ahead, projected with the latest index value held flat',
+                    items: { '$ref' => '#/components/schemas/LoanRateRevision' }
+                  },
+                  index_gap: { type: :string, format: :date, nullable: true, description: 'First review date with no index value to project from' },
                   periods: { type: :array, items: { '$ref' => '#/components/schemas/LoanRatePeriod' } },
-                  bonuses: { type: :array, items: { '$ref' => '#/components/schemas/LoanRateBonus' } }
+                  bonus_balance: { '$ref' => '#/components/schemas/Money', nullable: true, description: 'Debt the bonus savings are computed on' },
+                  bonuses: { type: :array, items: { '$ref' => '#/components/schemas/LoanRateBonus' } },
+                  index: { '$ref' => '#/components/schemas/LoanIndex', nullable: true }
                 }
               },
               schedule: {
                 type: :object,
                 nullable: true,
-                required: %w[currency re_amortising opening_payment total_interest total_paid payoff_date projected_payoff_date payments],
+                required: %w[currency re_amortising opening_payment total_interest total_paid remaining_interest payoff_date projected_payoff_date projection payments],
                 properties: {
                   currency: { type: :string },
                   re_amortising: { type: :boolean },
                   opening_payment: { '$ref' => '#/components/schemas/Money' },
                   total_interest: { '$ref' => '#/components/schemas/Money' },
                   total_paid: { '$ref' => '#/components/schemas/Money' },
+                  remaining_interest: { '$ref' => '#/components/schemas/Money', description: 'Interest still to pay after as_of' },
+                  projection: {
+                    type: :object,
+                    description: 'Where today\'s balance is heading at the contractual instalments',
+                    properties: {
+                      applicable: { type: :boolean },
+                      converged: { type: :boolean, nullable: true },
+                      months_saved: { type: :integer, nullable: true },
+                      interest_saved: { '$ref' => '#/components/schemas/Money', nullable: true },
+                      balloon: { '$ref' => '#/components/schemas/Money', nullable: true }
+                    }
+                  },
                   payoff_date: { type: :string, format: :date, nullable: true },
                   projected_payoff_date: { type: :string, format: :date, nullable: true, description: 'From the current balance at the contractual instalments' },
                   payments: { type: :array, items: { '$ref' => '#/components/schemas/LoanSchedulePayment' } }
@@ -474,6 +857,25 @@ RSpec.configure do |config|
               },
               created_at: { type: :string, format: :'date-time' },
               updated_at: { type: :string, format: :'date-time' }
+            }
+          },
+          FamilyMember: {
+            type: :object,
+            required: %w[id name role accounts],
+            properties: {
+              id: { type: :string, format: :uuid },
+              name: { type: :string },
+              role: { type: :string, enum: %w[guest member admin super_admin] },
+              accounts: { type: :array, items: { '$ref' => '#/components/schemas/AccountDetail' } }
+            }
+          },
+          FamilyAccounts: {
+            type: :object,
+            required: %w[show_family_accounts members unowned_accounts],
+            properties: {
+              show_family_accounts: { type: :boolean, description: 'Whether the Family group appears in the accounts sidebar.' },
+              members: { type: :array, items: { '$ref' => '#/components/schemas/FamilyMember' } },
+              unowned_accounts: { type: :array, items: { '$ref' => '#/components/schemas/AccountDetail' } }
             }
           },
           BudgetSummary: {
@@ -750,9 +1152,163 @@ RSpec.configure do |config|
               id: { type: :string, format: :uuid },
               name: { type: :string },
               type: { type: :string, enum: %w[FamilyMerchant ProviderMerchant] },
+              color: { type: :string, nullable: true, description: 'Hex colour (family merchants only)' },
+              website_url: { type: :string, nullable: true },
               logo_url: { type: :string, nullable: true, description: 'HTTPS URL or a same-origin path for a custom merchant logo' },
+              converted: { type: :boolean, description: 'Update only: a renamed provider merchant became a family merchant' },
               created_at: { type: :string, format: :'date-time' },
               updated_at: { type: :string, format: :'date-time' }
+            }
+          },
+          MerchantWriteRequest: {
+            type: :object,
+            required: %w[merchant],
+            properties: {
+              merchant: {
+                type: :object,
+                properties: {
+                  name: { type: :string, description: 'Required when creating. Renaming a provider merchant converts it into a family merchant.' },
+                  color: { type: :string, description: 'Hex colour, e.g. #4da568 (family merchants only)' },
+                  website_url: { type: :string, description: 'Used to fetch the logo when external logos are enabled' },
+                  custom_logo: { type: :string, format: :binary, description: 'Multipart only: an image to use as the logo for this family' },
+                  delete_custom_logo: { type: :boolean, description: 'Removes the family custom logo' }
+                }
+              }
+            }
+          },
+          MergeRequest: {
+            type: :object,
+            required: %w[target_id source_ids],
+            properties: {
+              target_id: { type: :string, format: :uuid, description: 'Record that receives the transactions' },
+              source_ids: { type: :array, items: { type: :string, format: :uuid }, description: 'Records merged into the target and then removed' }
+            }
+          },
+          MergeResult: {
+            type: :object,
+            required: %w[merged_count target_id],
+            properties: {
+              merged_count: { type: :integer, minimum: 0 },
+              target_id: { type: :string, format: :uuid }
+            }
+          },
+          CategoryBootstrapResult: {
+            type: :object,
+            required: %w[created_count],
+            properties: {
+              created_count: { type: :integer, minimum: 0, description: 'Default categories that were missing and have been created' }
+            }
+          },
+          AccountSecurity: {
+            type: :object,
+            required: %w[has_password mfa_enabled sso_available sso_unlinkable passkeys sso_identities],
+            properties: {
+              has_password: { type: :boolean },
+              mfa_enabled: { type: :boolean },
+              encryption_unconfigured: { type: :boolean, description: 'Active Record encryption keys are not configured on the server' },
+              sso_available: { type: :boolean, description: 'The user has SSO identities or the instance offers SSO providers' },
+              sso_unlinkable: { type: :boolean, description: 'False when the only identity of a passwordless user would be removed' },
+              passkeys: {
+                type: :array,
+                items: {
+                  type: :object,
+                  required: %w[id nickname created_at],
+                  properties: {
+                    id: { type: :string, format: :uuid },
+                    nickname: { type: :string },
+                    created_at: { type: :string, format: :'date-time' },
+                    last_used_at: { type: :string, format: :'date-time', nullable: true }
+                  }
+                }
+              },
+              sso_identities: {
+                type: :array,
+                items: {
+                  type: :object,
+                  required: %w[id provider label],
+                  properties: {
+                    id: { type: :string, format: :uuid },
+                    provider: { type: :string },
+                    label: { type: :string },
+                    email: { type: :string, nullable: true },
+                    last_authenticated_at: { type: :string, format: :'date-time', nullable: true }
+                  }
+                }
+              }
+            }
+          },
+          HostingSettings: {
+            type: :object,
+            required: %w[super_admin external_logos_enabled external_reference_rates_enabled brand_fetch auto_sync_enabled auto_sync_time require_email_confirmation],
+            properties: {
+              super_admin: { type: :boolean },
+              external_logos_enabled: { type: :boolean },
+              external_reference_rates_enabled: { type: :boolean },
+              brand_fetch: {
+                type: :object,
+                description: 'Logo provider. The client id is write-only: only whether it is configured is returned.',
+                properties: {
+                  configured: { type: :boolean },
+                  environment_override: { type: :boolean },
+                  high_res_logos: { type: :boolean },
+                  high_res_environment_override: { type: :boolean }
+                }
+              },
+              auto_sync_enabled: { type: :boolean },
+              auto_sync_time: { type: :string, example: '02:22' },
+              auto_sync_timezone: { type: :string },
+              require_email_confirmation: { type: :boolean },
+              onboarding_state: { type: :string, enum: %w[open closed invite_only], description: 'Super administrators only' },
+              invite_only_default_family_id: { type: :string, nullable: true, description: 'Super administrators only' },
+              families: { type: :array, description: 'Super administrators only', items: { type: :object, properties: { id: { type: :string, format: :uuid }, name: { type: :string } } } },
+              invite_codes: {
+                type: :array,
+                description: 'Super administrators only',
+                items: { type: :object, properties: { id: { type: :string, format: :uuid }, token: { type: :string }, created_at: { type: :string, format: :'date-time' } } }
+              }
+            }
+          },
+          ApiKeyCreated: {
+            type: :object,
+            required: %w[id name scopes key created_at],
+            properties: {
+              id: { type: :string, format: :uuid },
+              name: { type: :string },
+              scopes: { type: :array, items: { type: :string, enum: %w[read read_write] } },
+              source: { type: :string },
+              key: { type: :string, description: 'The plain key. Returned only in this response; store it now.' },
+              created_at: { type: :string, format: :'date-time' }
+            }
+          },
+          PendingChange: {
+            type: :object,
+            required: %w[id status created_at operations_count applied_count groups],
+            properties: {
+              id: { type: :string, format: :uuid },
+              status: { type: :string, enum: %w[pending approved applying applied failed rejected] },
+              created_at: { type: :string, format: :'date-time' },
+              credential_name: { type: :string, nullable: true, description: 'Agent connection that proposed the changes' },
+              operations_count: { type: :integer },
+              applied_count: { type: :integer },
+              connection_unavailable: { type: :boolean, description: 'The proposing connection was revoked; approving will fail' },
+              review_token: { type: :string, nullable: true, description: 'Pass to approve or reject. Expires after an hour and when the proposal changes.' },
+              groups: {
+                type: :array,
+                items: {
+                  type: :object,
+                  properties: {
+                    type: { type: :string },
+                    action: { type: :string },
+                    currency: { type: :string, nullable: true },
+                    accounts: { type: :array, items: { type: :object } },
+                    names: { type: :array, items: { type: :string } },
+                    count: { type: :integer },
+                    amount: { type: :string, nullable: true },
+                    states: { type: :object, additionalProperties: { type: :integer } },
+                    details: { type: :array, items: { type: :object } }
+                  }
+                }
+              }
             }
           },
           MerchantImportResult: {
@@ -836,6 +1392,37 @@ RSpec.configure do |config|
               updated_at: { type: :string, format: :'date-time' }
             }
           },
+          RuleAffectedCount: {
+            type: :object,
+            required: %w[rule_id count],
+            properties: {
+              rule_id: { type: :string, format: :uuid },
+              count: { type: :integer, minimum: 0, description: 'Transactions the rule would change now' }
+            }
+          },
+          RulesAffectedCount: {
+            type: :object,
+            required: %w[rules_count count],
+            properties: {
+              rules_count: { type: :integer, minimum: 0 },
+              count: { type: :integer, minimum: 0, description: 'Unique transactions all rules would change now' }
+            }
+          },
+          RuleApplyQueued: {
+            type: :object,
+            required: %w[status],
+            properties: {
+              rule_id: { type: :string, format: :uuid },
+              active: { type: :boolean },
+              rules_count: { type: :integer, minimum: 0 },
+              status: { type: :string, enum: %w[queued] }
+            }
+          },
+          RulesDeleted: {
+            type: :object,
+            required: %w[deleted],
+            properties: { deleted: { type: :integer, minimum: 0 } }
+          },
           RuleResponse: {
             type: :object,
             required: %w[data],
@@ -877,6 +1464,7 @@ RSpec.configure do |config|
               transactions_queued: { type: :integer, minimum: 0 },
               transactions_processed: { type: :integer, minimum: 0 },
               transactions_modified: { type: :integer, minimum: 0 },
+              transactions_blocked: { type: :integer, minimum: 0, description: 'Processed but left unchanged (for example, locked attributes)' },
               pending_jobs_count: { type: :integer, minimum: 0 },
               executed_at: { type: :string, format: :'date-time' },
               error_message: { type: :string, nullable: true },

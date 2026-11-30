@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { classicUrl } from './classic';
 import { type Account, groupAccounts } from './finance';
 import { Session, csrfInterceptor } from './session';
-import { applyTheme } from './theme';
+import { THEME_CHOICES, THEME_LABELS, applyTheme, nextTheme, themeMode } from './theme';
 
 function account(name: string, type: string, classification: 'asset' | 'liability'): Account {
   return {
@@ -35,7 +35,7 @@ describe('groupAccounts', () => {
     ]);
 
     expect(groups.map((g) => g.type)).toEqual(['depository', 'investment', 'loan']);
-    expect(groups[0].label).toBe('Efectivo y bancos');
+    expect(groups[0].label).toBe('Efectivo');
     expect(groups[0].accounts.map((a) => a.name)).toEqual(['Nómina', 'Ahorro']);
     expect(groups[2].classification).toBe('liability');
   });
@@ -48,9 +48,9 @@ describe('classicUrl', () => {
     );
   });
 
-  it('uses the Rails dev server while running ng serve', () => {
+  it('uses the local Docker app while running ng serve', () => {
     expect(classicUrl('/', { protocol: 'http:', hostname: 'localhost', port: '4200' })).toBe(
-      'http://localhost:3000/',
+      'http://localhost:3002/',
     );
   });
 });
@@ -68,6 +68,38 @@ describe('applyTheme', () => {
 
     applyTheme(root, 'system', true);
     expect(root.dataset['theme']).toBe('dark');
+  });
+
+  it('layers the sober palettes on their base mode', () => {
+    const root = document.createElement('html');
+    for (const [choice, mode] of [['ilos', 'dark'], ['grafito', 'dark'], ['papel', 'light'], ['niebla', 'light']] as const) {
+      applyTheme(root, choice, choice === 'papel');
+      expect([choice, root.dataset['theme'], root.dataset['palette']]).toEqual([choice, mode, choice]);
+    }
+
+    applyTheme(root, 'dark', false);
+    expect(root.dataset['theme']).toBe('dark');
+    expect(root.dataset['palette']).toBeUndefined();
+  });
+
+  it('maps every choice to a base mode and label', () => {
+    expect(themeMode('niebla', true)).toBe('light');
+    expect(themeMode('ilos', false)).toBe('dark');
+    expect(themeMode('light', true)).toBe('light');
+    for (const choice of THEME_CHOICES) expect(THEME_LABELS[choice]).toBeTruthy();
+  });
+
+  it('cycles through every theme and wraps around', () => {
+    const seen = new Set<string>();
+    let choice = THEME_CHOICES[0];
+    for (let step = 0; step < THEME_CHOICES.length; step++) {
+      seen.add(choice);
+      choice = nextTheme(choice);
+    }
+    expect(seen.size).toBe(THEME_CHOICES.length);
+    expect(choice).toBe(THEME_CHOICES[0]);
+    expect(nextTheme('relay')).toBe('ilos');
+    expect(nextTheme('system')).toBe('light');
   });
 });
 

@@ -5,9 +5,8 @@ type Place = Pick<Location, 'protocol' | 'hostname' | 'port'>;
 
 /**
  * Link to a page of classic Relay. Both interfaces share the session cookie,
- * so the user stays signed in. In development (ng serve) Rails runs on :3000.
+ * so the user stays signed in. In development (ng serve on :4200) the local Docker app runs on :3002.
  */
 export function classicUrl(path = '/', place: Place = window.location): string {
-  const port = place.port === '4200' ? '3000' : CLASSIC_PORT;
-  return `${place.protocol}//${place.hostname}:${port}${path}`;
+  return `${place.protocol}//${place.hostname}:${CLASSIC_PORT}${path}`;
 }

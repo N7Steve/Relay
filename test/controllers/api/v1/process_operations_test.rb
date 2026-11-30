@@ -37,6 +37,57 @@ class Api::V1::ProcessOperationsTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "rule updates can clear the name and the effective date" do
+    invoke("create_rule", name: "Dated", effective_date: "2024-01-01", conditions: [ { condition_type: "transaction_name", operator: "like", value: "Starbucks" } ], actions: [ { action_type: "set_transaction_name", value: "Coffee" } ], idempotency_key: "dated-rule")
+    assert_response :success, response.body
+    id = response.parsed_body.fetch("id")
+
+    invoke("update_rule", rule_id: id, name: nil, effective_date: nil, idempotency_key: "undated-rule")
+
+    assert_response :success, response.body
+    rule = Rule.find(id)
+    assert_nil rule.effective_date
+    assert_nil rule.name
+    assert_equal 1, rule.conditions.count
+  end
+
+  test "import detail describes configuration and progress and rows can be filtered to errors" do
+    token = stage("Fecha;Concepto;Importe
+#{Date.current.iso8601};Coffee;12.5
+not-a-date;Broken;3
+", "movements.csv", "text/csv")
+    invoke("start_import", type: "TransactionImport", upload_token: token, col_sep: ";", date_col_label: "Fecha", name_col_label: "Concepto", amount_col_label: "Importe", date_format: "%Y-%m-%d", idempotency_key: "detail-import")
+    assert_response :success, response.body
+    id = response.parsed_body.fetch("id")
+
+    invoke("get_import", import_id: id)
+    assert_response :success, response.body
+    detail = response.parsed_body
+    assert_equal %w[Fecha Concepto Importe], detail.dig("csv", "headers")
+    assert_equal "Coffee", detail.dig("csv", "sample", 0, "Concepto")
+    assert_equal "Fecha", detail.dig("config", "date_col_label")
+    assert_includes detail.fetch("column_keys"), "amount"
+    assert_includes detail.fetch("required_column_keys"), "date"
+    assert_includes detail.dig("options", "separators"), ";"
+    assert_equal 1, detail.fetch("invalid_rows_count")
+    assert detail.dig("progress", "configured")
+    assert_not detail.dig("progress", "cleaned")
+    assert detail.dig("progress", "editable")
+
+    invoke("list_import_rows", import_id: id, only_invalid: true)
+    assert_response :success, response.body
+    rows = response.parsed_body.fetch("data")
+    assert_equal [ "Broken" ], rows.map { |row| row.fetch("name") }
+    assert rows.first.fetch("errors").any?
+
+    invoke("list_import_mappings", import_id: id)
+    assert_response :success, response.body
+    assert response.parsed_body.fetch("data").all? { |mapping| mapping.key?("values_count") }
+
+    invoke("delete_import", import_id: id, idempotency_key: "detail-delete")
+    assert_response :success, response.body
+  end
+
   test "CSV import rows and mapping editing preview publication retry and revert" do
     token = stage("date,name,amount,currency\n#{Date.current.iso8601},Imported coffee,12.5,USD\n", "movements.csv", "text/csv")
     invoke("start_import", type: "TransactionImport", upload_token: token, account_id: accounts(:depository).id, date_col_label: "date", name_col_label: "name", amount_col_label: "amount", currency_col_label: "currency", date_format: "%Y-%m-%d", idempotency_key: "import")
@@ -108,6 +159,13 @@ class Api::V1::ProcessOperationsTest < ActionDispatch::IntegrationTest
     assert_response :success
     invoke("link_statement", statement_id: id, account_id: accounts(:depository).id, idempotency_key: "link")
     assert_response :success
+    invoke("update_statement", statement_id: id, period_start_on: "2026-10-01", period_end_on: "2026-10-31", opening_balance: "100", idempotency_key: "period")
+    assert_response :success, response.body
+    invoke("get_statement", statement_id: id)
+    assert_response :success, response.body
+    assert response.parsed_body.fetch("manageable")
+    assert_kind_of Array, response.parsed_body.fetch("reconciliation_checks")
+    assert response.parsed_body.key?("suggested_account")
     get "/api/v1/files/download", params: { kind: "statement", id: id }, headers: headers
     assert_response :success
     assert_equal bytes, response.body

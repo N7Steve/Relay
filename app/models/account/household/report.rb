@@ -77,7 +77,7 @@ class Account::Household::Report
       totals: { expenses: decimal(expenses), contributions: decimal(contributions), contributions_common: decimal(contributions_common),
         contributions_specific: decimal(contributions_specific), withdrawals: decimal(withdrawals),
         pending_amount: decimal(pending_amount), pending_count: pending_count, other_outflows: decimal(other_outflows),
-        net_activity: decimal(net_activity) },
+        net_activity: decimal(net_activity), mortgage_paid: decimal(mortgage_paid) },
       members: members.map do |member|
         { user_id: member.user.id, name: member.user.display_name, share_weight: member.weight,
           contributed: decimal(member.contributed), contributed_common: decimal(member.contributed_common),

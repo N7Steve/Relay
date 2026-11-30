@@ -47,8 +47,14 @@ class User < ApplicationRecord
 
   MFA_BACKUP_CODE_COUNT = 8
   MCP_CUSTOM_INSTRUCTIONS_MAX_LENGTH = 8_000
-  # "relay" is the dark theme with the Relay logo palette layered on top.
-  THEMES = %w[light dark system relay].freeze
+  # Palettes are a base light/dark mode with colours layered on top. "relay"
+  # (the logo palette) exists in classic and Relay web; the others are Relay web
+  # themes that classic renders with their base mode.
+  THEME_PALETTES = {
+    "relay" => "dark", "ilos" => "dark", "grafito" => "dark", "papel" => "light", "niebla" => "light"
+  }.freeze
+  CLASSIC_PALETTES = %w[relay].freeze
+  THEMES = (%w[light dark system] + THEME_PALETTES.keys).freeze
 
   validates :email, presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
   validate :ensure_valid_profile_image

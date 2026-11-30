@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Api } from './api';
+import { Api, type QueryParams } from './api';
 
 export interface MoneyValue {
   amount: string;
@@ -14,6 +14,14 @@ export interface BalanceSheet {
   liabilities: MoneyValue;
 }
 
+export interface Sparkline {
+  /** Change over the last 30 days; null when the period starts at zero. */
+  percent: number | null;
+  /** Favourable for the account (assets up, debts down). */
+  tone: 'positive' | 'negative' | 'neutral';
+  points: number[];
+}
+
 export interface Account {
   id: string;
   name: string;
@@ -23,12 +31,19 @@ export interface Account {
   classification: 'asset' | 'liability';
   account_type: string | null;
   subtype: string | null;
+  subtype_label?: string;
   status: string;
   institution_name: string | null;
   logo_url: string | null;
   capabilities: { read: boolean; annotate: boolean; write: boolean };
   /** Shared household account (members split its expenses). */
   household?: boolean;
+  /** Shared with other family members. */
+  shared?: boolean;
+  /** Left out of net worth and group totals (for example a mortgage). */
+  excluded_from_net_worth?: boolean;
+  owner?: { id: string; name: string } | null;
+  sparkline?: Sparkline;
 }
 
 interface AccountPage {
@@ -44,7 +59,7 @@ export interface AccountGroup {
 }
 
 export const ACCOUNT_TYPE_LABELS: Record<string, string> = {
-  depository: 'Efectivo y bancos',
+  depository: 'Efectivo',
   investment: 'Inversiones',
   crypto: 'Cripto',
   property: 'Inmuebles',
@@ -53,6 +68,19 @@ export const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   credit_card: 'Tarjetas de crédito',
   loan: 'Préstamos',
   other_liability: 'Otras deudas',
+};
+
+/** Icon and accent colour per account type, as in the classic sidebar. */
+export const ACCOUNT_TYPE_STYLE: Record<string, { icon: string; color: string }> = {
+  depository: { icon: 'landmark', color: '#875BF7' },
+  investment: { icon: 'chart-line', color: '#1570EF' },
+  crypto: { icon: 'bitcoin', color: '#737373' },
+  property: { icon: 'house', color: '#06AED4' },
+  vehicle: { icon: 'car-front', color: '#F23E94' },
+  other_asset: { icon: 'plus', color: '#12B76A' },
+  credit_card: { icon: 'credit-card', color: '#F13636' },
+  loan: { icon: 'hand-coins', color: '#D444F1' },
+  other_liability: { icon: 'minus', color: '#737373' },
 };
 
 const TYPE_ORDER = Object.keys(ACCOUNT_TYPE_LABELS);
@@ -79,6 +107,17 @@ export function groupAccounts(accounts: readonly Account[]): AccountGroup[] {
 }
 
 /**
+ * A group's total like the classic sidebar: accounts left out of net worth
+ * (such as a mortgage) do not count. Only the family currency is summed; the
+ * server converts other currencies for the balance sheet.
+ */
+export function groupTotal(group: AccountGroup, currency: string): number {
+  return group.accounts
+    .filter((account) => !account.excluded_from_net_worth && account.currency === currency)
+    .reduce((sum, account) => sum + account.balance_cents, 0);
+}
+
+/**
  * Cached financial overview: pages show the last known figures instantly and
  * refresh them in the background (stale-while-revalidate).
  */
@@ -86,20 +125,35 @@ export function groupAccounts(accounts: readonly Account[]): AccountGroup[] {
 export class Finance {
   private readonly api = inject(Api);
   readonly accounts = signal<Account[] | null>(null);
+  /** Other members' accounts a family manager manages (classic "Familia"). */
+  readonly familyAccounts = signal<Account[]>([]);
   readonly balanceSheet = signal<BalanceSheet | null>(null);
   readonly loading = signal(false);
   readonly error = signal<unknown>(null);
   readonly groups = computed(() => groupAccounts(this.accounts() ?? []));
+  private pending: Promise<void> | null = null;
 
-  async refresh(): Promise<void> {
+  /** Every account the user can open, theirs and the ones they manage. */
+  readonly allAccounts = computed(() => [...(this.accounts() ?? []), ...this.familyAccounts()]);
+
+  refresh(): Promise<void> {
+    this.pending ??= this.load().finally(() => {
+      this.pending = null;
+    });
+    return this.pending;
+  }
+
+  private async load(): Promise<void> {
     this.loading.set(true);
     this.error.set(null);
     try {
-      const [accounts, sheet] = await Promise.all([
-        this.loadAccounts(),
+      const [accounts, family, sheet] = await Promise.all([
+        this.loadAccounts({ include_sparkline: true }),
+        this.loadAccounts({ include_sparkline: true, family_managed: true }),
         this.api.get<BalanceSheet>('/balance_sheet'),
       ]);
       this.accounts.set(accounts);
+      this.familyAccounts.set(family);
       this.balanceSheet.set(sheet);
     } catch (err) {
       this.error.set(err);
@@ -108,10 +162,10 @@ export class Finance {
     }
   }
 
-  private async loadAccounts(): Promise<Account[]> {
+  private async loadAccounts(query: QueryParams): Promise<Account[]> {
     const all: Account[] = [];
     for (let page = 1; ; page++) {
-      const result = await this.api.get<AccountPage>('/accounts', { page, per_page: 100 });
+      const result = await this.api.get<AccountPage>('/accounts', { ...query, page, per_page: 100 });
       all.push(...result.accounts);
       if (page >= result.pagination.total_pages) return all;
     }

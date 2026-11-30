@@ -128,6 +128,8 @@ class Api::V1::WebSessionsController < Api::V1::BaseController
           theme: user.theme,
           locale: user.locale,
           preview_features: user.preview_features_enabled?,
+          family_manager: user.family_manager?,
+          show_family_accounts: user.show_family_accounts?,
           impersonated: session_record.active_impersonator_session.present?
         },
         family: {

@@ -80,6 +80,30 @@ class Api::V1::InvestmentOperationsTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "reconciliation preview of a valuation edit saves nothing and stays on its account" do
+    row = accounts(:depository).entries.valuations.order(:date).first || flunk("depository fixture needs a valuation")
+    invoke("preview_reconciliation", account_id: accounts(:depository).id, valuation_id: row.entryable_id, amount: "4321", date: row.date.iso8601)
+    assert_response :success, response.body
+    assert_equal "4321.0", response.parsed_body.fetch("new_balance")
+    assert_not_equal 4321.to_d, row.reload.amount
+    invoke("preview_reconciliation", account_id: @account.id, valuation_id: row.entryable_id, amount: "4321", date: row.date.iso8601)
+    assert_response :unprocessable_entity
+  end
+
+  test "holdings and trades name their security for the web" do
+    invoke("get_holding", holding_id: holdings(:one).id)
+    assert_response :success, response.body
+    body = response.parsed_body
+    assert_equal holdings(:one).ticker, body.fetch("ticker")
+    assert body.key?("avg_cost")
+    assert body.key?("weight")
+    assert_equal false, body.fetch("security_remapped")
+    invoke("get_trade", trade_id: trades(:one).id)
+    assert_response :success, response.body
+    assert_equal trades(:one).security.ticker, response.parsed_body.dig("security", "ticker")
+    assert response.parsed_body.key?("linked")
+  end
+
   test "shared market writes require instance authority while saved prices are account scoped" do
     invoke("set_exchange_rate", from_currency: "EUR", to_currency: "USD", date: Date.current.iso8601, rate: "1.1", idempotency_key: "fx-denied")
     assert_response :forbidden

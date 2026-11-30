@@ -96,6 +96,46 @@ class Api::V1::AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_equal false, flags.except(household.id).values.uniq.first
   end
 
+  test "describes accounts for the web sidebar and adds sparklines on request" do
+    get "/api/v1/accounts", params: { per_page: 100 }, headers: api_headers(@api_key)
+    assert_response :success
+    account = response.parsed_body["accounts"].first
+    assert account.key?("subtype_label")
+    assert_includes [ true, false ], account["shared"]
+    assert_includes [ true, false ], account["excluded_from_net_worth"]
+    assert_nil account["sparkline"]
+
+    get "/api/v1/accounts", params: { per_page: 100, include_sparkline: true }, headers: api_headers(@api_key)
+    assert_response :success
+    sparkline = response.parsed_body["accounts"].first["sparkline"]
+    assert_includes %w[positive negative neutral], sparkline["tone"]
+    assert_kind_of Array, sparkline["points"]
+  end
+
+  test "family managers list and open the accounts they manage" do
+    manager = users(:family_admin)
+    manager.update!(role: :super_admin)
+    member = users(:family_member)
+    member.update!(family: manager.family)
+    manager.family.update!(default_account_sharing: "private")
+    managed = manager.family.accounts.create!(name: "Member private", owner: member, balance: 10, currency: "USD", accountable: Depository.new)
+
+    get "/api/v1/accounts", params: { per_page: 100 }, headers: api_headers(@api_key)
+    refute_includes response.parsed_body["accounts"].map { |account| account["id"] }, managed.id
+
+    get "/api/v1/accounts", params: { per_page: 100, family_managed: true }, headers: api_headers(@api_key)
+    assert_response :success
+    listed = response.parsed_body["accounts"].find { |account| account["id"] == managed.id }
+    assert_equal member.display_name, listed.dig("owner", "name")
+
+    get "/api/v1/accounts/#{managed.id}", headers: api_headers(@api_key)
+    assert_response :success
+
+    get "/api/v1/accounts", params: { family_managed: true }, headers: api_headers(@other_family_api_key)
+    assert_response :success
+    assert_empty response.parsed_body["accounts"]
+  end
+
   test "should only return active accounts" do
     # Make one account inactive
     inactive_account = accounts(:depository)
@@ -145,6 +185,53 @@ class Api::V1::AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_nullable_equal account.institution_domain, response_body["institution_domain"]
     assert_equal account.created_at.iso8601, response_body["created_at"]
     assert_equal account.updated_at.iso8601, response_body["updated_at"]
+  end
+
+  test "show details what the web edit form and account page need" do
+    get "/api/v1/accounts/#{accounts(:property).id}", headers: api_headers(@api_key)
+
+    assert_response :success
+    details = response.parsed_body.fetch("details")
+    assert_equal "included", details["financial_treatment"]
+    assert_equal false, details["linked"]
+    assert_equal false, details["supports_trades"]
+    assert_equal true, details["can_delete_holdings"]
+    assert_equal false, details["contract_managed"]
+    assert_equal 2002, details.dig("accountable", "year_built")
+    assert_equal "123 Main Street", details.dig("address", "line1")
+    assert_equal addresses(:one).id, details.dig("address", "id")
+    assert_not details.key?("treat_balance_as_available_credit")
+    assert_nil details["my_share"]
+
+    get "/api/v1/accounts/#{accounts(:credit_card).id}", headers: api_headers(@api_key)
+    assert_response :success
+    assert_nil response.parsed_body.dig("details", "treat_balance_as_available_credit")
+    assert_not response.parsed_body["details"].key?("address")
+
+    get "/api/v1/accounts/#{accounts(:investment).id}", headers: api_headers(@api_key)
+    assert_response :success
+    assert_equal true, response.parsed_body.dig("details", "supports_trades")
+  end
+
+  test "show details a shared member's own access and finance inclusion" do
+    member = users(:family_member)
+    member.update!(family: families(:dylan_family))
+    account = accounts(:depository)
+    account.account_shares.where(user: member).destroy_all
+    account.account_shares.create!(user: member, permission: "read_only", include_in_finances: false)
+    key = ApiKey.create!(user: member, name: "Member read", scopes: [ "read" ], source: "web", display_key: "member_read_#{SecureRandom.hex(8)}")
+
+    get "/api/v1/accounts/#{account.id}", headers: api_headers(key)
+
+    assert_response :success
+    assert_equal({ "permission" => "read_only", "include_in_finances" => false }, response.parsed_body.dig("details", "my_share"))
+  end
+
+  test "the list leaves the details out" do
+    get "/api/v1/accounts", headers: api_headers(@api_key)
+
+    assert_response :success
+    assert response.parsed_body["accounts"].none? { |account| account.key?("details") }
   end
 
   test "shows the custom bank logo from Relay storage" do

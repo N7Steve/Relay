@@ -4,9 +4,9 @@ class Api::V1::CategoriesController < Api::V1::BaseController
   include Pagy::Backend
 
   before_action :ensure_read_scope, only: %i[index show]
-  before_action :ensure_write_scope, only: :create
-  before_action :require_api_family_admin!, only: :create
-  before_action :set_category, only: :show
+  before_action :ensure_write_scope, only: %i[create update destroy merge bootstrap]
+  before_action :require_api_family_admin!, only: %i[create update destroy merge bootstrap]
+  before_action :set_category, only: %i[show update destroy]
 
   def index
     family = current_resource_owner.family
@@ -69,6 +69,89 @@ class Api::V1::CategoriesController < Api::V1::BaseController
         message: @category.errors.full_messages.join(", ")
       }, status: :unprocessable_entity
     end
+  end
+
+  # Same rules as the classic form: a parent must be a root of this family,
+  # and a category with subcategories cannot become a subcategory itself.
+  def update
+    attrs = category_params
+
+    if attrs.key?(:parent_id) && attrs[:parent_id].present?
+      parent = current_resource_owner.family.categories.find_by(id: attrs[:parent_id])
+      if parent.nil? || parent.id == @category.id
+        return render json: {
+          error: "unprocessable_entity",
+          message: "Parent must be another category in your family"
+        }, status: :unprocessable_entity
+      end
+    end
+
+    if @category.update(attrs)
+      render :show
+    else
+      render json: {
+        error: "unprocessable_entity",
+        message: @category.errors.full_messages.join(", ")
+      }, status: :unprocessable_entity
+    end
+  end
+
+  # Moves the category's transactions and scheduled payments to the
+  # replacement (or leaves them uncategorized) and deletes it, as classic
+  # Category::DeletionsController does.
+  def destroy
+    replacement = nil
+    if params[:replacement_id].present?
+      replacement = current_resource_owner.family.categories.find_by(id: params[:replacement_id])
+      if replacement.nil? || replacement.id == @category.id
+        return render json: {
+          error: "unprocessable_entity",
+          message: "Replacement must be another category in your family"
+        }, status: :unprocessable_entity
+      end
+    end
+
+    @category.replace_and_destroy!(replacement)
+    head :no_content
+  end
+
+  def merge
+    family = current_resource_owner.family
+    source_ids = Array(params[:source_ids]).map(&:to_s)
+    target = family.categories.find_by(id: params[:target_id])
+
+    if target.nil?
+      return render json: { error: "unprocessable_entity", message: "Target category not found" }, status: :unprocessable_entity
+    end
+    if source_ids.include?(target.id)
+      return render json: { error: "unprocessable_entity", message: "The target cannot also be a source" }, status: :unprocessable_entity
+    end
+
+    sources = family.categories.where(id: source_ids)
+    if sources.empty?
+      return render json: { error: "unprocessable_entity", message: "Choose at least one category to merge" }, status: :unprocessable_entity
+    end
+
+    merger = Category::Merger.new(family: family, target_category: target, source_categories: sources)
+    unless merger.merge!
+      return render json: { error: "unprocessable_entity", message: "No categories were merged" }, status: :unprocessable_entity
+    end
+
+    render json: { merged_count: merger.merged_count, target_id: target.id }
+  rescue Category::Merger::UnauthorizedCategoryError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotDestroyed => e
+    record = e.respond_to?(:record) ? e.record : nil
+    render json: {
+      error: "unprocessable_entity",
+      message: record&.errors&.full_messages&.to_sentence.presence || e.message
+    }, status: :unprocessable_entity
+  end
+
+  # Restores the default categories that are missing (existing ones are kept).
+  def bootstrap
+    family = current_resource_owner.family
+    before = family.categories.count
+    family.categories.bootstrap!
+    render json: { created_count: family.categories.count - before }
   end
 
   private

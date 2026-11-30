@@ -55,3 +55,22 @@ export function dayLabel(value: string, today = new Date()): string {
 export function shortDate(value: string): string {
   return shortFormat.format(parseDate(value));
 }
+
+/** Minor units as a plain decimal string ("1234.5" style, no grouping). */
+export function toDecimal(cents: number, currency: string): string {
+  const units = minorUnits(currency);
+  const digits = Math.round(Math.log10(units));
+  return (Math.abs(cents) / units).toFixed(digits);
+}
+
+/** Accepts "1.234,56", "1234,56" or "1234.56" and returns "1234.56". */
+export function normalizeAmount(value: string): string {
+  let text = value.trim().replace(/\s|€|\$/g, '').replace(/^[-+]/, '');
+  if (text.includes(',') && text.includes('.')) {
+    text = text.lastIndexOf(',') > text.lastIndexOf('.') ? text.replace(/\./g, '').replace(',', '.') : text.replace(/,/g, '');
+  } else if (text.includes(',')) {
+    text = text.replace(',', '.');
+  }
+  if (!/^\d+(\.\d+)?$/.test(text)) throw new Error('Importe no válido');
+  return text;
+}

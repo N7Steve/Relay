@@ -19,26 +19,29 @@ function toParams(query: QueryParams = {}): HttpParams {
 @Injectable({ providedIn: 'root' })
 export class Api {
   private readonly http = inject(HttpClient);
+  /** Reads kept by `cachedGet`/`cachedAction`, by request. Any write clears them all. */
+  private readonly cache = new Map<string, { at: number; value: Promise<unknown> }>();
 
   get<T>(path: string, query?: QueryParams): Promise<T> {
     return firstValueFrom(this.http.get<T>(API_BASE + path, { params: toParams(query) }));
   }
 
   post<T>(path: string, body: unknown = {}): Promise<T> {
-    return firstValueFrom(this.http.post<T>(API_BASE + path, body));
+    return this.mutate(firstValueFrom(this.http.post<T>(API_BASE + path, body)));
   }
 
   patch<T>(path: string, body: unknown): Promise<T> {
-    return firstValueFrom(this.http.patch<T>(API_BASE + path, body));
+    return this.mutate(firstValueFrom(this.http.patch<T>(API_BASE + path, body)));
   }
 
   delete<T>(path: string): Promise<T> {
-    return firstValueFrom(this.http.delete<T>(API_BASE + path));
+    return this.mutate(firstValueFrom(this.http.delete<T>(API_BASE + path)));
   }
 
   /** Runs a read-only operation in /api/v1/actions (see Mcp::Catalog). */
   action<T>(operation: string, args: Record<string, unknown> = {}): Promise<T> {
-    return this.post<T>(`/actions/${operation}`, { arguments: args });
+    const request = firstValueFrom(this.http.post<T>(`${API_BASE}/actions/${operation}`, { arguments: args }));
+    return 'idempotency_key' in args ? this.mutate(request) : request;
   }
 
   /**
@@ -48,7 +51,49 @@ export class Api {
   write<T>(operation: string, args: Record<string, unknown> = {}): Promise<T> {
     return this.action<T>(operation, { ...args, idempotency_key: newIdempotencyKey() });
   }
+
+  /**
+   * `get`, answered from memory for `ttl` ms so moving between screens (the
+   * settings sections, for instance) neither refetches nor flashes a skeleton.
+   * Any write through this client clears the cache, so the app never shows
+   * figures older than its own last change.
+   */
+  cachedGet<T>(path: string, query?: QueryParams, ttl = CACHE_TTL): Promise<T> {
+    return this.remember(`GET ${path} ${JSON.stringify(query ?? {})}`, ttl, () => this.get<T>(path, query));
+  }
+
+  /** `action` for read operations, cached like `cachedGet`. */
+  cachedAction<T>(operation: string, args: Record<string, unknown> = {}, ttl = CACHE_TTL): Promise<T> {
+    return this.remember(`ACTION ${operation} ${JSON.stringify(args)}`, ttl, () => this.action<T>(operation, args));
+  }
+
+  /** Drops every cached read (sign-out, or data changed elsewhere). */
+  invalidate(): void {
+    this.cache.clear();
+  }
+
+  private remember<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < ttl) return hit.value as Promise<T>;
+    const value = load();
+    const entry = { at: Date.now(), value };
+    this.cache.set(key, entry);
+    // Failures are not remembered: the next visit asks again.
+    value.catch(() => {
+      if (this.cache.get(key) === entry) this.cache.delete(key);
+    });
+    return value;
+  }
+
+  private mutate<T>(request: Promise<T>): Promise<T> {
+    // Cleared before and after: reads started while the write runs are not kept either.
+    this.cache.clear();
+    return request.finally(() => this.cache.clear());
+  }
 }
+
+/** How long a cached read stays fresh. */
+export const CACHE_TTL = 5 * 60_000;
 
 export function newIdempotencyKey(): string {
   // randomUUID needs a secure context; Relay is often served over plain HTTP on the LAN.

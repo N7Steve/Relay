@@ -121,4 +121,13 @@ class ApplicationHelperTest < ActionView::TestCase
 
     assert_equal [ "SGD", "USD", "EUR" ], currency_picker_options_for_family(family, extra: "EUR")
   end
+
+  test "#theme_root_attributes keeps the Relay palette and maps web-only themes to their base mode" do
+    assert_equal({ "data-theme" => "dark", "data-palette" => "relay", "data-theme-user-preference-value" => "relay" }, theme_root_attributes("relay"))
+    assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "ilos" }, theme_root_attributes("ilos"))
+    assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "grafito" }, theme_root_attributes("grafito"))
+    assert_equal({ "data-theme" => "light", "data-theme-user-preference-value" => "papel" }, theme_root_attributes("papel"))
+    assert_equal({ "data-theme" => "light", "data-theme-user-preference-value" => "niebla" }, theme_root_attributes("niebla"))
+    assert_equal({ "data-theme" => "system", "data-theme-user-preference-value" => "system" }, theme_root_attributes(nil))
+  end
 end

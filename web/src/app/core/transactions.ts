@@ -13,6 +13,12 @@ export interface Category extends CategoryRef {
   subcategories_count: number;
 }
 
+export interface Merchant {
+  id: string;
+  name: string;
+  logo_url: string | null;
+}
+
 export interface Tag {
   id: string;
   name: string;
@@ -74,6 +80,7 @@ export interface TransactionQuery {
   search?: string;
   type?: 'income' | 'expense' | '';
   categoryId?: string;
+  tagId?: string;
   startDate?: string;
   endDate?: string;
 }
@@ -85,6 +92,7 @@ export interface TransactionChanges {
   nature?: 'income' | 'expense';
   notes?: string | null;
   category_id?: string | null;
+  merchant_id?: string | null;
   tag_ids?: string[];
 }
 
@@ -105,6 +113,7 @@ export class Transactions {
   private readonly api = inject(Api);
   readonly categories = signal<Category[]>([]);
   readonly tags = signal<Tag[]>([]);
+  readonly merchants = signal<Merchant[]>([]);
   /** Bumped after every change so open lists and balances can refresh. */
   readonly revision = signal(0);
   private references: Promise<void> | null = null;
@@ -117,6 +126,7 @@ export class Transactions {
       search: query.search?.trim(),
       type: query.type,
       category_id: query.categoryId,
+      tag_ids: query.tagId,
       start_date: query.startDate,
       end_date: query.endDate,
     };
@@ -127,6 +137,10 @@ export class Transactions {
       totalPages: result.pagination.total_pages,
       totalCount: result.pagination.total_count,
     };
+  }
+
+  get(id: string): Promise<Transaction> {
+    return this.api.get<Transaction>(`/transactions/${id}`);
   }
 
   async update(id: string, changes: TransactionChanges): Promise<Transaction> {
@@ -148,10 +162,15 @@ export class Transactions {
 
   /** Categories and tags, loaded once per session. */
   loadReferences(): Promise<void> {
-    this.references ??= Promise.all([this.loadCategories(), this.api.get<Tag[]>('/tags')])
-      .then(([categories, tags]) => {
+    this.references ??= Promise.all([
+      this.loadCategories(),
+      this.api.get<Tag[]>('/tags'),
+      this.api.get<Merchant[]>('/merchants'),
+    ])
+      .then(([categories, tags, merchants]) => {
         this.categories.set(categories);
         this.tags.set(tags);
+        this.merchants.set(merchants);
       })
       .catch((err: unknown) => {
         this.references = null;

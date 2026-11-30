@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Api } from './api';
 import { isoDate } from './format';
 import type { MoneyAmount, Paged } from './planning';
+import type { ThemeChoice } from './theme';
 
 // ── Investments ────────────────────────────────────────────────
 
@@ -61,6 +62,8 @@ export interface LoanSummary {
   remaining_months: number | null;
   start_date: string | null;
   payoff_date: string | null;
+  /** Account the instalment is paid from (its Agenda series or the latest transfer in). */
+  paying_account_id?: string | null;
 }
 
 export interface LoanAccount {
@@ -73,52 +76,6 @@ export interface LoanAccount {
 export interface LoanListItem {
   account: LoanAccount;
   summary: LoanSummary;
-}
-
-export interface LoanPayment {
-  number: number;
-  date: string;
-  payment: string;
-  principal: string;
-  interest: string;
-  prepayment: string;
-  ending_balance: string;
-  past: boolean;
-}
-
-export interface LoanRevision {
-  effective_on: string;
-  rate: string;
-  status: string;
-  reference_index_name: string | null;
-  index_value: string | null;
-  spread: string | null;
-}
-
-export interface LoanDetail extends LoanListItem {
-  as_of: string;
-  current_instalment: {
-    number: number;
-    date: string;
-    total: MoneyAmount;
-    principal: MoneyAmount;
-    interest: MoneyAmount;
-    insurance: MoneyAmount;
-  } | null;
-  rate: {
-    structured: boolean;
-    current_rate: string | null;
-    next_revision: (LoanRevision & { new_payment: MoneyAmount | null; new_payment_date: string | null }) | null;
-    revisions: LoanRevision[];
-  };
-  schedule: {
-    currency: string;
-    total_interest: MoneyAmount;
-    total_paid: MoneyAmount;
-    payoff_date: string | null;
-    projected_payoff_date: string | null;
-    payments: LoanPayment[];
-  } | null;
 }
 
 // ── Rules and imports ─────────────────────────────────────────
@@ -166,6 +123,8 @@ export interface HouseholdReport {
     pending_amount: string;
     pending_count: number;
     net_activity: string;
+    other_outflows?: string;
+    mortgage_paid?: string;
   };
   members: {
     user_id: string;
@@ -176,7 +135,7 @@ export interface HouseholdReport {
     share: string;
     balance: string;
   }[];
-  categories: { category_id: string | null; category_name: string | null; amount: string }[];
+  categories: { category_id: string | null; category_name: string | null; amount: string; shares?: Record<string, string> }[];
 }
 
 // ── Settings ──────────────────────────────────────────────────
@@ -192,7 +151,7 @@ export interface Profile {
 export interface Preferences {
   default_period: string;
   default_account_order: string;
-  theme: 'light' | 'dark' | 'system' | 'relay';
+  theme: ThemeChoice;
   preview_features_enabled: boolean;
 }
 
@@ -213,11 +172,12 @@ export class Phase3 {
     return this.api.action('get_investment_report', { start_date: isoDate(start), end_date: isoDate(end) });
   }
 
-  async holdings(since: Date): Promise<Holding[]> {
+  async holdings(since: Date, accountId?: string): Promise<Holding[]> {
     const rows: Holding[] = [];
     for (let page = 1; page <= 20; page++) {
       const result = await this.api.get<{ holdings: Holding[]; pagination: { total_pages: number } }>('/holdings', {
         start_date: isoDate(since),
+        account_id: accountId,
         page,
         per_page: 100,
       });
@@ -229,10 +189,6 @@ export class Phase3 {
 
   async loans(): Promise<LoanListItem[]> {
     return (await this.api.get<{ loans: LoanListItem[] }>('/loans')).loans;
-  }
-
-  loan(id: string): Promise<LoanDetail> {
-    return this.api.get(`/loans/${id}`);
   }
 
   async rules(): Promise<Rule[]> {

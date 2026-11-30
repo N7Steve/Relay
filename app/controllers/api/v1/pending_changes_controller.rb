@@ -1,0 +1,71 @@
+# frozen_string_literal: true
+
+# Review of the changes an MCP agent proposed (classic
+# Settings::PendingChangesController). Approving or rejecting needs a person:
+# only the Relay web session may call it, never the agent's own credential.
+class Api::V1::PendingChangesController < Api::V1::BaseController
+  before_action -> { authorize_scope!(:read) }, only: :index
+  before_action -> { authorize_scope!(:write) }, only: %i[approve reject]
+  before_action :require_web_session!
+  before_action :set_change_set, only: %i[approve reject]
+
+  def index
+    change_sets = Mcp::ChangeSet.for_actor(current_resource_owner).order(created_at: :desc).limit(50).to_a
+    summary = Mcp::ChangeSet::Summary.new(change_sets: change_sets, actor: current_resource_owner)
+
+    render json: { data: change_sets.map { |change_set| change_set_json(change_set, summary) } }
+  end
+
+  def approve
+    @change_set.approve!(actor: current_resource_owner, token: params[:review_token])
+    render_change_set
+  end
+
+  def reject
+    @change_set.reject!(actor: current_resource_owner, token: params[:review_token])
+    render_change_set
+  end
+
+  private
+
+    def set_change_set
+      @change_set = Mcp::ChangeSet.for_actor(current_resource_owner).find_by(id: params[:id])
+      render json: { error: "not_found", message: "Proposal not found" }, status: :not_found unless @change_set
+    end
+
+    def render_change_set
+      summary = Mcp::ChangeSet::Summary.new(change_sets: [ @change_set.reload ], actor: current_resource_owner)
+      render json: change_set_json(@change_set, summary)
+    end
+
+    def change_set_json(change_set, summary)
+      reviewable = change_set.status.in?(%w[pending failed])
+      {
+        id: change_set.id,
+        status: change_set.status,
+        created_at: change_set.created_at.iso8601,
+        credential_name: change_set.credential_name,
+        operations_count: change_set.operations.size,
+        applied_count: change_set.operations.count { |operation| operation["status"] == "applied" },
+        connection_unavailable: change_set.status == "pending" && change_set.connection_unavailable?,
+        review_token: reviewable ? change_set.review_token : nil,
+        groups: summary.groups(change_set).map { |group| group_json(group) }
+      }
+    end
+
+    def group_json(group)
+      {
+        type: group[:type],
+        action: group[:action],
+        currency: group[:currency],
+        accounts: group[:accounts],
+        names: group[:names],
+        count: group[:count],
+        amount: group[:amount]&.to_s,
+        states: group[:states],
+        details: group[:details].map do |detail|
+          detail.slice(:name, :operation, :state, :changes, :error)
+        end
+      }
+    end
+end

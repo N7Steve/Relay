@@ -95,7 +95,87 @@ class BackgroundJobConsole
     end
   end
 
+  # Record types an operator may mark as lost.
+  def self.cancellable_base_types
+    [ Sync, Import, ImportSession, FamilyExport ]
+  end
+
+  # Resolves record_type without reflecting on request input: the id is looked
+  # up in each cancellable base table and the claimed type must match the
+  # found record's class (or its base class), so STI subclass names work too.
+  def self.find_operation!(record_type, id)
+    claimed_type = record_type.to_s
+
+    cancellable_base_types.each do |base|
+      record = base.find_by(id: id)
+      return record if record && [ record.class.name, base.name ].include?(claimed_type)
+    end
+
+    raise ActiveRecord::RecordNotFound, "Unknown record type"
+  end
+
+  # Marks a lost operation as terminal. The state shown to the operator is not
+  # trusted: with_lock re-reads the record, so a job finishing between render
+  # and click cannot be clobbered, and the stuck window is checked again inside
+  # the lock (cancellable? read Sidekiq liveness outside the transaction).
+  # Returns false when the operation is not, or no longer, cancellable.
+  def cancel!(record, actor:, error_message:, source: self.class.name)
+    cancellable?(record) && record.with_lock do
+      next false unless cancellable_status?(record) && record.updated_at <= STUCK_AFTER.ago
+
+      prior_status = record.status
+      apply_cancel!(record, error_message)
+      DebugLogEntry.capture(
+        category: "background_jobs",
+        level: "warn",
+        message: "#{record.class.name} #{record.id} marked as lost from the background jobs console (was #{prior_status})",
+        source: source,
+        family: self.class.family_for(record),
+        metadata: {
+          record_type: record.class.name,
+          record_id: record.id,
+          previous_status: prior_status,
+          new_status: record.status,
+          actor_user_id: actor.id
+        }
+      )
+      true
+    end
+  end
+
   private
+    def cancellable_status?(record)
+      case record
+      when Sync then record.in_progress?
+      when Import then record.importing? || record.reverting?
+      when ImportSession then record.importing?
+      when FamilyExport then record.pending? || record.processing?
+      end
+    end
+
+    # error_message is user-facing: it surfaces as the failed operation's error in the family UI.
+    def apply_cancel!(record, error_message)
+      case record
+      when Sync
+        record.mark_stale!
+      when PdfImport
+        # A stuck revert may have half-deleted entries — pending would present
+        # the import as publishable again, so it takes the revert_failed retry
+        # path; a stuck import releases its AI-processing claim instead.
+        if record.reverting?
+          record.update!(status: :revert_failed, error: error_message)
+        else
+          record.update!(status: :pending)
+        end
+      when Import
+        record.update!(status: record.reverting? ? :revert_failed : :failed, error: error_message)
+      when ImportSession
+        record.update!(status: :failed, error_details: { "code" => "cancelled_by_admin", "message" => error_message })
+      when FamilyExport
+        record.update!(status: :failed)
+      end
+    end
+
     def load_runtime_state
       processes = Sidekiq::ProcessSet.new
       sidekiq_stats = Sidekiq::Stats.new

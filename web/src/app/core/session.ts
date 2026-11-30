@@ -3,6 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { type CanActivateFn, Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
 import { Api } from './api';
+import type { ThemeChoice } from './theme';
 
 export interface SessionUser {
   id: string;
@@ -13,9 +14,13 @@ export interface SessionUser {
   initials: string;
   role: 'guest' | 'member' | 'admin' | 'super_admin';
   admin: boolean;
-  theme: 'light' | 'dark' | 'system' | 'relay' | null;
+  theme: ThemeChoice | null;
   locale: string | null;
   preview_features: boolean;
+  /** Super admin who manages the other members' accounts (Familia). */
+  family_manager?: boolean;
+  /** Whether the Familia group appears in the accounts sidebar. */
+  show_family_accounts?: boolean;
   impersonated: boolean;
 }
 
@@ -97,6 +102,7 @@ export class Session {
     const token = this.state()?.csrf_token ?? '';
     this.state.set({ authenticated: false, csrf_token: token });
     this.loading = null;
+    this.api.invalidate();
   }
 }
 

@@ -19,6 +19,13 @@ export const routes: Routes = [
     title: 'Entrar · Relay',
     loadComponent: () => import('./pages/login').then((m) => m.LoginPage),
   },
+  // Printable report, without the app shell (opened in its own tab from Informes).
+  {
+    path: 'reports/print',
+    canActivate: [authGuard],
+    title: 'Informe financiero · Relay',
+    loadComponent: () => import('./pages/reports/report-print').then((m) => m.ReportPrintPage),
+  },
   {
     path: '',
     component: Shell,
@@ -55,19 +62,19 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/reports').then((m) => m.ReportsPage),
       },
       {
-        path: 'budgets',
-        title: 'Presupuestos · Relay',
-        loadComponent: () => import('./pages/budgets').then((m) => m.BudgetsPage),
-      },
-      {
-        path: 'goals',
-        title: 'Objetivos · Relay',
-        loadComponent: () => import('./pages/goals').then((m) => m.GoalsPage),
-      },
-      {
         path: 'household',
         title: 'Hogar · Relay',
         loadComponent: () => import('./pages/household').then((m) => m.HouseholdPage),
+      },
+      {
+        path: 'household/setup/:id',
+        title: 'Configurar hogar · Relay',
+        loadComponent: () => import('./pages/household/household-setup').then((m) => m.HouseholdSetupPage),
+      },
+      {
+        path: 'family',
+        title: 'Familia · Relay',
+        loadComponent: () => import('./pages/family/family').then((m) => m.FamilyPage),
       },
       {
         path: 'investments',
@@ -82,18 +89,11 @@ export const routes: Routes = [
       {
         path: 'loans/:id',
         title: 'Préstamo · Relay',
-        loadComponent: () => import('./pages/loans').then((m) => m.LoanDetailPage),
+        loadComponent: () => import('./pages/loans/loan-detail').then((m) => m.LoanDetailPage),
       },
-      {
-        path: 'rules',
-        title: 'Reglas · Relay',
-        loadComponent: () => import('./pages/rules').then((m) => m.RulesPage),
-      },
-      {
-        path: 'imports',
-        title: 'Importaciones · Relay',
-        loadComponent: () => import('./pages/rules').then((m) => m.ImportsPage),
-      },
+      // Rules and imports live inside settings, like in classic Relay.
+      { path: 'rules', redirectTo: '/settings?section=rules', pathMatch: 'full' },
+      { path: 'imports', redirectTo: '/settings?section=imports', pathMatch: 'full' },
       {
         path: 'settings',
         title: 'Ajustes · Relay',

@@ -80,12 +80,22 @@ module Api
         render json: { error: "Failed to update tag" }, status: :internal_server_error
       end
 
-      # Delete a tag
+      # Delete a tag, optionally moving its taggings to another tag first
+      # (classic Tag::DeletionsController).
       #
       # @param id [String] The tag ID
+      # @param replacement_id [String] Tag that receives the taggings (optional)
       # @return [nil] Empty response with status 204
       def destroy
-        @tag.destroy!
+        replacement = nil
+        if params[:replacement_id].present?
+          replacement = current_resource_owner.family.personal_tags_for(current_resource_owner).find_by(id: params[:replacement_id])
+          if replacement.nil? || replacement.id == @tag.id
+            return render json: { error: "Replacement must be another of your tags" }, status: :unprocessable_entity
+          end
+        end
+
+        @tag.replace_and_destroy!(replacement)
         head :no_content
       rescue StandardError => e
         Rails.logger.error("API Tag Destroy Error: #{e.message}")

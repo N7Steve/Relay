@@ -226,5 +226,90 @@ RSpec.describe 'API V1 Categories', type: :request do
         run_test!
       end
     end
+
+    patch 'Update a category' do
+      description 'Requires a family administrator. Same fields as creation; parent_id must be another root ' \
+                  'category of the family, or empty to make it a root.'
+      tags 'Categories'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+      parameter name: :body, in: :body, required: true, schema: { '$ref' => '#/components/schemas/CategoryCreateRequest' }
+
+      let(:id) { income_category.id }
+
+      response '200', 'category updated' do
+        schema '$ref' => '#/components/schemas/CategoryDetail'
+        let(:body) { { category: { name: 'Payroll', color: '#4da568', icon: 'briefcase' } } }
+        run_test!
+      end
+
+      response '422', 'invalid parent' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+        let(:body) { { category: { parent_id: SecureRandom.uuid } } }
+        run_test!
+      end
+    end
+
+    delete 'Delete a category' do
+      description 'Requires a family administrator. Transactions and scheduled payments move to replacement_id, ' \
+                  'or become uncategorized when it is omitted.'
+      tags 'Categories'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+      parameter name: :replacement_id, in: :query, required: false, schema: { type: :string, format: :uuid },
+                description: 'Category that receives the transactions'
+
+      let(:id) { income_category.id }
+
+      response '204', 'category deleted' do
+        let(:replacement_id) { parent_category.id }
+        run_test!
+      end
+
+      response '422', 'invalid replacement' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+        let(:replacement_id) { income_category.id }
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/categories/merge' do
+    post 'Merge categories' do
+      description 'Requires a family administrator. Moves transactions, budget lines and subcategories of the ' \
+                  'sources into the target, then deletes the sources.'
+      tags 'Categories'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+      parameter name: :body, in: :body, required: true, schema: { '$ref' => '#/components/schemas/MergeRequest' }
+
+      response '200', 'categories merged' do
+        schema '$ref' => '#/components/schemas/MergeResult'
+        let(:body) { { target_id: parent_category.id, source_ids: [ income_category.id ] } }
+        run_test!
+      end
+
+      response '422', 'invalid merge' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+        let(:body) { { target_id: parent_category.id, source_ids: [ parent_category.id ] } }
+        run_test!
+      end
+    end
+  end
+
+  path '/api/v1/categories/bootstrap' do
+    post 'Restore default categories' do
+      description 'Requires a family administrator. Creates the default categories that are missing; existing ones are kept.'
+      tags 'Categories'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      response '200', 'defaults restored' do
+        schema '$ref' => '#/components/schemas/CategoryBootstrapResult'
+        run_test!
+      end
+    end
   end
 end

@@ -43,16 +43,30 @@ port, so signing in or out on 3002 or 3003 applies to both.
 
 ## Development
 
+Iterate against the local Docker app with demo data; no image build or release
+is needed to see a change:
+
 ```powershell
+.\bin\app-docker.ps1 start -NoBrowser   # Rails + Sidekiq on http://localhost:3002
+.\bin\app-docker.ps1 seed-web           # demo family (re-run to reset it)
 cd web
 npm ci
-npm start          # http://localhost:4200, proxying /api to Rails on :3000
+npm start          # http://localhost:4200, hot reload, /api proxied to :3002
 npm test           # Vitest unit tests
 npm run build      # production build in web/dist/browser
 ```
 
+Sign in with `demo@relay.local` / `RelayDemo2026!` (super admin with
+accounts of every type, a shared household account, scheduled payments and
+two more members whose accounts appear under Familia). The seed lives in
+[`script/dev/relay_web_seed.rb`](../../script/dev/relay_web_seed.rb), refuses to
+run outside development and only replaces its own demo family. After Rails
+changes, `start` again rebuilds the local app; Angular changes need nothing.
+
 `npm run assets` copies the logo, favicons, Geist fonts and the Relay palette
-from the Rails app (ignored by Git). Design tokens come from
+from the Rails app and generates the Lucide icon subset
+(`tools/icons.mjs`: interface icons plus every `Category.icon_codes` icon);
+the copies are ignored by Git. Design tokens come from
 `design/tokens/relay.tokens.json`: run `npm run tokens` after changing them;
 the build fails while `web/src/styles/tokens.css` is stale.
 
@@ -62,11 +76,9 @@ the build fails while `web/src/styles/tokens.css` is stale.
 1. Account detail (balance chart from `/api/v1/balances`) and transactions:
    search, filters, infinite scroll, create, edit (only the `editable_fields`
    the API returns) and delete. Uses the existing `/api/v1` endpoints unchanged.
-2. Agenda (confirm/skip occurrences), budgets (summary and per-category
-   amounts, editable), goals (progress; preview users) and reports (12-month
-   income/expenses, categories, net worth). Built on the existing
-   `/api/v1/actions/*` operations; creating or editing schedules and goals still
-   opens classic Relay.
+2. Agenda (confirm/skip occurrences) and reports (12-month income/expenses,
+   categories, net worth), on the existing `/api/v1/actions/*` operations.
+   Budgets and goals were dropped from Relay web; they stay in classic Relay.
 3. Investments (report and current holdings), loans (read-only contract:
    summary, next instalment, rate revisions, schedule), rules and imports
    (lists), household report (accounts flagged `household` in `/api/v1/accounts`)
@@ -77,5 +89,9 @@ client's `Api.write` adds a fresh one per user action (reads must not send it).
 Loans stay read-only here: contract changes are made in
 `Loan::ContractWrites`, never from the interface.
 
-Sections not rebuilt yet are listed in `web/src/app/layout/nav.ts` with
-`ready: false`; they show a page that opens the same section in classic Relay.
+Then the classic layout itself: the icon rail and the resizable accounts panel
+(groups by type with totals, 30-day sparklines from `include_sparkline`, and
+the Family section from `family_managed`), the account page (chart with period
+picker and trend, activity feed with daily closing balances, holdings and loan
+tabs) and the right-hand transaction drawer that saves each field as it
+changes. Navigation lives in `web/src/app/layout/nav.ts`.

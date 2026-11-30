@@ -1,8 +1,6 @@
-import type { IconName } from '../shared/icon';
-
 export interface NavItem {
   label: string;
-  icon: IconName;
+  icon: string;
   /** Route in Relay web. */
   path: string;
   /** Same page in classic Relay. */
@@ -12,30 +10,29 @@ export interface NavItem {
   exact?: boolean;
 }
 
-/** Sections in the same order as the classic sidebar. */
-export const NAV: readonly NavItem[] = [
-  { label: 'Inicio', icon: 'home', path: '/', classic: '/', ready: true, exact: true },
-  { label: 'Cuentas', icon: 'wallet', path: '/accounts', classic: '/accounts', ready: true },
-  { label: 'Transacciones', icon: 'transactions', path: '/transactions', classic: '/transactions', ready: true },
-  { label: 'Agenda', icon: 'calendar', path: '/agenda', classic: '/scheduled_payments', ready: true },
-  { label: 'Informes', icon: 'chart', path: '/reports', classic: '/reports', ready: true },
-  { label: 'Presupuestos', icon: 'budget', path: '/budgets', classic: '/budgets', ready: true },
-  { label: 'Objetivos', icon: 'target', path: '/goals', classic: '/goals', ready: true },
+/** The classic icon rail, in its order (Hogar only with household accounts). */
+export const RAIL: readonly NavItem[] = [
+  { label: 'Inicio', icon: 'pie-chart', path: '/', classic: '/', ready: true, exact: true },
+  { label: 'Transacciones', icon: 'credit-card', path: '/transactions', classic: '/transactions', ready: true },
+  { label: 'Agenda', icon: 'calendar-days', path: '/agenda', classic: '/scheduled_payments', ready: true },
+  { label: 'Informes', icon: 'chart-bar', path: '/reports', classic: '/reports', ready: true },
   { label: 'Hogar', icon: 'house', path: '/household', classic: '/household', ready: true },
-  { label: 'Inversiones', icon: 'chart', path: '/investments', classic: '/accounts', ready: true },
-  { label: 'Préstamos', icon: 'budget', path: '/loans', classic: '/accounts', ready: true },
-  { label: 'Reglas', icon: 'sparkles', path: '/rules', classic: '/rules', ready: true },
-  { label: 'Importaciones', icon: 'transactions', path: '/imports', classic: '/imports', ready: true },
 ];
 
-export const SETTINGS_ITEM: NavItem = {
-  label: 'Ajustes',
-  icon: 'settings',
-  path: '/settings',
-  classic: '/settings/profile',
-  ready: true,
-};
+/** Sections reached from the user menu, as in classic Relay. */
+export const MENU: readonly NavItem[] = [
+  { label: 'Cuentas', icon: 'wallet', path: '/accounts', classic: '/accounts', ready: true },
+  { label: 'Inversiones', icon: 'chart-line', path: '/investments', classic: '/accounts', ready: true },
+  { label: 'Préstamos', icon: 'hand-coins', path: '/loans', classic: '/accounts', ready: true },
+  { label: 'Reglas', icon: 'workflow', path: '/rules', classic: '/rules', ready: true },
+  { label: 'Importaciones', icon: 'file-up', path: '/imports', classic: '/imports', ready: true },
+  { label: 'Ajustes', icon: 'settings', path: '/settings', classic: '/settings/profile', ready: true },
+];
+
+/** Every section, for links to the same page in classic Relay. */
+export const NAV: readonly NavItem[] = [...RAIL, ...MENU];
+export const SETTINGS_ITEM = MENU[MENU.length - 1];
 
 export function navItemFor(path: string): NavItem | undefined {
-  return [...NAV, SETTINGS_ITEM].find((item) => item.path === path);
+  return NAV.find((item) => item.path === path);
 }

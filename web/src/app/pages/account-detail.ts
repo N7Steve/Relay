@@ -1,22 +1,89 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Title } from '@angular/platform-browser';
+import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../core/api';
-import { classicUrl } from '../core/classic';
-import { ACCOUNT_TYPE_LABELS, type Account, Finance } from '../core/finance';
-import { isoDate } from '../core/format';
+import { type Account, Finance } from '../core/finance';
+import { formatMoney, isoDate } from '../core/format';
+import { storedSignal } from '../core/prefs';
+import { Session } from '../core/session';
 import { Transactions } from '../core/transactions';
+import { AccountLogo } from '../shared/account-logo';
 import { type BalancePoint, BalanceChart } from '../shared/balance-chart';
 import { Icon } from '../shared/icon';
 import { TransactionList } from '../shared/transaction-list';
+import { AccountFormDialog } from './accounts/account-form';
+import { AccountsApi, type AccountWithDetails } from './accounts/api';
+import { AccountHoldings } from './accounts/holdings';
+import { AccountShareDialog, type ShareTarget } from './accounts/share-dialog';
+import { INVESTMENT_TAX_TREATMENTS } from './accounts/options';
+import { AccountTrades } from './accounts/trades';
+import { AccountValuations } from './accounts/valuations';
+import { LoanDetailPage } from './loans/loan-detail';
+import { SettingsAdminApi } from './settings/admin-api';
+import { ConfirmDialog } from './settings/confirm-dialog';
+import { TabIndicator } from '../shared/tab-indicator';
 
-type Range = '1m' | '3m' | '1y' | '5y';
+type Range = '7d' | '30d' | '90d' | 'ytd' | '365d' | '5y' | 'all';
+type Tab = 'activity' | 'holdings' | 'trades' | 'valuations' | 'loan';
 
-const RANGES: { value: Range; label: string; days: number }[] = [
-  { value: '1m', label: '1M', days: 30 },
-  { value: '3m', label: '3M', days: 91 },
-  { value: '1y', label: '1A', days: 365 },
-  { value: '5y', label: '5A', days: 1826 },
+/** Tabs of an account page, in classic's order (UI::AccountPage#tabs), plus trades and balance updates. */
+export function accountTabs(
+  type: string | null | undefined,
+  details: Pick<AccountWithDetails['details'], 'managed_portfolio' | 'supports_trades' | 'contract_managed'> | null,
+): { value: Tab; label: string }[] {
+  const tabs: { value: Tab; label: string }[] = [{ value: 'activity', label: 'Actividad' }];
+  if ((type === 'investment' && !details?.managed_portfolio) || type === 'crypto') tabs.unshift({ value: 'holdings', label: 'Posiciones' });
+  if (type === 'investment' && details?.supports_trades && !details.managed_portfolio) tabs.push({ value: 'trades', label: 'Operaciones' });
+  if (type === 'loan') tabs.push({ value: 'loan', label: 'Préstamo' });
+  else if (details) tabs.push({ value: 'valuations', label: details.managed_portfolio ? 'Valor' : 'Saldos' });
+  return tabs;
+}
+
+const RANGES: { value: Range; label: string; comparison: string }[] = [
+  { value: '7d', label: '7D', comparison: 'últimos 7 días' },
+  { value: '30d', label: '30D', comparison: 'últimos 30 días' },
+  { value: '90d', label: '90D', comparison: 'últimos 90 días' },
+  { value: 'ytd', label: 'Este año', comparison: 'principio de año' },
+  { value: '365d', label: '1A', comparison: 'último año' },
+  { value: '5y', label: '5A', comparison: 'últimos 5 años' },
+  { value: 'all', label: 'Todo', comparison: 'el inicio' },
 ];
+
+export function rangeStart(range: Range, today = new Date()): string | undefined {
+  const back = (days: number) => isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days));
+  switch (range) {
+    case '7d':
+      return back(7);
+    case '30d':
+      return back(30);
+    case '90d':
+      return back(90);
+    case 'ytd':
+      return isoDate(new Date(today.getFullYear(), 0, 1));
+    case '365d':
+      return back(365);
+    case '5y':
+      return back(1826);
+    default:
+      return undefined;
+  }
+}
+
+/** Favourable direction: assets up, debts down (classic Trend). */
+export function trendTone(change: number, classification: 'asset' | 'liability'): 'positive' | 'negative' | 'neutral' {
+  if (change === 0) return 'neutral';
+  return (change > 0) === (classification === 'asset') ? 'positive' : 'negative';
+}
+
+const CHART_TITLES: Record<string, string> = {
+  loan: 'Deuda pendiente',
+  credit_card: 'Saldo de la deuda',
+  other_liability: 'Saldo de la deuda',
+  property: 'Valor estimado',
+  vehicle: 'Valor estimado',
+  investment: 'Valor total',
+  crypto: 'Valor total',
+};
 
 interface BalancePage {
   balances: { date: string; currency: string; balance_cents: number }[];
@@ -25,79 +92,279 @@ interface BalancePage {
 
 @Component({
   selector: 'relay-account-detail',
-  imports: [RouterLink, Icon, BalanceChart, TransactionList],
+  host: { class: 'motion-children' },
+  imports: [
+    RouterLink,
+    Icon,
+    AccountLogo,
+    BalanceChart,
+    TransactionList,
+    LoanDetailPage,
+    AccountFormDialog,
+    AccountShareDialog,
+    AccountHoldings,
+    AccountTrades,
+    AccountValuations,
+    ConfirmDialog,
+    TabIndicator,
+  ],
   template: `
-    <a routerLink="/accounts" class="back-link"><relay-icon name="arrow-left" />Cuentas</a>
-
     @if (account(); as current) {
-      <header class="page-header">
-        <div class="account-title">
-          @if (current.logo_url) {
-            <img class="account-logo account-logo--lg" [src]="current.logo_url" alt="" width="44" height="44" />
-          } @else {
-            <span class="account-logo account-logo--lg account-logo--initial" aria-hidden="true">{{ current.name.charAt(0).toUpperCase() }}</span>
-          }
-          <div>
-            <p class="eyebrow">{{ typeLabel() }}{{ current.institution_name ? ' · ' + current.institution_name : '' }}</p>
-            <h1>{{ current.name }}</h1>
-          </div>
+      <header class="account-header">
+        <relay-account-logo [account]="current" size="md" />
+        <div class="account-header-text">
+          <h1>
+            <span class="truncate">{{ current.name }}</span>
+            @if (current.shared || current.household) {
+              <relay-icon name="users" class="header-mark" title="Compartida" />
+            }
+          </h1>
+          <p class="muted">{{ current.subtype_label }}{{ current.institution_name ? ' · ' + current.institution_name : '' }}{{ current.owner && managed() ? ' · de ' + current.owner.name : '' }}{{ taxLabel() ? ' · ' + taxLabel() : '' }}</p>
         </div>
-        <a class="button button--secondary" [href]="classic()">
-          Abrir en Relay clásico <relay-icon name="external" />
-        </a>
+        @if (details()?.draft && canEdit()) {
+          <button type="button" class="button button--outline button--small" (click)="edit()">Completar configuración</button>
+        }
+        @if (current.capabilities.write) {
+          <button type="button" class="icon-button" [attr.aria-label]="syncLabel()" [title]="syncLabel()" [disabled]="syncing()" (click)="sync()">
+            <relay-icon [name]="syncing() ? 'loader-circle' : 'refresh-cw'" [class.spin]="syncing()" />
+          </button>
+        }
+        <div class="popover-anchor">
+          <button type="button" class="icon-button" aria-label="Más acciones" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(!menuOpen())">
+            <relay-icon name="ellipsis" />
+          </button>
+          @if (menuOpen()) {
+            <div class="popover popover--menu popover--right" role="menu" animate.leave="motion-pop-out">
+              @if (canEdit()) {
+                <button type="button" role="menuitem" (click)="edit()"><relay-icon name="pencil-line" />{{ current.account_type === 'loan' ? 'Editar el préstamo' : 'Editar' }}</button>
+              }
+              @if (!managed()) {
+                <button type="button" role="menuitem" (click)="menuOpen.set(false); sharing.set(true)"><relay-icon name="users" />Compartir</button>
+              }
+              @if (canEdit() && !managed() && (current.household || current.shared)) {
+                <a role="menuitem" [routerLink]="['/household/setup', current.id]"><relay-icon name="house" />Configurar hogar</a>
+              }
+              @if (importType(); as type) {
+                <a role="menuitem" routerLink="/settings" [queryParams]="{ section: 'imports', import: 'new', type: type, account_id: current.id }">
+                  <relay-icon name="file-up" />{{ type === 'TradeImport' ? 'Importar operaciones' : 'Importar movimientos' }}
+                </a>
+              }
+              @if (owned() && details()?.linked) {
+                <button type="button" role="menuitem" (click)="menuOpen.set(false); confirming.set('unlink')"><relay-icon name="unlink" />Desvincular del banco</button>
+              }
+              @if (owned() && details() && !details()!.linked) {
+                <button type="button" role="menuitem" class="menu-danger" (click)="menuOpen.set(false); confirming.set('delete')"><relay-icon name="trash-2" />Eliminar cuenta</button>
+              }
+            </div>
+            <div class="menu-scrim" (click)="menuOpen.set(false)"></div>
+          }
+        </div>
       </header>
+      @if (notice(); as message) {
+        <p class="alert alert--ok" role="status"><relay-icon name="circle-check" />{{ message }}</p>
+      }
+      @if (actionError(); as message) {
+        <p class="alert alert--error" role="alert">{{ message }}</p>
+      }
 
-      <section class="card">
-        <header class="card-header">
-          <h2>Saldo</h2>
-          <div class="segmented segmented--small" role="radiogroup" aria-label="Periodo del gráfico">
-            @for (option of ranges; track option.value) {
-              <button type="button" role="radio" [attr.aria-checked]="range() === option.value"
-                [class.active]="range() === option.value" (click)="range.set(option.value)">{{ option.label }}</button>
+      @if (managed()) {
+        <p class="alert alert--info"><relay-icon name="info" />Gestionas esta cuenta desde la sección Familia; no forma parte de tus finanzas.</p>
+      }
+
+      <section class="card chart-card">
+        <div class="chart-card-top">
+          <div>
+            <p class="chart-title">{{ chartTitle() }}</p>
+            <p class="chart-value privacy-sensitive">{{ balance() }}</p>
+            @if (trend(); as change) {
+              <p class="trend" [attr.data-tone]="change.tone">
+                <span class="privacy-sensitive">{{ change.value }}</span>
+                <span class="trend-percent">(<relay-icon [name]="change.icon" />{{ change.percent }})</span>
+                <span class="muted">vs. {{ comparison() }}</span>
+              </p>
             }
           </div>
-        </header>
+          <div class="popover-anchor">
+            <button type="button" class="button button--outline period-button" [attr.aria-expanded]="rangeOpen()" (click)="rangeOpen.set(!rangeOpen())">
+              {{ rangeLabel() }}<relay-icon name="chevron-down" />
+            </button>
+            @if (rangeOpen()) {
+              <div class="popover popover--menu popover--right" role="menu" animate.leave="motion-pop-out">
+                @for (option of ranges; track option.value) {
+                  <button type="button" role="menuitemradio" [attr.aria-checked]="range() === option.value" (click)="range.set(option.value); rangeOpen.set(false)">
+                    {{ option.label }}
+                    @if (range() === option.value) {
+                      <relay-icon name="check" class="menu-check" />
+                    }
+                  </button>
+                }
+              </div>
+              <div class="menu-scrim" (click)="rangeOpen.set(false)"></div>
+            }
+          </div>
+        </div>
         @if (balanceError(); as message) {
           <p class="alert alert--error" role="alert">{{ message }}</p>
         }
         @if (points(); as data) {
-          <relay-balance-chart [points]="data" [currency]="current.currency" [class.liability]="current.classification === 'liability'" />
+          <relay-balance-chart [points]="data" [currency]="current.currency" [tone]="trend()?.tone ?? 'neutral'" />
         } @else {
-          <p class="skeleton chart-skeleton">&nbsp;</p>
+          <p class="skeleton chart-skeleton"></p>
         }
       </section>
 
-      <relay-transaction-list [accountId]="current.id" />
+      @if (tabs().length > 1) {
+        <div class="tabs tabs--fit" role="tablist" relayTabIndicator>
+          @for (option of tabs(); track option.value) {
+            <button type="button" role="tab" class="tab" [class.active]="activeTab() === option.value" [attr.aria-selected]="activeTab() === option.value"
+              (click)="tab.set(option.value)">{{ option.label }}</button>
+          }
+        </div>
+      }
+
+      @switch (activeTab()) {
+        @case ('holdings') {
+          @if (details(); as info) {
+            <relay-account-holdings [account]="current" [details]="info" [cashCents]="cashCents()" (changed)="refresh()" />
+          } @else {
+            <p class="skeleton chart-skeleton"></p>
+          }
+        }
+        @case ('trades') {
+          @if (details(); as info) {
+            <relay-account-trades [account]="current" [details]="info" (changed)="refresh()" />
+          }
+        }
+        @case ('valuations') {
+          @if (details(); as info) {
+            <relay-account-valuations [account]="current" [details]="info" (changed)="refresh()" />
+          }
+        }
+        @case ('loan') {
+          <relay-loan-detail [id]="current.id" [embedded]="true" />
+        }
+        @default {
+          <relay-transaction-list [accountId]="current.id" />
+        }
+      }
+
+      @if (editing()) {
+        <relay-account-form animate.leave="motion-dialog-leave" [accountId]="current.id" (saved)="onSaved()" (closed)="editing.set(false)" />
+      }
+      @if (sharing() && shareTarget(); as target) {
+        <relay-account-share animate.leave="motion-dialog-leave" [account]="target" (changed)="refresh()" (closed)="sharing.set(false)" />
+      }
+      @if (confirming() === 'delete') {
+        <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Eliminar la cuenta?" action="Eliminar cuenta" [phrase]="current.name" [busy]="busy()"
+          [body]="'Se borrarán ' + current.name + ' y todos sus movimientos. Los saldos e informes se recalcularán.'"
+          (confirmed)="remove()" (cancelled)="confirming.set(null)" />
+      }
+      @if (confirming() === 'unlink') {
+        <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Desvincular del banco?" action="Desvincular" [busy]="busy()"
+          [body]="'La cuenta dejará de sincronizarse con ' + (details()?.provider_name ?? 'el banco') + ' y pasará a actualizarse a mano. Conserva sus movimientos y podrás eliminarla después.'"
+          (confirmed)="unlink()" (cancelled)="confirming.set(null)" />
+      }
     } @else if (finance.accounts()) {
       <section class="card empty-state">
         <h1>No encontramos esta cuenta</h1>
         <p class="muted">Puede que no tengas acceso o que se haya eliminado.</p>
-        <a class="button button--secondary" routerLink="/accounts">Volver a cuentas</a>
+        <a class="button button--secondary" routerLink="/">Volver al inicio</a>
       </section>
     } @else {
-      <p class="skeleton skeleton-title">&nbsp;</p>
-      <p class="skeleton chart-skeleton">&nbsp;</p>
+      <p class="skeleton skeleton-title"></p>
+      <p class="skeleton chart-skeleton"></p>
     }
   `,
 })
 export class AccountDetailPage {
   private readonly api = inject(Api);
   private readonly tx = inject(Transactions);
+  private readonly accounts = inject(AccountsApi);
+  private readonly admin = inject(SettingsAdminApi);
+  private readonly session = inject(Session);
+  private readonly router = inject(Router);
   protected readonly finance = inject(Finance);
   readonly id = input.required<string>();
   protected readonly ranges = RANGES;
-  protected readonly range = signal<Range>('3m');
+  protected readonly range = storedSignal<Range>('account-range', '30d');
+  /** Chosen tab; null opens the account's first one. */
+  protected readonly tab = signal<Tab | null>(null);
+  protected readonly rangeOpen = signal(false);
+  protected readonly menuOpen = signal(false);
   protected readonly points = signal<BalancePoint[] | null>(null);
   protected readonly balanceError = signal<string | null>(null);
+  protected readonly loaded = signal<AccountWithDetails | null>(null);
+  protected readonly details = computed(() => (this.loaded()?.id === this.id() ? this.loaded()!.details : null));
+  protected readonly cashCents = computed(() => (this.loaded()?.id === this.id() ? (this.loaded()!.cash_balance_cents ?? null) : null));
+  protected readonly editing = signal(false);
+  protected readonly sharing = signal(false);
+  protected readonly confirming = signal<'delete' | 'unlink' | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly syncing = signal(false);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly actionError = signal<string | null>(null);
 
-  protected readonly account = computed<Account | undefined>(() =>
-    this.finance.accounts()?.find((account) => account.id === this.id()),
+  protected readonly account = computed<Account | undefined>(() => this.finance.allAccounts().find((account) => account.id === this.id()));
+  protected readonly managed = computed(() => this.finance.familyAccounts().some((account) => account.id === this.id()));
+  protected readonly chartTitle = computed(() => CHART_TITLES[this.account()?.account_type ?? ''] ?? 'Saldo');
+  protected readonly rangeLabel = computed(() => RANGES.find((option) => option.value === this.range())?.label ?? '');
+  protected readonly comparison = computed(() => RANGES.find((option) => option.value === this.range())?.comparison ?? '');
+  protected readonly balance = computed(() => {
+    const account = this.account();
+    return account ? formatMoney(account.balance_cents, account.currency) : '';
+  });
+
+  protected readonly tabs = computed(() => accountTabs(this.account()?.account_type, this.details()));
+  /** Edit and imports: owner or full control (capabilities.write), as classic's menu. */
+  protected readonly canEdit = computed(() => !!this.account()?.capabilities.write);
+  protected readonly owned = computed(() => {
+    const account = this.account();
+    return !!account && !this.managed() && (!account.owner || account.owner.id === this.session.user()?.id);
+  });
+  protected readonly importType = computed(() => {
+    const account = this.account();
+    if (!account || !this.canEdit() || this.managed()) return null;
+    if (this.details()?.supports_trades) return 'TradeImport';
+    return account.account_type === 'crypto' ? null : 'TransactionImport';
+  });
+  protected readonly taxLabel = computed(() => {
+    const value = this.details()?.tax_treatment;
+    return value ? (INVESTMENT_TAX_TREATMENTS.find((option) => option.value === value)?.label ?? this.details()?.tax_treatment_label) : null;
+  });
+  protected readonly syncLabel = computed(() => (this.syncing() ? 'Sincronizando…' : this.details()?.linked ? 'Sincronizar con el banco' : 'Recalcular saldos'));
+  protected readonly shareTarget = computed<ShareTarget | null>(() => {
+    const account = this.account();
+    if (!account) return null;
+    return { id: account.id, name: account.name, owner_id: account.owner?.id ?? null, owner_name: account.owner?.name, my_share: this.details()?.my_share ?? null };
+  });
+  /** The chosen tab if this account has it, otherwise its first one. */
+  protected readonly activeTab = computed(() =>
+    this.tabs().some((option) => option.value === this.tab()) ? this.tab() : this.tabs()[0].value,
   );
-  protected readonly typeLabel = computed(() => ACCOUNT_TYPE_LABELS[this.account()?.account_type ?? ''] ?? 'Cuenta');
-  protected readonly classic = computed(() => classicUrl(`/accounts/${this.id()}`));
+
+  protected readonly trend = computed(() => {
+    const points = this.points();
+    const account = this.account();
+    if (!points || points.length < 2 || !account) return null;
+    const first = points[0].cents;
+    const change = points.at(-1)!.cents - first;
+    const percent = first ? (change / Math.abs(first)) * 100 : null;
+    return {
+      tone: trendTone(change, account.classification),
+      value: formatMoney(change, account.currency, { sign: true }),
+      icon: change === 0 ? 'minus' : change > 0 ? 'arrow-up' : 'arrow-down',
+      percent: percent === null ? '—' : `${Math.abs(percent).toLocaleString('es-ES', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} %`,
+    };
+  });
 
   constructor() {
     if (!this.finance.accounts()) void this.finance.refresh();
+    // The account name in the tab title and the breadcrumb.
+    const title = inject(Title);
+    effect(() => {
+      const name = this.account()?.name;
+      if (name) title.setTitle(`${name} · Relay`);
+    });
     effect(() => {
       const id = this.id();
       const range = this.range();
@@ -106,22 +373,132 @@ export class AccountDetailPage {
       if (!currency) return;
       untracked(() => void this.loadBalances(id, range, currency));
     });
+    // Another account starts on its first tab.
+    effect(() => {
+      const id = this.id();
+      untracked(() => {
+        this.tab.set(null);
+        this.menuOpen.set(false);
+        this.editing.set(false);
+        this.sharing.set(false);
+        this.confirming.set(null);
+        this.notice.set(null);
+        this.actionError.set(null);
+        void this.loadDetails(id);
+      });
+    });
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.syncTimer));
+  }
+
+  protected edit(): void {
+    this.menuOpen.set(false);
+    const account = this.account();
+    // A loan's contract, rates and prepayments live on its loan page.
+    if (account?.account_type === 'loan') void this.router.navigate(['/loans', account.id]);
+    else this.editing.set(true);
+  }
+
+  protected onSaved(): void {
+    this.editing.set(false);
+    this.flash('Cuenta actualizada');
+    void this.refresh();
+  }
+
+  /** Something changed the account: its row, its details and the chart. */
+  async refresh(): Promise<void> {
+    this.tx.revision.update((value) => value + 1);
+    await Promise.all([this.finance.refresh(), this.loadDetails(this.id())]);
+  }
+
+  protected async sync(): Promise<void> {
+    this.actionError.set(null);
+    this.syncing.set(true);
+    try {
+      await this.accounts.recalculate(this.id());
+      this.watchSync(this.id(), 0);
+    } catch (err) {
+      this.syncing.set(false);
+      this.actionError.set(errorMessage(err));
+    }
+  }
+
+  protected async remove(): Promise<void> {
+    if (!(await this.run(() => this.admin.deleteAccount(this.id())))) return;
+    await this.finance.refresh();
+    void this.router.navigate(['/accounts']);
+  }
+
+  protected async unlink(): Promise<void> {
+    if (await this.run(() => this.admin.unlinkAccount(this.id()))) {
+      this.flash('Cuenta desvinculada del banco');
+      void this.refresh();
+    }
+  }
+
+  private async run(action: () => Promise<unknown>): Promise<boolean> {
+    this.busy.set(true);
+    this.actionError.set(null);
+    try {
+      await action();
+      return true;
+    } catch (err) {
+      this.actionError.set(errorMessage(err));
+      return false;
+    } finally {
+      this.busy.set(false);
+      this.confirming.set(null);
+    }
+  }
+
+  private flash(message: string): void {
+    this.notice.set(message);
+    setTimeout(() => {
+      if (this.notice() === message) this.notice.set(null);
+    }, 3500);
+  }
+
+  private syncTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Polls the account's sync (up to about two minutes), then refreshes the page. */
+  private watchSync(id: string, attempt: number): void {
+    clearTimeout(this.syncTimer);
+    this.syncTimer = setTimeout(async () => {
+      if (id !== this.id()) return this.syncing.set(false);
+      const state = await this.accounts.syncState(id).catch(() => null);
+      if (state?.syncing && attempt < 60) return this.watchSync(id, attempt + 1);
+      this.syncing.set(false);
+      if (state?.latest?.status === 'failed') this.actionError.set('La sincronización ha fallado. Revisa el detalle en Ajustes › Conexiones y sistema.');
+      else this.flash(state?.syncing ? 'La sincronización sigue en segundo plano' : 'Saldos actualizados');
+      void this.refresh();
+    }, 2000);
+  }
+
+  private async loadDetails(id: string): Promise<void> {
+    try {
+      const account = await this.accounts.details(id);
+      if (id === this.id()) {
+        this.loaded.set(account);
+        if (account.details.syncing && !this.syncing()) {
+          this.syncing.set(true);
+          this.watchSync(id, 0);
+        }
+      }
+    } catch {
+      // The page still works from the list row; the extra tabs and actions wait for the details.
+    }
   }
 
   private loading = 0;
 
   private async loadBalances(id: string, range: Range, currency: string): Promise<void> {
     const request = ++this.loading;
-    const days = RANGES.find((option) => option.value === range)!.days;
-    const today = new Date();
-    const start = isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days));
     this.balanceError.set(null);
     try {
       const points: BalancePoint[] = [];
-      for (let page = 1; page <= 20; page++) {
+      for (let page = 1; page <= 25; page++) {
         const result = await this.api.get<BalancePage>('/balances', {
           account_id: id,
-          start_date: start,
+          start_date: rangeStart(range),
           currency,
           page,
           per_page: 100,
@@ -135,4 +512,5 @@ export class AccountDetailPage {
       if (request === this.loading) this.balanceError.set(errorMessage(err));
     }
   }
+
 }

@@ -68,7 +68,15 @@ module Api::ProcessOperations
   end
 
   def get_import(args)
-    import_json(process_import(args))
+    row = process_import(args)
+    import_json(row).merge(import_detail_json(row))
+  end
+
+  def get_import_csv_template(args)
+    type = args.fetch("type")
+    invalid!("Import type has no sample CSV") unless type.in?(Import::CSV_TEMPLATE_TYPES)
+    row = family.imports.new(type: type, account: (family.accounts.find(args["account_id"]) if args["account_id"]))
+    { type: type, content_type: "text/csv", filename: "#{type.underscore.split("_").first}_sample.csv", csv: row.csv_template.to_csv }
   end
 
   def start_import(args)
@@ -125,7 +133,12 @@ module Api::ProcessOperations
   end
 
   def list_import_rows(args)
-    paginate(process_import(args).rows_ordered, args) do |row|
+    scope = process_import(args).rows_ordered
+    if ActiveModel::Type::Boolean.new.cast(args["only_invalid"])
+      invalid_ids = scope.reject(&:valid?).map(&:id)
+      scope = scope.where(id: invalid_ids)
+    end
+    paginate(scope, args) do |row|
       row.valid?
       financial_json(row.attributes).merge("errors" => row.errors.full_messages)
     end
@@ -139,7 +152,7 @@ module Api::ProcessOperations
   end
 
   def list_import_mappings(args)
-    paginate(process_import(args).mappings.order(:id), args) { |row| financial_json(row.attributes) }
+    paginate(process_import(args).mappings.order(:id), args) { |row| mapping_json(row) }
   end
 
   def update_import_mapping(args)
@@ -152,7 +165,7 @@ module Api::ProcessOperations
       access.require_account!(record, :write) if record.is_a?(Account)
     end
     row.update!(mappable: record, create_when_empty: args.fetch("create_when_empty", false), value: args["value"])
-    financial_json(row.attributes)
+    mapping_json(row)
   end
 
   def preview_import(args)
@@ -265,8 +278,17 @@ module Api::ProcessOperations
     paginate(scope.order(created_at: :desc, id: :asc), args) { |row| statement_json(row) }
   end
 
+  # Adds what the classic statement page shows: the balance checks against the
+  # ledger, the suggested account when this actor can see it, and whether the
+  # actor may change the statement.
   def get_statement(args)
-    statement_json(process_statement(args))
+    row = process_statement(args)
+    suggested = row.suggested_account if row.suggested_account_id && access.accounts.exists?(id: row.suggested_account_id)
+    statement_json(row).merge(
+      "manageable" => row.manageable_by?(user),
+      "suggested_account" => suggested && { "id" => suggested.id, "name" => suggested.name },
+      "reconciliation_checks" => row.reconciliation_checks.map { |check| financial_json(check.stringify_keys) }
+    )
   end
 
   def upload_statement(args)
@@ -493,6 +515,79 @@ module Api::ProcessOperations
 
     def import_json(row)
       financial_json(row.attributes.slice("id", "type", "status", "account_id", "rows_count", "error", "summary", "created_at", "updated_at", "import_session_id", "sequence", "checksum")).merge("name" => row.type)
+    end
+
+    # Everything a client needs to drive the configure, clean and confirm steps
+    # without the classic screens: current configuration, the file's headers
+    # and a sample, the accepted formats and how far the import has progressed.
+    def import_detail_json(row)
+      csv = !row.is_a?(SureImport) && row.requires_csv_workflow? && row.uploaded?
+      editable = (row.pending? || row.failed?) && !row.data_committed? && !row.import_session_id
+      {
+        "config" => row.attributes.slice(*Import::Preflight::CONFIG_PARAM_KEYS.map(&:to_s), "account_id", "qif_date_format"),
+        "column_keys" => import_keys(row) { row.column_keys },
+        "required_column_keys" => import_keys(row) { row.required_column_keys },
+        "mapping_steps" => row.mapping_steps.map(&:name),
+        "csv" => (csv ? import_csv_json(row) : nil),
+        "progress" => {
+          "uploaded" => row.uploaded?, "configured" => row.configured?, "cleaned" => import_cleaned?(row),
+          "publishable" => import_cleaned?(row) && row.mappings.all?(&:valid?), "revertable" => row.revertable?,
+          "editable" => editable, "data_committed" => row.data_committed?
+        },
+        "invalid_rows_count" => import_invalid_rows_count(row),
+        "mapping_counts" => row.mapping_status_counts,
+        "requires_account" => row.requires_account?,
+        "suggested_template_id" => (editable ? row.suggested_template&.id : nil),
+        "date_format_suggestions" => (csv ? row.valid_date_formats_with_preview : []),
+        "qif" => (row.is_a?(QifImport) ? { "categories" => row.row_categories, "tags" => row.row_tags,
+          "selected_categories" => row.column_mappings.to_h["qif_selected_categories"], "selected_tags" => row.column_mappings.to_h["qif_selected_tags"] } : nil),
+        "options" => {
+          "date_formats" => (Family::DATE_FORMATS + Import::CSV_ONLY_DATE_FORMATS).map { |label, value| { "label" => label, "value" => value } },
+          "number_formats" => Import::NUMBER_FORMATS.keys,
+          "separators" => Import::SEPARATORS.map(&:last),
+          "signage_conventions" => Import::SIGNAGE_CONVENTIONS,
+          "amount_type_strategies" => Import::AMOUNT_TYPE_STRATEGIES
+        }
+      }
+    end
+
+    def import_keys(row)
+      yield.map(&:to_s)
+    rescue NotImplementedError
+      []
+    end
+
+    def import_csv_json(row)
+      { "headers" => row.csv_headers.compact, "sample" => row.csv_rows.first(5).map(&:to_h) }
+    rescue CSV::MalformedCSVError, ArgumentError => error
+      { "headers" => [], "sample" => [], "error" => error.message }
+    end
+
+    # Validating every row is bounded by Import#max_row_count (10,000).
+    def import_invalid_rows_count(row)
+      @import_invalid_rows ||= {}
+      @import_invalid_rows[row.id] ||= row.rows.reject(&:valid?).size
+    end
+
+    def import_cleaned?(row)
+      row.configured? && import_invalid_rows_count(row).zero?
+    end
+
+    def mapping_json(row)
+      json = financial_json(row.attributes).merge("values_count" => mapping_values_count(row))
+      json.merge("selectable_values" => mapping_selectable_values(row), "create_new_key" => Import::Mapping::CREATE_NEW_KEY)
+    end
+
+    def mapping_selectable_values(row)
+      row.selectable_values.map { |label, value| { "label" => label, "value" => value } }
+    rescue NotImplementedError
+      []
+    end
+
+    def mapping_values_count(row)
+      row.values_count
+    rescue NotImplementedError
+      nil
     end
 
     def import_fingerprint(row)

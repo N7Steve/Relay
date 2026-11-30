@@ -1,7 +1,6 @@
-import { dayLabel, formatMoney } from '../core/format';
+import { dayLabel, formatMoney, normalizeAmount, toDecimal } from '../core/format';
 import { type Category, type Transaction, categoryOptions, groupByDay } from '../core/transactions';
 import { chartPath } from './balance-chart';
-import { normalizeAmount, toDecimal } from './transaction-editor';
 import { periodStart } from './transaction-list';
 
 function tx(id: string, date: string, cents: number, extra: Partial<Transaction> = {}): Transaction {
@@ -99,7 +98,7 @@ describe('chartPath', () => {
       { date: '2026-11-01', cents: 0 },
       { date: '2026-11-02', cents: 100 },
     ]);
-    expect(path.x).toEqual([0, 600]);
+    expect(path.x).toEqual([0, 800]);
     expect(path.y[0]).toBeGreaterThan(path.y[1]);
     expect(path.line.startsWith('M0.0,')).toBe(true);
   });

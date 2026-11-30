@@ -1,0 +1,163 @@
+/*
+ * Relay web sober themes: Ilos, Grafito, Papel and Niebla.
+ *
+ * Each one is a base mode (data-theme="dark" or "light", so every dark/light
+ * rule keeps working) plus data-palette="<name>" on <html>; see core/theme.ts.
+ * They retint the neutral scale and surfaces and give primary actions, links,
+ * focus and the nav indicator one restrained accent. Category, chart and
+ * semantic hues (indigo, violet, blue…) are left alone so they stay distinct.
+ * Imported from styles.css, unlayered; the html[data-theme] prefix makes these
+ * selectors outrank styles.css's :root[data-theme] and .button rules.
+ */
+
+/* ── Ilos (dark): palette of the Ilos app, teal accent ───────────────── */
+html[data-theme][data-palette='ilos'] {
+  --theme-accent: #4fd1c5;
+  --theme-accent-ink: #062320;
+  --color-black: #0b0d10;
+  --color-gray-25: #f4f6f8;
+  --color-gray-50: #eceff3;
+  --color-gray-100: #e6e9ef;
+  --color-gray-200: #cdd3dc;
+  --color-gray-300: #8a94a3;
+  --color-gray-400: #7d8796;
+  --color-gray-500: #5d6675;
+  --color-gray-600: #3d4652;
+  --color-gray-700: #2f3843;
+  --color-gray-800: #171c23;
+  --color-gray-900: #11151a;
+  --color-surface-hover: #141920;
+  --color-container-hover: #161b22;
+  --color-container-inset-hover: #1d232b;
+  --text-primary: #e6e9ef;
+  --bg-inverse: #e6e9ef;
+  --border-primary: #2f3843;
+  --border-secondary: #232a33;
+  --border-subdued: #1b2129;
+  --divide-subdued: #1b2129;
+  --color-tertiary: #232a33;
+  --color-success: #4ade80;
+  --color-warning: #fbbf24;
+  --color-destructive: #f87171;
+  --amount-in: #4ade80;
+  --amount-out: #f87171;
+  --color-shadow: rgba(0, 0, 0, 0.35);
+  --shadow-border-xs: 0 1px 0 rgba(255, 255, 255, 0.02), 0 0 0 1px #232a33;
+  --shadow-border-sm: 0 1px 0 rgba(255, 255, 255, 0.02), 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px #232a33;
+  --radius-xl: 12px;
+}
+
+/* ── Grafito (dark): mid graphite greys, steel-blue accent ───────────── */
+html[data-theme][data-palette='grafito'] {
+  --theme-accent: #a9bdd6;
+  --theme-accent-ink: #16191d;
+  --color-black: #191b1e;
+  --color-gray-25: #f6f7f8;
+  --color-gray-50: #eeeff1;
+  --color-gray-100: #e1e3e6;
+  --color-gray-200: #c9ccd1;
+  --color-gray-300: #aeb2b8;
+  --color-gray-400: #9096a0;
+  --color-gray-500: #6d727a;
+  --color-gray-600: #4d5259;
+  --color-gray-700: #383c42;
+  --color-gray-800: #2a2d32;
+  --color-gray-900: #212428;
+  --color-surface-hover: #24272b;
+  --color-container-hover: #272a2f;
+  --color-container-inset-hover: #32363b;
+  --text-primary: #e8e9eb;
+  --bg-inverse: #e8e9eb;
+  --border-primary: #43474e;
+  --border-secondary: #363a40;
+  --border-subdued: #2c2f34;
+  --divide-subdued: #2c2f34;
+  --color-tertiary: #32363b;
+  --amount-out: #f88c86;
+  --color-shadow: rgba(0, 0, 0, 0.3);
+}
+
+/* ── Papel (light): warm paper and ink, sepia accent ─────────────────── */
+html[data-theme][data-palette='papel'] {
+  --theme-accent: #8c5a2e;
+  --theme-accent-ink: #fffdf8;
+  --color-black: #24201b;
+  --color-gray-25: #faf7f1;
+  --color-gray-50: #f3efe7;
+  --color-gray-100: #ebe5da;
+  --color-gray-200: #e0d9cc;
+  --color-gray-300: #c9c0b0;
+  --color-gray-400: #8f8576;
+  --color-gray-500: #6b6255;
+  --color-gray-600: #554d42;
+  --color-gray-700: #3a342c;
+  --color-gray-800: #2e2923;
+  --color-gray-900: #24201b;
+  --color-container: #fffdf8;
+  --color-container-hover: #faf7f1;
+  --color-container-inset: #f6f2ea;
+  --amount-in: #078c52;
+  --amount-out: #b5361f;
+  --color-success: #078c52;
+  --color-destructive: #b5361f;
+}
+
+/* ── Niebla (light): cool fog greys, slate-blue accent ───────────────── */
+html[data-theme][data-palette='niebla'] {
+  --theme-accent: #3d5a80;
+  --theme-accent-ink: #ffffff;
+  --color-black: #18212d;
+  --color-gray-25: #f7f9fa;
+  --color-gray-50: #eef1f4;
+  --color-gray-100: #e3e8ee;
+  --color-gray-200: #d5dbe2;
+  --color-gray-300: #b8c1cc;
+  --color-gray-400: #7f8a99;
+  --color-gray-500: #566273;
+  --color-gray-600: #445061;
+  --color-gray-700: #344050;
+  --color-gray-800: #253040;
+  --color-gray-900: #18212d;
+  --color-container: #fbfcfd;
+  --color-container-hover: #f5f7f9;
+  --color-container-inset: #f2f5f8;
+  --button-bg-primary: var(--theme-accent);
+  --button-bg-primary-hover: #33506f;
+  --amount-in: #078c52;
+  --amount-out: #c4320a;
+}
+
+/* ── Shared accent wiring for the four sober themes ───────────────────── */
+html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='papel'], [data-palette='niebla']) {
+  --color-link: var(--theme-accent);
+  --color-nav-indicator: var(--theme-accent);
+  --color-focus-ring: color-mix(in oklab, var(--theme-accent) 70%, transparent);
+  --button-bg-accent: color-mix(in oklab, var(--theme-accent) 12%, transparent);
+  --button-bg-accent-hover: color-mix(in oklab, var(--theme-accent) 20%, transparent);
+  accent-color: var(--theme-accent);
+}
+
+/* Dark themes: the accent is the primary action, with its own ink. */
+html[data-theme]:is([data-palette='ilos'], [data-palette='grafito']) .button--primary {
+  color: var(--theme-accent-ink);
+  background-color: var(--theme-accent);
+}
+html[data-theme]:is([data-palette='ilos'], [data-palette='grafito']) .button--primary:hover:not(:disabled) {
+  background-color: color-mix(in oklab, var(--theme-accent) 88%, white);
+}
+html[data-theme][data-palette='ilos'] .button--primary:not(:disabled) {
+  box-shadow: 0 6px 22px -10px rgba(79, 209, 197, 0.45);
+}
+html[data-theme][data-palette='niebla'] .button--primary {
+  color: var(--theme-accent-ink);
+}
+
+/* Category pills: lean their label towards the text colour so user-picked
+   hues stay legible on every surface without losing their identity. */
+html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='papel'], [data-palette='niebla']) .pill {
+  color: color-mix(in oklab, var(--pill) 72%, var(--text-primary));
+}
+
+html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='papel'], [data-palette='niebla']) ::selection {
+  background-color: color-mix(in oklab, var(--theme-accent) 28%, transparent);
+}

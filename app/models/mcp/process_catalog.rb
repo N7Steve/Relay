@@ -17,7 +17,7 @@ class Mcp::ProcessCatalog
     compound[:properties][:condition_type] = { type: "string", enum: Rule::Condition::SUPPORTED_CONDITION_TYPES }
     compound[:properties][:sub_conditions_attributes] = { type: "array", minItems: 1, maxItems: 20, items: condition }
     action = { type: "object", additionalProperties: false, required: [ "action_type" ], properties: { action_type: c::STRING, value: c::STRING } }
-    rule_attrs = { name: c::STRING, effective_date: c::DATE, active: c::BOOLEAN,
+    rule_attrs = { name: c::STRING.merge(type: [ "string", "null" ]), effective_date: c::DATE.merge(type: [ "string", "null" ]), active: c::BOOLEAN,
       conditions: { type: "array", maxItems: 100, items: compound }, actions: { type: "array", minItems: 1, maxItems: 8, items: action } }
     config = Import::Preflight::CONFIG_PARAM_KEYS.to_h { |key| [ key, key == :rows_to_skip ? { type: "integer", minimum: 0 } : c::STRING ] }
     config.merge!(account_id: c::ID, qif_date_format: c::STRING)
@@ -35,11 +35,13 @@ class Mcp::ProcessCatalog
       c.definition("list_rule_runs", c::PAGE.merge(rule), required: [ "rule_id" ], read: true),
       c.definition("list_imports", c::PAGE, read: true),
       c.definition("get_import", import, required: [ "import_id" ], read: true),
+      c.definition("get_import_csv_template", { type: { type: "string", enum: Import::CSV_TEMPLATE_TYPES }, account_id: c::ID }, required: [ "type" ], read: true,
+        description: "Sample CSV with the columns an import type expects (required ones end in *). With account_id, transaction imports drop the account column."),
       c.definition("start_import", config.merge(upload).merge(type: { type: "string", enum: Import::TYPES - [ "PdfImport", "SureImport" ] }), required: %w[type upload_token]),
       c.definition("configure_import", import.merge(config), required: [ "import_id" ]),
       c.definition("select_qif_categories", import.merge(categories: { type: "array", maxItems: 100, items: c::STRING }, tags: { type: "array", maxItems: 100, items: c::STRING }), required: %w[import_id categories tags]),
       c.definition("apply_import_template", import.merge(template_id: c::ID), required: %w[import_id template_id]),
-      c.definition("list_import_rows", c::PAGE.merge(import), required: [ "import_id" ], read: true),
+      c.definition("list_import_rows", c::PAGE.merge(import).merge(only_invalid: c::BOOLEAN), required: [ "import_id" ], read: true),
       c.definition("update_import_row", import.merge(row_id: c::ID, values: { type: "object", properties: row, additionalProperties: false }), required: %w[import_id row_id values]),
       c.definition("list_import_mappings", c::PAGE.merge(import), required: [ "import_id" ], read: true),
       c.definition("update_import_mapping", import.merge(mapping_id: c::ID, mappable_id: c::ID, create_when_empty: c::BOOLEAN, value: c::STRING), required: %w[import_id mapping_id]),

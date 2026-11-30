@@ -52,8 +52,20 @@ module Api::ReportingOperations
     period, accounts = report_period(args), report_accounts(args)
     statement = IncomeStatement.new(family, user: user, accounts: accounts)
     categories = statement.net_category_totals(period: period)
-    serialize = ->(rows) { rows.sort_by { |row| -row.total.to_d }.map { |row| { category_id: row.category.id, name: row.category.name, amount: row.total.to_d.to_s("F"), weight: row.weight } } }
-    report_envelope(period, accounts).merge(income: serialize.call(categories.net_income_categories), expenses: serialize.call(categories.net_expense_categories),
+    # Subcategories keep their gross amount on the parent's side of the report.
+    children = ->(totals) do
+      totals.category_totals.select { |row| row.category.subcategory? && row.total.to_d.positive? }.group_by { |row| row.category.parent_id }
+    end
+    expense_children, income_children = children.call(statement.expense_totals(period: period)), children.call(statement.income_totals(period: period))
+    serialize = ->(rows, subcategories) do
+      rows.sort_by { |row| -row.total.to_d }.map do |row|
+        subs = subcategories.fetch(row.category.id, []).sort_by { |sub| -sub.total.to_d }
+        { category_id: row.category.id, name: row.category.name, amount: row.total.to_d.to_s("F"), weight: row.weight,
+          subcategories: subs.map { |sub| { category_id: sub.category.id, name: sub.category.name, amount: sub.total.to_d.to_s("F") } } }
+      end
+    end
+    report_envelope(period, accounts).merge(income: serialize.call(categories.net_income_categories, income_children),
+      expenses: serialize.call(categories.net_expense_categories, expense_children),
       total_income: categories.total_net_income.to_d.to_s("F"), total_expenses: categories.total_net_expense.to_d.to_s("F"))
   end
 
@@ -341,19 +353,35 @@ module Api::ReportingOperations
     period, accounts = report_period(args), report_accounts(args, include_tax_advantaged: true)
     statement = InvestmentStatement.new(family, user: user, accounts: accounts)
     managed = statement.roboadvisor_accounts.map do |record|
-      { account_id: record.id, tax_treatment: record.tax_treatment,
-        period_return: financial_json(statement.roboadvisor_account_period_return(record, period: period)) }
+      { account_id: record.id, name: record.name, tax_treatment: record.tax_treatment,
+        period_return: financial_json(statement.roboadvisor_account_period_return(record, period: period)),
+        total_return_trend: financial_json(statement.roboadvisor_account_return_trend(record)&.as_json) }
     end
-    report_envelope(period, accounts).merge(totals: financial_json(statement.totals(period: period).to_h),
+    managed_totals = if managed.any?
+      { portfolio_value: financial_json(statement.roboadvisor_portfolio_value_money),
+        period_contributions: financial_json(statement.roboadvisor_period_contributions(period: period)),
+        period_withdrawals: financial_json(statement.roboadvisor_period_withdrawals(period: period)),
+        period_return: financial_json(statement.roboadvisor_period_return(period: period)),
+        total_return_trend: financial_json(statement.roboadvisor_total_return_trend&.as_json) }
+    end
+    report_envelope(period, accounts).merge(totals: financial_json(statement.totals(period: period).to_h), managed_totals: managed_totals,
       portfolio_value: financial_json(statement.portfolio_value_money), cash: financial_json(statement.cash_balance_money),
       holdings: financial_json(statement.holdings_value_money), unrealized_gains: financial_json(statement.unrealized_gains_money),
-      return_trend: financial_json(statement.period_return_trend(period: period).as_json), managed_accounts: managed)
+      return_trend: financial_json(statement.period_return_trend(period: period).as_json), managed_accounts: managed,
+      top_holdings: statement.top_holdings(limit: 5).map { |row| report_holding_json(row) })
   end
 
   def get_net_worth(_args)
     statement = BalanceSheet.new(family, user: user)
+    groups = ->(classification) do
+      classification.account_groups.filter_map do |group|
+        total = group.total.to_d
+        { key: group.key, name: group.name, color: group.color, total: total.to_s("F"), accounts_count: group.accounts.size } unless total.zero?
+      end
+    end
     { currency: family.currency, net_worth: financial_json(statement.net_worth_money), assets: financial_json(statement.assets.total_money),
-      liabilities: financial_json(statement.liabilities.total_money), freshness: report_freshness(access.accounts) }
+      liabilities: financial_json(statement.liabilities.total_money), asset_groups: groups.call(statement.assets),
+      liability_groups: groups.call(statement.liabilities), freshness: report_freshness(access.accounts) }
   end
 
   def get_net_worth_series(args)
@@ -379,6 +407,42 @@ module Api::ReportingOperations
       end
     end
     { content_type: "text/csv", csv: csv, pagination: data[:pagination], denomination: "original ledger currency; positive amounts are outflows" }
+  end
+
+  # Income, expenses and transfers grouped by category (with subcategories and
+  # their largest entries) and managed portfolio movements, as the classic
+  # reports' transactions breakdown.
+  def get_transactions_breakdown(args)
+    period, accounts = report_period(args), report_accounts(args)
+    breakdown = Reports::TransactionsBreakdown.new(family, user: user, period: period, accounts: accounts,
+      adjust_shared_expenses: args.fetch("adjust_shared_expenses", false))
+    groups = breakdown.groups(sort_by: args.fetch("sort_by", "amount"), sort_direction: args.fetch("sort_direction", "desc")).map { |row| breakdown_group_json(row) }
+    totals = %w[income expense transfer].index_with { |type| groups.select { |row| row[:type] == type }.sum(BigDecimal("0")) { |row| row[:total].to_d }.to_s("F") }
+    report_envelope(period, accounts).merge(groups: groups, totals: totals,
+      valuations: breakdown.valuations.map { |row| { account_id: row[:account].id, name: row[:account].name, amount: financial_json(row[:amount]) } })
+  end
+
+  # Every movement behind one row of the transactions breakdown (a category,
+  # transfer pair or built-in bucket, or one of its subcategories), newest
+  # first, with the same amounts the row adds up. Empty when the period has no
+  # such row.
+  def get_transactions_breakdown_entries(args)
+    period, accounts = report_period(args), report_accounts(args)
+    limit = args.fetch("limit", 200)
+    breakdown = Reports::TransactionsBreakdown.new(family, user: user, period: period, accounts: accounts,
+      adjust_shared_expenses: args.fetch("adjust_shared_expenses", false))
+    records = breakdown.group_entries(key: args.fetch("group_key"), type: args.fetch("type"), subcategory_id: args["subcategory_id"]) || []
+    report_envelope(period, accounts).merge(
+      group_key: args.fetch("group_key"), type: args.fetch("type"), subcategory_id: args["subcategory_id"],
+      count: records.length, total: records.sum(BigDecimal("0")) { |record| record[:amount].to_d }.to_s("F"),
+      truncated: records.length > limit, entries: records.first(limit).map { |record| breakdown_entry_json(record) })
+  end
+
+  # The classic reports' monthly CSV: one row per category and a column per month.
+  def export_transactions_breakdown(args)
+    period, accounts = report_period(args), report_accounts(args)
+    breakdown = Reports::TransactionsBreakdown.new(family, user: user, period: period, accounts: accounts)
+    { content_type: "text/csv", filename: breakdown.csv_filename, csv: breakdown.to_csv }
   end
 
   def get_account_forecast(args)
@@ -462,7 +526,53 @@ module Api::ReportingOperations
       invalid!("Forecast has missing conversion data") if forecast.conversion_failures.positive?
       { start_date: forecast.start_date.iso8601, end_date: forecast.end_date.iso8601,
         current_balance: financial_json(forecast.current_balance), projected_monthly_savings: financial_json(forecast.projected_monthly_savings),
-        history_months: forecast.history_months, scheduled_event_count: forecast.scheduled_event_count, chart: financial_json(data) }
+        history_months: forecast.history_months, scheduled_event_count: forecast.scheduled_event_count, chart: financial_json(data),
+        ending_balances: %i[pessimistic normal optimistic].index_with { |scenario| financial_json(forecast.ending_balance(scenario)) },
+        historical_monthly_savings: financial_json(forecast.historical_monthly_savings),
+        scheduled_monthly_change: financial_json(forecast.scheduled_monthly_change),
+        irregular_reserve: financial_json(forecast.irregular_reserve), ignored_one_time_count: forecast.ignored_one_time_count }
+        .merge(forecast_investment_return(forecast))
+    end
+
+    # Only the wealth forecast models investment returns; nil when there is no
+    # investment history to estimate them from.
+    def forecast_investment_return(forecast)
+      return {} unless forecast.respond_to?(:investment_return_available?)
+      return { expected_investment_return: nil, expected_investment_return_equivalent: nil } unless forecast.investment_return_available?
+
+      { expected_investment_return: BigDecimal(forecast.expected_investment_return.to_s).round(6).to_s("F"),
+        expected_investment_return_equivalent: financial_json(forecast.expected_investment_return_equivalent) }
+    end
+
+    def breakdown_group_json(row)
+      transfer = row[:outflow_account] && row[:inflow_account]
+      { key: row[:category_id].to_s, type: row[:type], category_id: (row[:category_id] if row[:category_id].is_a?(String) && !transfer),
+        name: row[:category_name], color: row[:category_color], icon: row[:category_icon], total: row[:total].to_d.to_s("F"), count: row[:count],
+        transfer: (transfer ? { from: { account_id: row[:outflow_account].id, name: row[:outflow_account].name },
+          to: { account_id: row[:inflow_account].id, name: row[:inflow_account].name }, direction: row[:color_class] == "text-destructive" ? "out" : "in" } : nil),
+        subcategories: row[:subcategories].map do |sub|
+          { category_id: sub[:category_id], name: sub[:category_name], color: sub[:category_color], icon: sub[:category_icon],
+            total: sub[:total].to_d.to_s("F"), count: sub[:count],
+            entries: sub[:entries].map do |item|
+              { entry_id: item[:entry].id, date: item[:entry].date.iso8601, name: item[:entry].name, amount: item[:amount].to_d.to_s("F"),
+                account_name: item[:entry].account.name, merchant_name: item[:merchant]&.name }
+            end }
+        end }
+    end
+
+    def breakdown_entry_json(record)
+      entry, transaction, category, merchant = record[:entry], record[:transaction], record[:category], record[:merchant]
+      { entry_id: entry.id, transaction_id: transaction&.id, entryable_type: entry.entryable_type, date: entry.date.iso8601, name: entry.name,
+        amount: record[:amount].to_d.to_s("F"), account: { id: entry.account.id, name: entry.account.name },
+        merchant: (merchant && { id: merchant.id, name: merchant.name, logo_url: merchant.display_logo_url(family: family, proxy: true) }),
+        category: (category && { id: category.id, name: category.name, color: category.color, icon: category.lucide_icon }),
+        shared_expense: transaction&.shared_expense || false }
+    end
+
+    def report_holding_json(row)
+      percent = row.trend&.percent
+      { ticker: row.ticker, name: row.name, weight: row.weight.to_d.to_s("F"), value: financial_json(row.amount_money),
+        return_percent: (percent.to_d.to_s("F") if percent&.finite?) }
     end
 
     def report_percentage_change(previous, current)

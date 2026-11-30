@@ -74,7 +74,8 @@ module Api::PlanningOperations
   end
 
   def list_scheduled_payments(args)
-    paginate(family.scheduled_payments.accessible_by(user).order(:title, :id), args) { |record| schedule_json(record) }
+    scope = family.scheduled_payments.accessible_by(user).includes(loan: :account).order(:title, :id)
+    paginate(scope, args) { |record| schedule_json(record) }
   end
 
   def get_scheduled_payment(args)
@@ -87,10 +88,14 @@ module Api::PlanningOperations
     agenda = ScheduledPayment::Agenda.new(family: family, user: user, month: month.iso8601)
     rows = agenda.month_occurrences
     page, limit = args.fetch("page", 1), args.fetch("per_page", 25)
+    older = agenda.older_pending
     { month: month.iso8601, remaining_expenses: financial_json(agenda.remaining_expenses),
-      recurring_monthly_expenses: financial_json(agenda.recurring_monthly_expenses), active_count: agenda.active_count, pending_count: agenda.pending_count,
+      recurring_monthly_expenses: financial_json(agenda.recurring_monthly_expenses),
+      recurring_annual_expenses: financial_json(agenda.recurring_annual_expenses), active_count: agenda.active_count, pending_count: agenda.pending_count,
+      older_pending: { count: older.size, first_date: older.first&.scheduled_date&.iso8601 },
       data: rows.slice((page - 1) * limit, limit).to_a.map { |row| { scheduled_payment_id: row.scheduled_payment.id, scheduled_date: row.scheduled_date.iso8601,
-        occurrence_id: row.entry_id, status: row.status, amount: row.amount.to_d.to_s("F"), currency: row.currency } },
+        occurrence_id: row.entry_id, status: row.status, amount: row.amount.to_d.to_s("F"), currency: row.currency,
+        amount_estimated: row.amount_estimated?, overdue: row.overdue? } },
       pagination: { page: page, per_page: limit, total_count: rows.length, next_page: page * limit < rows.length ? page + 1 : nil } }
   end
 
@@ -342,8 +347,17 @@ module Api::PlanningOperations
       { date_override: args["confirm_date"] ? date(args["confirm_date"]) : nil, amount_override: amount }
     end
 
+    # loan_managed: the series pays a loan's instalment and only the loan's
+    # contract changes it (confirm/skip still work). writable mirrors the
+    # Agenda's own check, so clients can hide actions the server would refuse.
     def schedule_json(record)
-      financial_json(record.attributes.slice("id", "title", "account_id", "target_account_id", "category_id", "merchant_id", "frequency", "frequency_day", "payment_type", "start_date", "end_date", "next_run_date", "amount", "currency", "status", "auto_confirm", "amount_estimated", "shared_expense")).merge("tag_ids" => record.tag_ids)
+      financial_json(record.attributes.slice("id", "title", "account_id", "target_account_id", "category_id", "merchant_id", "frequency", "frequency_day", "payment_type", "start_date", "end_date", "next_run_date", "amount", "currency", "status", "auto_confirm", "amount_estimated", "shared_expense"))
+        .merge("tag_ids" => record.tag_ids, "loan_managed" => record.loan_managed?, "loan_account_id" => record.loan&.account&.id,
+          "writable" => schedule_agenda.writable?(record))
+    end
+
+    def schedule_agenda
+      @schedule_agenda ||= ScheduledPayment::Agenda.new(family: family, user: user)
     end
 
     def occurrence_json(record)

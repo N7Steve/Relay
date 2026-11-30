@@ -7,6 +7,7 @@ import {
   withViewTransitions,
 } from '@angular/router';
 import { routes } from './app.routes';
+import { onViewTransitionCreated, provideMotion } from './core/motion';
 import { csrfInterceptor, sessionExpiredInterceptor } from './core/session';
 
 export const appConfig: ApplicationConfig = {
@@ -16,8 +17,9 @@ export const appConfig: ApplicationConfig = {
       routes,
       withComponentInputBinding(),
       withInMemoryScrolling({ scrollPositionRestoration: 'top' }),
-      withViewTransitions({ skipInitialTransition: true }),
+      withViewTransitions({ skipInitialTransition: true, onViewTransitionCreated }),
     ),
+    provideMotion(),
     provideHttpClient(withFetch(), withInterceptors([csrfInterceptor, sessionExpiredInterceptor])),
   ],
 };

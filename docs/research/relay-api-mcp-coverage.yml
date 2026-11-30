@@ -171,10 +171,12 @@
       "tools": [
         "delete_household_contribution",
         "get_household",
+        "get_household_overview",
         "get_household_report",
         "list_household_contribution_candidates",
         "list_household_contributions",
         "record_household_contribution",
+        "record_suggested_household_contributions",
         "set_household_members",
         "set_transaction_household_split"
       ],
@@ -500,10 +502,14 @@
         "get_report_accounts",
         "get_shared_expenses",
         "get_spending_trend",
-        "get_tag_report"
+        "get_tag_report",
+        "get_transactions_breakdown",
+        "get_transactions_breakdown_entries",
+        "export_transactions_breakdown"
       ],
       "evidence": [
-        "test/controllers/api/v1/reporting_operations_test.rb"
+        "test/controllers/api/v1/reporting_operations_test.rb",
+        "test/controllers/api/v1/report_breakdown_operations_test.rb"
       ]
     },
     "RE-03": {
@@ -549,6 +555,7 @@
         "configure_import",
         "delete_import",
         "get_import",
+        "get_import_csv_template",
         "list_import_mappings",
         "list_import_rows",
         "list_imports",
@@ -562,7 +569,8 @@
         "update_import_row"
       ],
       "evidence": [
-        "test/controllers/api/v1/process_operations_test.rb"
+        "test/controllers/api/v1/process_operations_test.rb",
+        "test/controllers/api/v1/import_template_operations_test.rb"
       ]
     },
     "IM-02": {

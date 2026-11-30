@@ -18,6 +18,34 @@ module Api::HouseholdOperations
     invalid!(error.message)
   end
 
+  # The household page: wealth of the members, the lifetime balance of each
+  # member in the selected account, and the month's adjustments and expenses.
+  def get_household_overview(args)
+    period = report_period(args)
+    dashboard = Account::Household::Dashboard.new(user, period: period, account_id: args["account_id"])
+    accounts = dashboard.activity_accounts.select { |record| access.allowed?(record, :read) }
+    selected = dashboard.account if dashboard.account && accounts.include?(dashboard.account)
+    { currency: dashboard.currency, start_date: period.start_date.iso8601, end_date: period.end_date.iso8601,
+      account_id: selected&.id,
+      accounts: accounts.map { |record| { account_id: record.id, name: record.name, currency: record.currency, capabilities: access.account_capabilities(record) } },
+      wealth_accounts: dashboard.wealth_accounts?,
+      portfolio: household_converted { dashboard.portfolio&.transform_values { |money| money.amount.to_d.to_s("F") } },
+      history: household_converted { household_history_json(dashboard.history) },
+      lifetime: selected && household_converted { household_lifetime_json(dashboard.lifetime_report) },
+      adjustments: selected ? dashboard.adjustments.includes(:account, entryable: :tags).map { |entry| entry_json(entry) } : [],
+      expenses: selected ? household_expense_options(selected, period) : [] }
+  end
+
+  # Records every contribution of the period whose contributor is unambiguous:
+  # confirmed transfers from a member's own account, as common.
+  def record_suggested_household_contributions(args)
+    record = household_account(args.fetch("account_id"))
+    access.require_account!(record, :write)
+    recorded = HouseholdContribution.record_suggested!(record, period: report_period(args))
+    recorded.flat_map(&:legs).each { |transaction| transaction.entry.sync_account_later }
+    { recorded: recorded.size, contributions: recorded.map { |row| household_contribution_json(row.reload) } }
+  end
+
   def get_household_report(args)
     household_account(args.fetch("account_id")).household_report(period: report_period(args)).as_json
   end
@@ -98,12 +126,46 @@ module Api::HouseholdOperations
         capabilities: access.account_capabilities(record) }
     end
 
+    def household_converted
+      yield
+    rescue Money::ConversionError
+      nil
+    end
+
+    def household_history_json(series)
+      return unless series
+
+      trend = series.trend
+      amount = ->(value) { (value.is_a?(Money) ? value.amount : value).to_d.to_s("F") }
+      { start_date: series.start_date.iso8601, end_date: series.end_date.iso8601,
+        points: series.values.map { |point| { date: point.date.iso8601, value: amount.call(point.value) } },
+        trend: trend && { current: amount.call(trend.current), previous: amount.call(trend.previous), value: amount.call(trend.value),
+          percent: trend.percent.to_f.finite? ? trend.percent.to_f.round(1) : nil, favorable_direction: trend.favorable_direction } }
+    end
+
+    def household_lifetime_json(report)
+      shortfalls = report.common_fund_shortfalls
+      { start_date: report.period.start_date.iso8601, end_date: report.period.end_date.iso8601, currency: report.currency,
+        members: report.members.map do |member|
+          { user_id: member.user.id, name: member.user.display_name, contributed: member.contributed.to_d.to_s("F"),
+            withdrawn: member.withdrawn.to_d.to_s("F"), shortfall: shortfalls.fetch(member.user.id).to_d.to_s("F") }
+        end }
+    end
+
+    # Outflows of the period a specific contribution can fund (newest first).
+    def household_expense_options(record, period)
+      record.entries.where(entryable_type: "Transaction", excluded: false, date: period.start_date..period.end_date)
+        .where("entries.amount > 0").excluding_split_parents.includes(entryable: :transfer_as_outflow)
+        .order(date: :desc, id: :asc).lazy.select { |entry| Account::Household.expense?(entry) }.first(100)
+        .map { |entry| { transaction_id: entry.entryable_id, name: entry.name, date: entry.date.iso8601, amount: entry.amount.to_d.to_s("F"), currency: entry.currency } }
+    end
+
     def household_contribution_json(row)
       transfer = row.transfer
       source = transfer&.from_account
       transfer = nil unless source && access.allowed?(source, :read)
       { id: row.id, account_id: row.account_id, transaction_id: row.inflow_transaction_id, contributor_id: row.contributor_id,
-        contributor_name: row.contributor.display_name, purpose: row.purpose, notes: row.notes,
+        contributor_name: row.contributor.display_name, purpose: row.purpose, notes: row.notes, excluded: row.entry.excluded?,
         funded_transaction_id: row.funded_transaction_id, date: row.date.iso8601,
         amount: row.amount_money.amount.to_d.to_s("F"), currency: row.entry.currency,
         transfer_id: transfer&.id, source_transaction_id: transfer&.outflow_transaction_id,

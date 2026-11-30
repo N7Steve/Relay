@@ -266,6 +266,15 @@ class Api::V1::BaseController < ApplicationController
     end
     helper_method :api_access
 
+    # Flows that classic Relay keeps for a person in the browser (creating
+    # credentials, approving agent proposals) are open to the Relay web
+    # session only, never to API keys or OAuth tokens.
+    def require_web_session!
+      return if @authentication_method == :web_session
+
+      raise Api::Access::Forbidden, "This operation is only available from the Relay web app"
+    end
+
     def require_api_family_admin!
       raise Api::Access::Forbidden, "This family-wide operation requires a family administrator" unless api_access.family_admin?
     end

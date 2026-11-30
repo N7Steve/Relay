@@ -154,6 +154,82 @@ class Api::V1::RulesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "record_not_found", json_response["error"]
   end
 
+  test "counts the transactions a rule would change" do
+    get affected_count_api_v1_rule_url(@rule), headers: api_headers(@api_key)
+
+    assert_response :success
+    body = JSON.parse(response.body)
+    assert_equal @rule.id, body["rule_id"]
+    assert_equal @rule.affected_resource_count, body["count"]
+  end
+
+  test "counts the transactions all rules would change" do
+    get affected_count_api_v1_rules_url, headers: api_headers(@api_key)
+
+    assert_response :success
+    body = JSON.parse(response.body)
+    assert_equal @family.rules.count, body["rules_count"]
+    assert_equal Rule.total_affected_resource_count(@family.rules.to_a), body["count"]
+  end
+
+  test "applying a rule activates it and queues it overwriting locks by default" do
+    @rule.update!(active: false)
+
+    assert_enqueued_with(job: RuleJob, args: [ @rule, { ignore_attribute_locks: true } ]) do
+      post apply_api_v1_rule_url(@rule), headers: api_headers(write_key)
+    end
+
+    assert_response :accepted
+    assert @rule.reload.active?
+  end
+
+  test "applying a rule can respect locked attributes" do
+    assert_enqueued_with(job: RuleJob, args: [ @rule, { ignore_attribute_locks: false } ]) do
+      post apply_api_v1_rule_url(@rule, ignore_attribute_locks: false), headers: api_headers(write_key)
+    end
+
+    assert_response :accepted
+  end
+
+  test "apply all queues every rule of the family" do
+    assert_enqueued_with(job: ApplyAllRulesJob, args: [ @family ]) do
+      post apply_all_api_v1_rules_url, headers: api_headers(write_key)
+    end
+
+    assert_response :accepted
+  end
+
+  test "delete all removes only this family's rules" do
+    other_rule = other_family_rule
+
+    delete destroy_all_api_v1_rules_url, headers: api_headers(write_key)
+
+    assert_response :success
+    assert_equal 0, @family.rules.reload.count
+    assert Rule.exists?(other_rule.id)
+  end
+
+  test "rule writes require write scope" do
+    post apply_api_v1_rule_url(@rule), headers: api_headers(@api_key)
+    assert_response :forbidden
+
+    post apply_all_api_v1_rules_url, headers: api_headers(@api_key)
+    assert_response :forbidden
+
+    delete destroy_all_api_v1_rules_url, headers: api_headers(@api_key)
+    assert_response :forbidden
+    assert Rule.exists?(@rule.id)
+  end
+
+  test "cannot apply another family's rule" do
+    other_rule = other_family_rule(active: false)
+
+    post apply_api_v1_rule_url(other_rule), headers: api_headers(write_key)
+
+    assert_response :not_found
+    assert_not other_rule.reload.active?
+  end
+
   private
 
     def api_key_without_read_scope
@@ -170,5 +246,24 @@ class Api::V1::RulesControllerTest < ActionDispatch::IntegrationTest
 
     def api_headers(api_key)
       { "X-Api-Key" => api_key.plain_key }
+    end
+
+    def write_key
+      @write_key ||= ApiKey.create!(
+        user: @user,
+        name: "Test Write Key",
+        scopes: [ "read_write" ],
+        source: "mobile",
+        display_key: "test_write_#{SecureRandom.hex(8)}"
+      )
+    end
+
+    def other_family_rule(active: true)
+      other_family = Family.create!(name: "Other Family", currency: "USD", locale: "en")
+      other_family.rules.build(name: "Other", resource_type: "transaction", active: active).tap do |rule|
+        rule.conditions.build(condition_type: "transaction_name", operator: "like", value: "other")
+        rule.actions.build(action_type: "set_transaction_name", value: "Other")
+        rule.save!
+      end
     end
 end

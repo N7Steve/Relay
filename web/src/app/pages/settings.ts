@@ -1,184 +1,305 @@
-import { Component, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { errorMessage } from '../core/api';
+import { Component, ElementRef, computed, effect, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { map } from 'rxjs';
 import { classicUrl } from '../core/classic';
-import { type Preferences, Phase3, type SecurityStatus } from '../core/phase3';
 import { Session } from '../core/session';
-import { THEME_LABELS, Theme, type ThemeChoice } from '../core/theme';
 import { Icon } from '../shared/icon';
+import { ImportsPage } from './imports';
+import { RulesPage } from './rules';
+import { PreferencesSection, ProfileSection } from './settings/account';
+import { CategoriesSection, MerchantsSection, TagsSection } from './settings/catalog';
+import { DataSection } from './settings/data';
+import { ChangelogSection, FeedbackSection, GuidesSection } from './settings/help';
+import { HostingSection } from './settings/hosting';
+import { DebugSection, HealthSection, JobsSection } from './settings/instance-system';
+import { InstanceUsersSection } from './settings/instance-users';
+import { FamilySection, MembersSection } from './settings/family';
+import { SecuritySection } from './settings/security';
+import { StatementsSection } from './settings/statements';
+import { AccountsSection, SystemSection } from './settings/system';
+import { type Tone, toneVar } from './settings/ui';
 
-const LINKS: { label: string; path: string }[] = [
-  { label: 'Perfil, familia y miembros', path: '/settings/profile' },
-  { label: 'Seguridad, MFA y passkeys', path: '/settings/security' },
-  { label: 'Categorías', path: '/categories' },
-  { label: 'Etiquetas', path: '/tags' },
-  { label: 'Comercios', path: '/family_merchants' },
-  { label: 'Claves de API', path: '/settings/api_keys' },
-  { label: 'Apariencia y preferencias', path: '/settings/preferences' },
-  { label: 'Exportaciones y copias', path: '/family_exports' },
+export type SettingsSection =
+  | 'profile'
+  | 'preferences'
+  | 'security'
+  | 'family'
+  | 'members'
+  | 'categories'
+  | 'tags'
+  | 'merchants'
+  | 'accounts'
+  | 'system'
+  | 'data'
+  | 'rules'
+  | 'imports'
+  | 'statements'
+  | 'hosting'
+  | 'users'
+  | 'health'
+  | 'jobs'
+  | 'debug'
+  | 'guides'
+  | 'changelog'
+  | 'feedback';
+
+export interface SettingsItem {
+  id: SettingsSection;
+  label: string;
+  icon: string;
+  tone: Tone;
+  /** Who sees it, as classic settings_helper.rb: family administrators, or instance super administrators. */
+  access?: 'admin' | 'super_admin';
+}
+
+/** The settings menu. Each section has its own colour, repeated in its header. */
+export const SETTINGS_GROUPS: { label: string; items: SettingsItem[] }[] = [
+  {
+    label: 'Tu cuenta',
+    items: [
+      { id: 'profile', label: 'Perfil', icon: 'user', tone: 'indigo' },
+      { id: 'preferences', label: 'Preferencias', icon: 'palette', tone: 'violet' },
+      { id: 'security', label: 'Seguridad', icon: 'shield-check', tone: 'green' },
+    ],
+  },
+  {
+    label: 'Hogar',
+    items: [
+      { id: 'family', label: 'General', icon: 'house', tone: 'orange' },
+      { id: 'members', label: 'Miembros', icon: 'users', tone: 'blue' },
+    ],
+  },
+  {
+    label: 'Organización',
+    items: [
+      { id: 'categories', label: 'Categorías', icon: 'shapes', tone: 'violet' },
+      { id: 'tags', label: 'Etiquetas', icon: 'tags', tone: 'red' },
+      { id: 'merchants', label: 'Comercios', icon: 'store', tone: 'yellow' },
+    ],
+  },
+  {
+    label: 'Automatización',
+    items: [
+      { id: 'rules', label: 'Reglas', icon: 'workflow', tone: 'indigo' },
+      { id: 'imports', label: 'Importaciones', icon: 'file-up', tone: 'blue' },
+    ],
+  },
+  {
+    label: 'Cuentas y datos',
+    items: [
+      { id: 'accounts', label: 'Cuentas', icon: 'wallet', tone: 'blue' },
+      { id: 'system', label: 'Conexiones y sistema', icon: 'landmark', tone: 'gray' },
+      { id: 'data', label: 'Copias y exportación', icon: 'database', tone: 'green' },
+      { id: 'statements', label: 'Bóveda de extractos', icon: 'archive', tone: 'orange', access: 'admin' },
+    ],
+  },
+  {
+    label: 'Servidor',
+    items: [
+      { id: 'hosting', label: 'Self-hosting', icon: 'server', tone: 'gray', access: 'admin' },
+      { id: 'users', label: 'Usuarios', icon: 'users', tone: 'indigo', access: 'super_admin' },
+      { id: 'health', label: 'Salud del sistema', icon: 'heart-pulse', tone: 'red', access: 'super_admin' },
+      { id: 'jobs', label: 'Trabajos en segundo plano', icon: 'list-checks', tone: 'green', access: 'super_admin' },
+      { id: 'debug', label: 'Depuración', icon: 'bug', tone: 'gray', access: 'super_admin' },
+    ],
+  },
+  {
+    label: 'Ayuda',
+    items: [
+      { id: 'guides', label: 'Guías', icon: 'book-open', tone: 'blue' },
+      { id: 'changelog', label: 'Novedades', icon: 'box', tone: 'violet' },
+      { id: 'feedback', label: 'Sugerencias', icon: 'megaphone', tone: 'orange' },
+    ],
+  },
 ];
 
+/** Whether a user with this role sees the item (admin includes super_admin, as User#admin? in Relay). */
+export function canSee(item: SettingsItem, role: string | null | undefined): boolean {
+  if (item.access === 'super_admin') return role === 'super_admin';
+  if (item.access === 'admin') return role === 'admin' || role === 'super_admin';
+  return true;
+}
+
+/** The menu for a role: hidden items removed, empty groups dropped. */
+export function visibleGroups(role: string | null | undefined): { label: string; items: SettingsItem[] }[] {
+  return SETTINGS_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => canSee(item, role)) })).filter((group) => group.items.length);
+}
+
+const SECTIONS = new Set<string>(SETTINGS_GROUPS.flatMap((group) => group.items.map((item) => item.id)));
+
+/** Section named in ?section=, or the profile. */
+export function settingsSection(value: string | null | undefined): SettingsSection {
+  return value && SECTIONS.has(value) ? (value as SettingsSection) : 'profile';
+}
+
+/**
+ * Settings, full width like classic Relay: a section menu (a column on
+ * desktop, scrolling tabs on phones) and one panel per section. The section
+ * lives in the URL (?section=); /rules and /imports redirect here.
+ */
 @Component({
   selector: 'relay-settings',
-  imports: [FormsModule, Icon],
+  imports: [
+    Icon,
+    AccountsSection,
+    SystemSection,
+    ProfileSection,
+    PreferencesSection,
+    SecuritySection,
+    FamilySection,
+    MembersSection,
+    CategoriesSection,
+    TagsSection,
+    MerchantsSection,
+    DataSection,
+    RulesPage,
+    ImportsPage,
+    StatementsSection,
+    HostingSection,
+    InstanceUsersSection,
+    HealthSection,
+    JobsSection,
+    DebugSection,
+    GuidesSection,
+    ChangelogSection,
+    FeedbackSection,
+  ],
+  styles: `
+    :host { gap: 0 !important; }
+    /* The page scrolls in the shell's .main column: keep its scrollbar slot reserved so
+       switching between a short and a long section never changes the content width. */
+    ::ng-deep .full-page .main { scrollbar-gutter: stable; }
+    .layout { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 36px; align-items: start; }
+    .menu {
+      position: sticky; top: 16px; display: flex; flex-direction: column; gap: 20px; max-height: calc(100dvh - 96px);
+      overflow-y: auto; padding: 4px 4px 16px 0; scrollbar-width: thin;
+    }
+    .menu-title { display: flex; flex-direction: column; gap: 12px; padding: 0 8px; }
+    .menu-title h1 { font-size: 24px; font-weight: var(--font-weight-semibold); letter-spacing: -0.02em; }
+    .who { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px; margin: 0 -8px; border-radius: 12px;
+      background-color: var(--color-container); box-shadow: var(--shadow-border-xs); }
+    .who-avatar { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 999px; font-size: 13px;
+      font-weight: var(--font-weight-semibold); color: var(--color-white);
+      background-image: linear-gradient(135deg, var(--color-indigo-500), var(--color-violet-500)); }
+    .who-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 1.3; }
+    .who-text strong { font-weight: var(--font-weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .who-text small { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .menu-group { display: flex; flex-direction: column; gap: 1px; }
+    .menu-label { padding: 0 8px 6px; font-size: 11px; font-weight: var(--font-weight-semibold); color: var(--text-subdued);
+      text-transform: uppercase; letter-spacing: 0.08em; }
+    .menu-item { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border: 0; border-radius: 9px; font-size: 14px; text-align: left;
+      color: var(--text-secondary); background-color: transparent; cursor: pointer; white-space: nowrap; text-decoration: none;
+      transition: background-color 120ms ease, color 120ms ease; }
+    .menu-icon { display: grid; place-items: center; flex-shrink: 0; width: 26px; height: 26px; border-radius: 7px; font-size: 15px;
+      color: var(--text-secondary); background-color: var(--color-surface-inset); transition: inherit; }
+    .menu-item:hover { color: var(--text-primary); background-color: var(--color-surface-hover); }
+    .menu-item:hover .menu-icon { color: var(--tone); }
+    .menu-item[aria-current='page'] { color: var(--text-primary); font-weight: var(--font-weight-medium); background-color: var(--color-container);
+      box-shadow: var(--shadow-border-xs); }
+    .menu-item[aria-current='page'] .menu-icon { color: var(--color-white); background-color: var(--tone); }
+    .menu-classic { display: flex; align-items: center; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--border-primary);
+      font-size: 13px; color: var(--text-secondary); text-decoration: none; }
+    .menu-classic:hover { color: var(--text-primary); }
+    .settings-panel { display: flex; flex-direction: column; gap: 20px; min-width: 0; max-width: 1080px; padding-top: 2px; }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .menu { position: static; max-height: none; flex-direction: row; align-items: center; gap: 4px; overflow-x: auto; margin: 0 -16px;
+        padding: 0 16px 4px; scrollbar-width: none; }
+      .menu::-webkit-scrollbar { display: none; }
+      .menu-title, .menu-label, .menu-classic { display: none; }
+      .menu-group { flex-direction: row; gap: 4px; }
+      .menu-item { padding: 4px 12px 4px 4px; border-radius: 999px; background-color: var(--color-surface-inset); }
+      .menu-icon { width: 24px; height: 24px; border-radius: 999px; }
+    }
+  `,
   template: `
-    <header class="page-header">
-      <div>
-        <p class="eyebrow">{{ session.user()?.email }}</p>
-        <h1>Ajustes</h1>
-      </div>
-    </header>
-
-    @if (error(); as message) {
-      <p class="alert alert--error" role="alert">{{ message }}</p>
-    }
-    @if (notice(); as message) {
-      <p class="alert alert--ok" role="status">{{ message }}</p>
-    }
-
-    <div class="grid-2">
-      <section class="card">
-        <header class="card-header"><h2>Perfil</h2></header>
-        <form class="stack" (ngSubmit)="saveProfile()">
-          <label class="field">
-            <span>Nombre</span>
-            <input name="first_name" [(ngModel)]="firstName" autocomplete="given-name" />
-          </label>
-          <label class="field">
-            <span>Apellidos</span>
-            <input name="last_name" [(ngModel)]="lastName" autocomplete="family-name" />
-          </label>
-          <button type="submit" class="button button--primary" [disabled]="busy()">Guardar perfil</button>
-        </form>
-      </section>
-
-      <section class="card">
-        <header class="card-header"><h2>Preferencias</h2></header>
-        @if (preferences(); as prefs) {
-          <div class="stack">
-            <fieldset class="field">
-              <legend>Tema (para Relay clásico y Relay web)</legend>
-              <div class="segmented segmented--small" role="radiogroup" aria-label="Tema">
-                @for (option of themes; track option) {
-                  <button type="button" role="radio" [attr.aria-checked]="prefs.theme === option"
-                    [class.active]="prefs.theme === option" [disabled]="busy()" (click)="setTheme(option)">{{ themeLabel(option) }}</button>
-                }
-              </div>
-            </fieldset>
-            <label class="toggle">
-              <input type="checkbox" [checked]="prefs.preview_features_enabled" [disabled]="busy()"
-                (change)="setPreview($any($event.target).checked)" />
-              <span>
-                <strong>Funciones en vista previa</strong>
-                <small class="muted">Activa Objetivos y otras secciones en pruebas.</small>
-              </span>
-            </label>
+    <div class="layout">
+      <nav class="menu" aria-label="Secciones de ajustes">
+        <div class="menu-title">
+          <h1>Ajustes</h1>
+          <div class="who">
+            <span class="who-avatar" aria-hidden="true">{{ session.user()?.initials }}</span>
+            <span class="who-text">
+              <strong>{{ session.user()?.display_name }}</strong>
+              <small>{{ session.user()?.email }}</small>
+            </span>
           </div>
-        } @else {
-          <p class="skeleton skeleton-row">&nbsp;</p>
+        </div>
+        @for (group of groups(); track group.label) {
+          <div class="menu-group" role="list" [attr.aria-label]="group.label">
+            <span class="menu-label">{{ group.label }}</span>
+            @for (item of group.items; track item.id) {
+              <button type="button" role="listitem" class="menu-item" [style.--tone]="tone(item.tone)"
+                [attr.aria-current]="section() === item.id ? 'page' : null" (click)="open(item.id)">
+                <span class="menu-icon"><relay-icon [name]="item.icon" /></span>{{ item.label }}
+              </button>
+            }
+          </div>
         }
-      </section>
+        <a class="menu-classic" [href]="classic">Ajustes en Relay clásico <relay-icon name="external-link" /></a>
+      </nav>
 
-      <section class="card">
-        <header class="card-header"><h2>Seguridad</h2></header>
-        @if (security(); as status) {
-          <ul class="checklist checklist--single">
-            <li [class.done]="status.mfa_enabled"><span class="check" aria-hidden="true">{{ status.mfa_enabled ? '✓' : '·' }}</span>Verificación en dos pasos {{ status.mfa_enabled ? 'activada' : 'desactivada' }}</li>
-            <li [class.done]="status.passkey_count > 0"><span class="check" aria-hidden="true">{{ status.passkey_count ? '✓' : '·' }}</span>{{ status.passkey_count }} passkeys</li>
-            <li class="done"><span class="check" aria-hidden="true">✓</span>{{ status.sessions }} sesiones abiertas</li>
-            <li><span class="check" aria-hidden="true">·</span>{{ status.active_api_keys }} claves de API activas</li>
-          </ul>
-          <p class="muted small">Los cambios de seguridad se hacen en Relay clásico, que pide confirmación en el navegador.</p>
-        } @else {
-          <p class="skeleton skeleton-row">&nbsp;</p>
+      <div class="settings-panel">
+        @switch (section()) {
+          @case ('profile') { <relay-settings-profile /> }
+          @case ('preferences') { <relay-settings-preferences /> }
+          @case ('security') { <relay-settings-security /> }
+          @case ('family') { <relay-settings-family /> }
+          @case ('members') { <relay-settings-members /> }
+          @case ('categories') { <relay-settings-categories /> }
+          @case ('tags') { <relay-settings-tags /> }
+          @case ('merchants') { <relay-settings-merchants /> }
+          @case ('rules') { <relay-rules /> }
+          @case ('imports') { <relay-imports /> }
+          @case ('accounts') { <relay-settings-accounts /> }
+          @case ('system') { <relay-settings-system /> }
+          @case ('data') { <relay-settings-data /> }
+          @case ('statements') { <relay-settings-statements /> }
+          @case ('hosting') { <relay-settings-hosting /> }
+          @case ('users') { <relay-settings-instance-users /> }
+          @case ('health') { <relay-settings-health /> }
+          @case ('jobs') { <relay-settings-jobs /> }
+          @case ('debug') { <relay-settings-debug /> }
+          @case ('guides') { <relay-settings-guides /> }
+          @case ('changelog') { <relay-settings-changelog /> }
+          @case ('feedback') { <relay-settings-feedback /> }
         }
-      </section>
-
-      <section class="card">
-        <header class="card-header"><h2>Más ajustes</h2></header>
-        <nav class="link-list" aria-label="Ajustes en Relay clásico">
-          @for (link of links; track link.path) {
-            <a [href]="classicUrl(link.path)">{{ link.label }}<relay-icon name="external" /></a>
-          }
-        </nav>
-      </section>
+      </div>
     </div>
   `,
 })
 export class SettingsPage {
-  private readonly phase3 = inject(Phase3);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   protected readonly session = inject(Session);
-  private readonly theme = inject(Theme);
-  protected readonly preferences = signal<Preferences | null>(null);
-  protected readonly security = signal<SecurityStatus | null>(null);
-  protected readonly busy = signal(false);
-  protected readonly error = signal<string | null>(null);
-  protected readonly notice = signal<string | null>(null);
-  protected readonly themes: ThemeChoice[] = ['light', 'dark', 'relay', 'system'];
-  protected readonly links = LINKS;
-  protected readonly classicUrl = classicUrl;
-  protected firstName = '';
-  protected lastName = '';
+  protected readonly groups = computed(() => visibleGroups(this.session.user()?.role));
+  protected readonly classic = classicUrl('/settings/profile');
+  protected readonly tone = toneVar;
+  private readonly param = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('section'))));
+  /** The section in the URL, or the profile when it does not exist or is not for this user. */
+  protected readonly section = computed(() => {
+    const section = settingsSection(this.param());
+    const item = SETTINGS_GROUPS.flatMap((group) => group.items).find((entry) => entry.id === section);
+    return item && canSee(item, this.session.user()?.role) ? section : 'profile';
+  });
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
-    void this.load();
-  }
-
-  protected themeLabel(choice: ThemeChoice): string {
-    return THEME_LABELS[choice];
-  }
-
-  protected async saveProfile(): Promise<void> {
-    await this.run('Perfil guardado', async () => {
-      const profile = await this.phase3.updateProfile({ first_name: this.firstName.trim(), last_name: this.lastName.trim() });
-      this.firstName = profile.first_name ?? '';
-      this.lastName = profile.last_name ?? '';
-      await this.session.refresh();
+    // A new section starts at the top, like a new page (the shell's .main column scrolls, not the window).
+    let previous: SettingsSection | null = null;
+    effect(() => {
+      const section = this.section();
+      if (previous !== null && previous !== section) this.host.nativeElement.closest('.main')?.scrollTo({ top: 0 });
+      previous = section;
     });
   }
 
-  protected async setTheme(choice: ThemeChoice): Promise<void> {
-    await this.run('Tema actualizado', async () => {
-      this.preferences.set(await this.phase3.updatePreferences({ theme: choice }));
-      this.theme.followAccount();
-      await this.session.refresh();
+  protected open(section: SettingsSection): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { section: section === 'profile' ? null : section },
+      replaceUrl: true,
     });
-  }
-
-  protected async setPreview(enabled: boolean): Promise<void> {
-    await this.run(enabled ? 'Vista previa activada' : 'Vista previa desactivada', async () => {
-      this.preferences.set(await this.phase3.updatePreferences({ preview_features_enabled: enabled }));
-      await this.session.refresh();
-    });
-  }
-
-  private async load(): Promise<void> {
-    try {
-      const [profile, preferences, security] = await Promise.all([
-        this.phase3.profile(),
-        this.phase3.preferences(),
-        this.phase3.security(),
-      ]);
-      this.firstName = profile.first_name ?? '';
-      this.lastName = profile.last_name ?? '';
-      this.preferences.set(preferences);
-      this.security.set(security);
-    } catch (err) {
-      this.error.set(errorMessage(err));
-    }
-  }
-
-  private async run(success: string, action: () => Promise<void>): Promise<void> {
-    this.busy.set(true);
-    this.error.set(null);
-    this.notice.set(null);
-    try {
-      await action();
-      this.notice.set(success);
-    } catch (err) {
-      this.error.set(errorMessage(err));
-    } finally {
-      this.busy.set(false);
-    }
   }
 }

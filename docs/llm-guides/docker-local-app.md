@@ -21,6 +21,7 @@ También se puede usar PowerShell:
 .\bin\app-docker.ps1 start -NoBrowser
 .\bin\app-docker.ps1 logs
 .\bin\app-docker.ps1 stop
+.\bin\app-docker.ps1 seed-web   # familia demo para Relay web (docs/hosting/relay-web.md)
 ```
 
 El proyecto Compose se llama `relay-local`, con base `relay_local` y volúmenes

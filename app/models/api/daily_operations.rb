@@ -124,14 +124,19 @@ class Api::DailyOperations
 
   def update_account(args)
     record = account(args.fetch("account_id"), :write)
-    attributes = args.except("account_id", "idempotency_key", "balance").symbolize_keys
+    attributes = args.except("account_id", "idempotency_key", "balance", "treat_balance_as_available_credit").symbolize_keys
     validate_accountable_attributes!(record.accountable_type, args["accountable_attributes"])
-    if args.key?("balance")
-      result = record.set_current_balance(decimal(args["balance"]))
-      invalid!(result.error.to_s) unless result.success?
+    validate_address_attributes!(record, args.dig("accountable_attributes", "address_attributes"))
+    # The balance and the other fields are one form: they commit or roll back together.
+    Account.transaction do
+      if args.key?("balance") && decimal(args["balance"]) != record.balance
+        result = record.set_current_balance(decimal(args["balance"]))
+        invalid!(result.error.to_s) unless result.success?
+      end
+      record.update!(attributes)
+      record.lock_saved_attributes!
     end
-    record.update!(attributes)
-    record.lock_saved_attributes!
+    update_available_credit_setting!(record, args["treat_balance_as_available_credit"]) if args.key?("treat_balance_as_available_credit")
     record.sync_later
     account_json(record)
   end
@@ -520,6 +525,22 @@ class Api::DailyOperations
       allowed << "rate_changes" if type == "Loan"
       allowed << "address_attributes" if type == "Property"
       invalid!("Attributes do not belong to #{type}") if (attributes.keys - allowed).any?
+    end
+
+    # An address id must be the property's own: nested attributes would
+    # otherwise look it up across every address.
+    def validate_address_attributes!(record, attributes)
+      return unless attributes&.key?("id")
+      invalid!("Address does not belong to this property") unless record.accountable.is_a?(Property) && record.accountable.address&.id == attributes["id"]
+    end
+
+    # Enable Banking reports some credit cards' available credit as their
+    # balance; the account's own setting reinterprets it on the next sync.
+    def update_available_credit_setting!(record, value)
+      provider_account = record.provider_account_for("EnableBankingAccount") if record.accountable.is_a?(CreditCard)
+      invalid!("Only bank-linked credit cards have this setting") unless provider_account
+      provider_account.update!(treat_balance_as_available_credit: value)
+      provider_account.enable_banking_item.sync_later if provider_account.saved_change_to_treat_balance_as_available_credit?
     end
 
     def update_transfer_fees!(transfer, args)

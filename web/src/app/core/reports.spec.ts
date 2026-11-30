@@ -1,0 +1,90 @@
+import { changeLabel } from '../pages/reports';
+import { spreadLabels } from '../shared/report-charts';
+import { cumulativePaths, periodDays, periodFor, periodLabel, sankeyLayout, shiftPeriod } from './reports';
+
+describe('report periods', () => {
+  const today = new Date(2026, 10, 30);
+
+  it('builds the classic period types', () => {
+    expect(periodFor('monthly', today)).toEqual({ type: 'monthly', start: new Date(2026, 10, 1), end: new Date(2026, 10, 30) });
+    expect(periodFor('quarterly', today).start).toEqual(new Date(2026, 9, 1));
+    expect(periodFor('quarterly', today).end).toEqual(new Date(2026, 11, 31));
+    expect(periodFor('ytd', today).start).toEqual(new Date(2026, 0, 1));
+    expect(periodFor('last_6_months', today).start).toEqual(new Date(2026, 5, 1));
+  });
+
+  it('moves to previous and next periods', () => {
+    const march = shiftPeriod(periodFor('monthly', new Date(2026, 3, 10)), -1);
+    expect(march.start).toEqual(new Date(2026, 2, 1));
+    expect(march.end).toEqual(new Date(2026, 2, 31));
+    const quarter = shiftPeriod(periodFor('quarterly', today), -1);
+    expect(quarter.start).toEqual(new Date(2026, 6, 1));
+    expect(quarter.end).toEqual(new Date(2026, 8, 30));
+    const custom = shiftPeriod({ type: 'custom', start: new Date(2026, 10, 1), end: new Date(2026, 10, 10) }, 1);
+    expect(custom.start).toEqual(new Date(2026, 10, 11));
+    expect(periodDays(custom)).toBe(10);
+  });
+
+  it('labels periods in Spanish', () => {
+    expect(periodLabel(periodFor('monthly', today))).toBe('noviembre de 2026');
+    expect(periodLabel(periodFor('quarterly', today))).toBe('4.º trimestre 2026');
+  });
+
+  it('formats percentage changes', () => {
+    expect(changeLabel('12.34')).toBe('+12,3 %');
+    expect(changeLabel('-5')).toBe('−5 %');
+    expect(changeLabel(null)).toBeNull();
+  });
+});
+
+describe('sankeyLayout', () => {
+  it('places income left, the hub in the middle and expenses right', () => {
+    const node = (name: string, kind: string, value: string) => ({
+      id: name, name, kind, value, percentage: '0', category_id: null, color: null,
+    });
+    const layout = sankeyLayout(
+      [node('hub', 'cash_flow', '100'), node('Nómina', 'income', '100'), node('Casa', 'expense', '60'), node('Ahorro', 'surplus', '40')],
+      [
+        { source: 1, target: 0, value: '100', percentage: '100' },
+        { source: 0, target: 2, value: '60', percentage: '60' },
+        { source: 0, target: 3, value: '40', percentage: '40' },
+      ],
+      800,
+      300,
+      10,
+      0,
+    );
+    const byName = new Map(layout.nodes.map((item) => [item.node.name, item]));
+    expect(byName.get('Nómina')!.x).toBe(0);
+    expect(byName.get('Casa')!.x).toBe(790);
+    expect(byName.get('Casa')!.height).toBeCloseTo(180);
+    expect(byName.get('hub')!.height).toBeCloseTo(300);
+    expect(layout.links).toHaveLength(3);
+  });
+
+  it('returns nothing without a hub', () => {
+    expect(sankeyLayout([], [])).toEqual({ nodes: [], links: [] });
+  });
+});
+
+describe('cumulativePaths', () => {
+  it('scales both series on the same maximum', () => {
+    const paths = cumulativePaths(
+      [{ date: 'a', amount: '50' }, { date: 'b', amount: '100' }],
+      [{ date: 'a', amount: '20' }, { date: 'b', amount: '40' }],
+      100,
+      100,
+      0,
+    );
+    expect(paths.max).toBe(100);
+    expect(paths.current).toBe('M0.0,50.0 L100.0,0.0');
+    expect(paths.previous).toBe('M0.0,80.0 L100.0,60.0');
+  });
+});
+
+describe('spreadLabels', () => {
+  it('keeps labels apart and inside the box, preserving their order', () => {
+    expect(spreadLabels([100, 300], 40, 400)).toEqual([100, 300]);
+    expect(spreadLabels([390, 380, 385], 40, 400)).toEqual([380, 300, 340]);
+  });
+});

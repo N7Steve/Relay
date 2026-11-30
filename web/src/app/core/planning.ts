@@ -40,14 +40,22 @@ export interface AgendaOccurrence {
   status: OccurrenceStatus;
   amount: string;
   currency: string;
+  /** Newer servers only: the amount is an estimate (never once confirmed). */
+  amount_estimated?: boolean;
+  /** Newer servers only: open and dated before today. */
+  overdue?: boolean;
 }
 
 export interface Agenda {
   month: string;
   remaining_expenses: MoneyAmount[];
   recurring_monthly_expenses: MoneyAmount[];
+  /** Newer servers only. */
+  recurring_annual_expenses?: MoneyAmount[];
   active_count: number;
   pending_count: number;
+  /** Newer servers only: generated occurrences still pending from earlier months. */
+  older_pending?: { count: number; first_date: string | null };
   data: AgendaOccurrence[];
   pagination: Paged<unknown>['pagination'];
 }
@@ -70,66 +78,8 @@ export const FREQUENCY_LABELS: Record<string, string> = {
   yearly: 'Anual',
 };
 
-export const GOAL_STATUS_LABELS: Record<string, string> = {
-  on_track: 'En ritmo',
-  behind: 'Por detrás',
-  reached: 'Alcanzado',
-  no_target_date: 'Sin fecha objetivo',
-  funded: 'Completo',
-  depleted: 'Por reponer',
-  paused: 'En pausa',
-  completed: 'Completado',
-  archived: 'Archivado',
-};
-
 export function isOpen(status: OccurrenceStatus): boolean {
   return status === 'scheduled' || status === 'pending';
-}
-
-// ── Budgets ────────────────────────────────────────────────────
-
-export interface Budget {
-  id: string;
-  owner_id: string | null;
-  currency: string;
-  start_date: string;
-  end_date: string;
-  editable: boolean;
-  budgeted_spending: string | null;
-  expected_income: string | null;
-  actual_spending: string;
-  actual_income: string;
-  allocated_spending: string;
-  available_to_allocate: string;
-  available_to_spend: string;
-  total_rolled_over: string;
-}
-
-export interface BudgetAllocation {
-  id: string;
-  category_id: string | null;
-  name: string;
-  currency: string;
-  allocated: string;
-  actual: string;
-  rolled_over: string;
-  rollover_enabled: boolean;
-}
-
-// ── Goals ──────────────────────────────────────────────────────
-
-export interface Goal {
-  id: string;
-  name: string;
-  currency: string;
-  kind: string;
-  state: string;
-  status: string;
-  target_amount: string;
-  target_date: string | null;
-  balance: string;
-  consumed_amount: string;
-  progress_percent: number | string | null;
 }
 
 // ── Reports ────────────────────────────────────────────────────
@@ -200,38 +150,6 @@ export class Planning {
 
   skipOccurrence(paymentId: string, date: string): Promise<unknown> {
     return this.api.write('skip_scheduled_date', { scheduled_payment_id: paymentId, scheduled_date: date });
-  }
-
-  budgets(): Promise<Budget[]> {
-    return this.all<Budget>('list_budgets');
-  }
-
-  budget(id: string): Promise<Budget> {
-    return this.api.action('get_budget', { budget_id: id });
-  }
-
-  createBudget(month: Date, household = false): Promise<Budget> {
-    return this.api.write('create_budget', { month: isoDate(monthStart(month)), household });
-  }
-
-  allocations(budgetId: string): Promise<BudgetAllocation[]> {
-    return this.all<BudgetAllocation>('list_budget_allocations', { budget_id: budgetId });
-  }
-
-  updateAllocation(budgetId: string, allocationId: string, amount: string): Promise<unknown> {
-    return this.api.write('update_budget_allocation', {
-      budget_id: budgetId,
-      budget_category_id: allocationId,
-      amount,
-    });
-  }
-
-  updateBudget(budgetId: string, changes: { budgeted_spending?: string; expected_income?: string }): Promise<unknown> {
-    return this.api.write('update_budget', { budget_id: budgetId, ...changes });
-  }
-
-  goals(): Promise<Goal[]> {
-    return this.all<Goal>('list_goals');
   }
 
   monthlySummary(months: number, endMonth: Date): Promise<MonthlySummary> {
