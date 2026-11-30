@@ -1,0 +1,23 @@
+<%# locals: (report:) %>
+<%= render DS::Card.new(class: "gap-4") do %>
+  <div>
+    <h2 class="text-lg font-semibold text-primary"><%= t(".title") %></h2>
+    <p class="text-sm text-secondary"><%= t(".period") %></p>
+  </div>
+  <% if report %>
+    <%= render DS::Table.new(rows: report.members, inset: true, label: t(".title")) do |table| %>
+      <% table.with_column(t(".member"), row_header: true) { |member| member.user.display_name } %>
+      <% table.with_column(t(".contributed"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.contributed) } %>
+      <% table.with_column(t(".withdrawn"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.withdrawn) } %>
+      <% table.with_column(t(".status"), align: :right) do |member| %>
+        <% if member.balance.negative? %>
+          <span class="text-warning privacy-sensitive"><%= t(".owed", amount: household_money(report, -member.balance)) %></span>
+        <% else %>
+          <%= t(".up_to_date") %>
+        <% end %>
+      <% end %>
+    <% end %>
+  <% else %>
+    <p class="text-sm text-secondary"><%= t("households.show.missing_rates") %></p>
+  <% end %>
+<% end %>

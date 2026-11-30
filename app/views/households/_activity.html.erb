@@ -15,19 +15,6 @@
 
   <%= render DS::Card.new(class: "gap-4") do %>
     <div>
-      <h3 class="text-base font-medium text-primary"><%= t("account_households.show.members_title") %></h3>
-      <p class="text-xs text-secondary"><%= t("account_households.show.members_hint") %></p>
-    </div>
-    <%= render DS::Table.new(rows: report.members, inset: true, label: t("account_households.show.members_title")) do |table| %>
-      <% table.with_column(t("account_households.show.member"), row_header: true) { |member| member.user.display_name } %>
-      <% table.with_column(t("account_households.purposes.common"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.contributed_common) } %>
-      <% table.with_column(t("account_households.purposes.specific"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.contributed_specific) } %>
-      <% table.with_column(t("account_households.show.withdrawn"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.withdrawn) } %>
-    <% end %>
-  <% end %>
-
-  <%= render DS::Card.new(class: "gap-4") do %>
-    <div>
       <h3 class="text-base font-medium text-primary"><%= t("account_households.show.categories_title") %></h3>
       <p class="text-xs text-secondary"><%= t("account_households.show.categories_hint") %></p>
     </div>

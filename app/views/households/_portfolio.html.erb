@@ -2,11 +2,7 @@
 <%= render DS::Card.new(class: "gap-4") do %>
   <div class="flex flex-wrap items-start justify-between gap-4">
     <div>
-      <% partial = dashboard.portfolio_partial? %>
-      <h2 class="text-lg font-semibold text-primary"><%= t(partial ? ".partial_title" : ".title") %></h2>
-      <% if partial %>
-        <p class="mt-1 text-sm text-secondary"><%= t(".partial_hint") %></p>
-      <% end %>
+      <h2 class="text-lg font-semibold text-primary"><%= t(".title") %></h2>
       <% if portfolio %>
         <p class="mt-1 text-3xl font-semibold tabular-nums text-primary privacy-sensitive"><%= format_money(portfolio.fetch(:net)) %></p>
       <% else %>

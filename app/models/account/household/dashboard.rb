@@ -42,12 +42,14 @@ class Account::Household::Dashboard
     Balance::ChartSeriesBuilder.new(account_ids: account_ids, currency: currency, period: chart_period).balance_series
   end
 
-  def portfolio_partial?
-    member_wealth_scope.where.not(id: accessible_wealth_scope.select(:id)).exists?
-  end
-
   def wealth_accounts?
     wealth_accounts.any?
+  end
+
+  def lifetime_report
+    today = Date.current
+    first_date = account.entries.where(entryable_type: "Transaction", date: ..today).minimum(:date) || today
+    account.household_report(period: Period.custom(start_date: first_date, end_date: today))
   end
 
   def adjustments
@@ -68,19 +70,15 @@ class Account::Household::Dashboard
 
   private
     def wealth_accounts
-      @wealth_accounts ||= accessible_wealth_scope.to_a
+      @wealth_accounts ||= member_wealth_scope.to_a
     end
 
-    def accessible_wealth_scope
-      member_wealth_scope.where(id: @user.accessible_accounts.select(:id))
-    end
-
+    # Household membership grants access to the aggregate through this dashboard.
+    # Individual accounts still use their usual access rules.
     def member_wealth_scope
-      @member_wealth_scope ||= begin
-        member_ids = (account || accounts.first).household_members.select(:user_id)
-        shared_ids = AccountShare.where(user_id: member_ids, include_in_finances: true).select(:account_id)
-        scope = @user.family.accounts.visible.included_in_net_worth
-        scope.where(owner_id: member_ids).or(scope.where(id: shared_ids))
-      end
+      member_ids = (account || accounts.first).household_members.select(:user_id)
+      shared_ids = AccountShare.where(user_id: member_ids, include_in_finances: true).select(:account_id)
+      scope = @user.family.accounts.visible.included_in_net_worth
+      scope.where(owner_id: member_ids).or(scope.where(id: shared_ids))
     end
 end

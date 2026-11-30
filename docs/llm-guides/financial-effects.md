@@ -320,7 +320,10 @@ Dentro de cada categoría reparte los importes netos
 por peso y asigna las unidades mínimas restantes según los mayores restos. Las
 partes de las categorías suman exactamente el reparto total por persona.
 Hogar muestra las fracciones cuando una categoría tiene un reparto uniforme.
-La tabla mensual de aportaciones y retiradas presenta los movimientos registrados.
+La tabla de aportaciones y retiradas por persona acumula los movimientos desde
+el inicio de la cuenta hasta hoy. Si el balance de un integrante es negativo,
+muestra el importe que le falta por ingresar. El detalle editable de aportaciones
+se consulta por mes.
 
 Nada de esto cambia saldos, kinds, `budget_reportable`, patrimonio ni los totales
 de `IncomeStatement`: en los informes personales la aportación sigue siendo la
@@ -332,11 +335,11 @@ la pareja en cuentas personales. Los backups completos incluyen miembros,
 aportaciones y el reparto por movimiento.
 
 La barra lateral abre un panel de Hogar para miembros con acceso a una cuenta
-configurada. El patrimonio y su gráfica usan la unión de las cuentas visibles
-incluidas en el patrimonio personal de los integrantes de la cuenta seleccionada.
-Cada cuenta se cuenta una vez. Si el usuario solo puede leer una parte de esas
-cuentas, el panel identifica el patrimonio que puede ver. La actividad mensual
-se desglosa por cuenta y muestra los pagos hipotecarios del mes.
+configurada. El patrimonio y su gráfica agregan las cuentas incluidas en el
+patrimonio personal de los integrantes de la cuenta seleccionada, incluso cuando
+el usuario no tiene acceso directo a todas ellas. Cada cuenta se cuenta una vez
+y se excluyen las hipotecas. El panel muestra importes agregados. La actividad
+mensual se desglosa por cuenta y muestra los pagos hipotecarios del mes.
 
 ## Estado bancario de movimientos retirado (28 octubre 2026)
 

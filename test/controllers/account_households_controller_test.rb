@@ -35,18 +35,29 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     patch household_contribution_url(contribution), params: { household_contribution: { purpose: "specific", notes: "Special" } }
     assert_equal "specific", contribution.reload.purpose
 
+    personal = @admin.family.accounts.create!(name: "Jakob checking", owner: @member, balance: 500, currency: "USD", accountable: Depository.new)
+    last_month = Date.current.prev_month.beginning_of_month
+    Transfer::Creator.new(family: @admin.family, source_account_id: @account.id, destination_account_id: personal.id,
+      date: last_month, amount: 25).create
+
     get household_url
     assert_response :success
     assert_select "[aria-label='Contributions and withdrawals by member'] table" do
       assert_select "thead th" do |headers|
-        assert_equal [ "Member", "Common fund", "Specific expense", "Withdrawn" ], headers.map { |header| header.text.strip }
+        assert_equal [ "Member", "Contributed", "Withdrawn", "Status" ], headers.map { |header| header.text.strip }
       end
       assert_select "tbody tr", text: /#{Regexp.escape(@member.display_name)}/ do |rows|
-        assert_equal [ "$0.00", "$90.00", "$0.00" ], rows.sole.css("td").map { |cell| cell.text.strip }
+        assert_equal [ "$90.00", "$25.00", "Up to date" ], rows.sole.css("td").map { |cell| cell.text.strip }
       end
+      assert_select "tbody td", text: "$10.00 to deposit"
     end
     assert_select "[aria-label='Expenses by category'] tbody td", text: "1/3"
     assert_select "[aria-label='Expenses by category'] tbody td", text: "2/3"
+
+    get household_url(month: last_month.iso8601)
+    assert_select "[aria-label='Contributions and withdrawals by member'] tbody td", text: "$90.00"
+    assert_select "[aria-label='Contributions and withdrawals by member'] tbody td", text: "$10.00 to deposit"
+    assert_select "[aria-label='Expenses by category']", count: 0
 
     get reports_url
     assert_response :success
@@ -89,7 +100,7 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     assert @account.reload.household?
   end
 
-  test "the dashboard combines member wealth once within the viewer's permissions and excludes mortgages" do
+  test "the dashboard aggregates private member wealth once and excludes mortgages" do
     @admin.family.accounts.where.not(id: @account.id).update_all(exclude_from_reports: true)
     @account.update!(balance: 600)
     @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
@@ -111,15 +122,19 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
       date: Date.current, amount: 50).create
 
     sign_in @member
+    assert_not @member.accessible_accounts.exists?(personal.id)
     get household_url
     assert_response :success
     assert_select "[data-testid='household-dashboard']", text: /Monthly correction/
     assert_select "[data-testid='household-dashboard']", text: /Mortgage paid this month/
     assert_select "[data-testid='household-dashboard'] a[href=?]", account_path(mortgage), count: 0
-    assert_select "h2", text: "Visible net worth of household members"
+    assert_select "[data-testid='household-dashboard'] a[href=?]", account_path(personal), count: 0
+    assert_select "[data-testid='household-dashboard']", text: /Private personal savings/, count: 0
+    assert_select "h2", text: "Joint net worth"
+    assert_select "[data-testid='household-dashboard']", text: /\$1,200\.00/
     assert_select "[data-controller='time-series-chart']" do |elements|
       data = JSON.parse(elements.sole["data-time-series-chart-data-value"])
-      assert_equal [ 750, 1000 ], data.fetch("values").values_at(0, -1).map { |row| row.dig("value", "amount").to_i }
+      assert_equal [ 850, 1200 ], data.fetch("values").values_at(0, -1).map { |row| row.dig("value", "amount").to_i }
     end
 
     mortgage.share_with!(@member, permission: "read_only")

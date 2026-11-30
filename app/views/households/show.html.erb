@@ -10,6 +10,18 @@
 
   <% if @account %>
     <% period = @dashboard.period %>
+    <% if @dashboard.activity_accounts.many? %>
+      <nav class="flex flex-wrap gap-2" aria-label="<%= t(".accounts") %>">
+        <% @dashboard.activity_accounts.each do |account| %>
+          <% selected = account == @account %>
+          <%= render DS::Link.new(text: account.name, variant: selected ? "primary" : "outline",
+                href: household_path(account_id: account.id, month: period.start_date.iso8601), aria: { current: ("page" if selected) }) %>
+        <% end %>
+      </nav>
+    <% end %>
+
+    <%= render "households/member_summary", report: @lifetime_report %>
+
     <section aria-labelledby="household-activity" class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -25,16 +37,6 @@
           <% end %>
         </div>
       </div>
-      <% if @dashboard.activity_accounts.many? %>
-        <nav class="flex flex-wrap gap-2" aria-label="<%= t(".accounts") %>">
-          <% @dashboard.activity_accounts.each do |account| %>
-            <% selected = account == @account %>
-            <%= render DS::Link.new(text: account.name, variant: selected ? "primary" : "outline",
-                  href: household_path(account_id: account.id, month: period.start_date.iso8601), aria: { current: ("page" if selected) }) %>
-          <% end %>
-        </nav>
-      <% end %>
-
       <%= render "households/activity", account: @account, period: period, report: @report, can_write: @can_write,
             contributions: @dashboard.contributions, candidates: @dashboard.candidates %>
 

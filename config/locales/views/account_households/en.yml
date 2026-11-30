@@ -16,15 +16,22 @@ en:
       missing_rates: Exchange rates are missing for part of this data.
     portfolio:
       title: Joint net worth
-      partial_title: Visible net worth of household members
-      partial_hint: The calculation uses accounts you can access. To see everyone's net worth, you need access to every account included in the total.
-      no_accounts: You have access to none of the accounts included in this net worth calculation.
+      no_accounts: There are no accounts included in the household's net worth.
       assets: Shared assets
       liabilities: Shared debts
       history: Net worth over the last year
       no_history: There is insufficient balance history or exchange-rate data for the chart.
       since: since %{date}
       scope: Members' assets minus debts, excluding mortgages. Each shared account is counted once.
+    member_summary:
+      title: Contributions and withdrawals by member
+      period: From the first recorded movement through today.
+      member: Member
+      contributed: Contributed
+      withdrawn: Withdrawn
+      status: Status
+      owed: "%{amount} to deposit"
+      up_to_date: Up to date
   account_household_contributions:
     create:
       success: Contribution recorded
@@ -69,9 +76,6 @@ en:
       contributions_specific: Specific contributions
       contributions_title: Contributions
       expenses: Expenses
-      member: Member
-      members_hint: Amounts recorded in the shared account during the selected month.
-      members_title: Contributions and withdrawals by member
       net_activity: Net activity for the month
       next_month: Next month
       no_contributions: No contributions this month.
@@ -91,7 +95,6 @@ en:
       title: "Household · %{account}"
       total: Total
       uncategorized: Uncategorized
-      withdrawn: Withdrawn
     update:
       invalid: Could not save the members. A household needs at least two members. Keep contributors and members assigned to movements.
       not_allowed: You need full control of this account to manage the household.

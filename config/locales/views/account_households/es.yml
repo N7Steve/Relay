@@ -16,15 +16,22 @@ es:
       missing_rates: Faltan tipos de cambio para parte de estos datos.
     portfolio:
       title: Patrimonio conjunto
-      partial_title: Patrimonio visible de los integrantes
-      partial_hint: El cálculo incluye las cuentas a las que tienes acceso. Para ver el patrimonio de todos los integrantes necesitas acceso a todas las cuentas incluidas.
-      no_accounts: No tienes acceso a ninguna cuenta incluida en este patrimonio.
+      no_accounts: No hay cuentas incluidas en el patrimonio del hogar.
       assets: Activos del hogar
       liabilities: Deudas del hogar
       history: Evolución del último año
       no_history: Faltan saldos históricos o tipos de cambio para mostrar la gráfica.
       since: desde el %{date}
       scope: Suma de activos menos deudas de los integrantes, sin hipotecas. Cada cuenta compartida se cuenta una vez.
+    member_summary:
+      title: Aportaciones y retiradas por persona
+      period: Desde el primer movimiento registrado hasta hoy.
+      member: Integrante
+      contributed: Aportado
+      withdrawn: Retirado
+      status: Estado
+      owed: "Faltan %{amount} por ingresar"
+      up_to_date: Al día
   account_household_contributions:
     create:
       success: Aportación registrada
@@ -69,9 +76,6 @@ es:
       contributions_specific: Aportaciones a gastos concretos
       contributions_title: Aportaciones
       expenses: Gastos
-      member: Miembro
-      members_hint: Importes registrados en la cuenta común durante el mes seleccionado.
-      members_title: Aportaciones y retiradas por persona
       net_activity: Movimiento neto del mes
       next_month: Mes siguiente
       no_contributions: No hay aportaciones este mes.
@@ -91,7 +95,6 @@ es:
       title: "Hogar · %{account}"
       total: Total
       uncategorized: Sin categoría
-      withdrawn: Retirado
     update:
       invalid: No se pudieron guardar los miembros. Un hogar necesita al menos dos miembros. Conserva a los aportantes y a las personas asignadas a movimientos.
       not_allowed: Necesitas control total de esta cuenta para gestionar el hogar.

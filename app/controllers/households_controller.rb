@@ -9,6 +9,7 @@ class HouseholdsController < ApplicationController
     @report = converted do
       @account.household_report(period: @dashboard.period).tap(&:expenses)
     end
+    @lifetime_report = converted { @dashboard.lifetime_report.tap(&:members) }
     @can_write = @account.permission_for(Current.user).in?(%i[owner full_control])
   end
 
