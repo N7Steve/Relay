@@ -34,6 +34,16 @@ export const routes: Routes = [
         title: 'Cuentas · Relay',
         loadComponent: () => import('./pages/accounts').then((m) => m.AccountsPage),
       },
+      {
+        path: 'accounts/:id',
+        title: 'Cuenta · Relay',
+        loadComponent: () => import('./pages/account-detail').then((m) => m.AccountDetailPage),
+      },
+      {
+        path: 'transactions',
+        title: 'Transacciones · Relay',
+        loadComponent: () => import('./pages/transactions').then((m) => m.TransactionsPage),
+      },
       ...comingSoon,
       {
         path: '**',

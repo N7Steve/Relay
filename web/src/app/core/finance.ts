@@ -26,6 +26,7 @@ export interface Account {
   status: string;
   institution_name: string | null;
   logo_url: string | null;
+  capabilities: { read: boolean; annotate: boolean; write: boolean };
 }
 
 interface AccountPage {

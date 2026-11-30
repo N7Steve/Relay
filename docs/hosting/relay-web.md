@@ -59,7 +59,9 @@ the build fails while `web/src/styles/tokens.css` is stale.
 ## Migration phases
 
 0. Shared session, shell, theme, home (net worth) and accounts, deployed on 3003.
-1. Account detail and transactions.
+1. Account detail (balance chart from `/api/v1/balances`) and transactions:
+   search, filters, infinite scroll, create, edit (only the `editable_fields`
+   the API returns) and delete. Uses the existing `/api/v1` endpoints unchanged.
 2. Agenda, budgets, goals and reports.
 3. Investments, loans, rules, imports and settings.
 

@@ -21,6 +21,7 @@ function account(name: string, type: string, classification: 'asset' | 'liabilit
     status: 'active',
     institution_name: null,
     logo_url: null,
+    capabilities: { read: true, annotate: true, write: true },
   };
 }
 

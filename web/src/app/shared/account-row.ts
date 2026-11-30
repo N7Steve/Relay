@@ -1,12 +1,13 @@
 import { Component, computed, input } from '@angular/core';
-import { classicUrl } from '../core/classic';
+import { RouterLink } from '@angular/router';
 import type { Account } from '../core/finance';
 
 /** One account with its logo or initial and its balance in its own currency. */
 @Component({
   selector: 'relay-account-row',
+  imports: [RouterLink],
   template: `
-    <a class="account-row" [href]="href()" [title]="'Abrir ' + account().name + ' en Relay clásico'">
+    <a class="account-row" [routerLink]="['/accounts', account().id]">
       @if (account().logo_url; as logo) {
         <img class="account-logo" [src]="logo" alt="" loading="lazy" width="32" height="32" />
       } @else {
@@ -27,5 +28,4 @@ import type { Account } from '../core/finance';
 export class AccountRow {
   readonly account = input.required<Account>();
   protected readonly initial = computed(() => this.account().name.trim().charAt(0).toUpperCase());
-  protected readonly href = computed(() => classicUrl(`/accounts/${this.account().id}`));
 }

@@ -80,7 +80,7 @@ import { Icon } from '../shared/icon';
       <section class="card card--accent">
         <header class="card-header">
           <h2><relay-icon name="sparkles" />Relay web</h2>
-          <span class="badge">Fase 0</span>
+          <span class="badge">Fase 1</span>
         </header>
         <p class="muted">
           La nueva interfaz convive con Relay clásico: misma cuenta, mismos datos y misma sesión.
