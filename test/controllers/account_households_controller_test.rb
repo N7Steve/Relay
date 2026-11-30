@@ -49,6 +49,10 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     HouseholdContribution.find_by!(inflow_transaction_id: transfer.inflow_transaction_id).destroy!
     @account.entries.create!(name: "Loose deposit", date: Date.current, amount: -40, currency: "USD", entryable: Transaction.new)
 
+    get account_household_url(@account)
+    assert_response :success
+    assert_select "select[name='household_contribution[contributor_id]'] option[selected][value=?]", @member.id
+
     post record_suggested_account_household_contributions_url(@account)
     assert_redirected_to account_household_url(@account)
     assert_equal [ transfer.inflow_transaction_id ], @account.household_contributions.pluck(:inflow_transaction_id)

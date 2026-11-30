@@ -13,7 +13,7 @@
           class: "grid grid-cols-1 sm:grid-cols-[1fr_1fr_2fr_auto] gap-3 sm:items-end" do |form| %>
       <%= form.hidden_field :inflow_transaction_id, value: entry.entryable_id %>
       <%= form.select :contributor_id, household_member_options(account),
-            { label: t("account_households.contribution.contributor"), selected: suggestion&.id, include_blank: suggestion.nil? }, { required: true } %>
+            { label: t("account_households.contribution.contributor"), selected: suggestion&.id, include_blank: true }, { required: true } %>
       <%= form.select :purpose, household_purpose_options, { label: t("account_households.contribution.purpose") } %>
       <%= form.text_field :notes, label: t("account_households.contribution.notes") %>
       <%= render DS::Button.new(text: t("account_households.candidate.record"), type: :submit) %>
