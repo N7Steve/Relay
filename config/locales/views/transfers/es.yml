@@ -38,6 +38,7 @@ es:
       from: Origen
       to: Destino
       date: Fecha
+      household_adjustment_for: "Ajuste del hogar · %{account}"
       transfer_amount: Importe de la transferencia
       total: Total
       bank_charges: Comisiones bancarias

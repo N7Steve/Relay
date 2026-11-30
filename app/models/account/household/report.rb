@@ -4,7 +4,8 @@
 #   confirmed transfers into a loan across a cashflow boundary). Each is shared
 #   by its own members (Transaction#household_user_ids) or by all members by weight.
 # - Contributions are the recorded HouseholdContribution inflows.
-# - Withdrawals are transfers back to an account a member owns.
+# - Withdrawals are confirmed transfers back to a member's personal account.
+# - Other outflows reconcile cash activity without assigning a member's share.
 # - Categorized inflows that are neither transfers nor contributions are
 #   refunds and reduce their category. Any other inflow stays pending review.
 #
@@ -23,6 +24,7 @@ class Account::Household::Report
   def initialize(account, period:)
     @account = account
     @period = period
+    @units_per_currency = 10**Money::Currency.new(account.currency).default_precision
   end
 
   def currency
@@ -49,8 +51,11 @@ class Account::Household::Report
   def contributions_specific = compute && @totals[:contributions_specific]
   def contributions = contributions_common + contributions_specific
   def withdrawals = compute && @totals[:withdrawals]
+  def mortgage_paid = compute && @totals[:mortgage_paid]
   def pending_amount = compute && @totals[:pending_amount]
   def pending_count = compute && @totals[:pending_count]
+  def other_outflows = compute && @totals[:other_outflows]
+  def net_activity = contributions + pending_amount - withdrawals - expenses - other_outflows
 
   def money(amount)
     Money.new(amount, currency)
@@ -62,7 +67,8 @@ class Account::Household::Report
       start_date: period.start_date.iso8601, end_date: period.end_date.iso8601,
       totals: { expenses: decimal(expenses), contributions: decimal(contributions), contributions_common: decimal(contributions_common),
         contributions_specific: decimal(contributions_specific), withdrawals: decimal(withdrawals),
-        pending_amount: decimal(pending_amount), pending_count: pending_count },
+        pending_amount: decimal(pending_amount), pending_count: pending_count, other_outflows: decimal(other_outflows),
+        net_activity: decimal(net_activity) },
       members: members.map do |member|
         { user_id: member.user.id, name: member.user.display_name, share_weight: member.weight,
           contributed: decimal(member.contributed), contributed_common: decimal(member.contributed_common),
@@ -85,40 +91,43 @@ class Account::Household::Report
         [ user_id, Member.new(user: users.fetch(user_id), weight: weight, contributed_common: 0.to_d, contributed_specific: 0.to_d, withdrawn: 0.to_d, share: 0.to_d) ]
       end
       @categories = {}
+      @exact_shares = {}
       @totals = Hash.new(0.to_d).merge(pending_count: 0)
-      contributions = account.household_contributions.where(inflow_transaction_id: transactions.map(&:id)).index_by(&:inflow_transaction_id)
 
-      entries.each do |entry|
+      rounded_amounts.each do |entry, amount|
         transaction = entry.transaction
-        amount = amount_in_currency(entry)
         transfer = transaction.paired_transfer
         if entry.amount.negative?
-          if (contribution = contributions[transaction.id])
+          if (contribution = transaction.recorded_household_contribution) && @members.key?(contribution.contributor_id)
             add_contribution(contribution, -amount)
-          elsif transfer.nil? && transaction.category_id.present?
+          elsif transfer.nil? && !transaction.transfer? && transaction.category_id.present?
             add_expense(transaction, amount)
           else
             @totals[:pending_amount] += -amount
             @totals[:pending_count] += 1
           end
-        elsif transfer.nil? || transaction.kind == "loan_payment" || (transfer.confirmed? && transfer.to_account&.loan?)
+        elsif Account::Household.expense?(entry)
           add_expense(transaction, amount)
-        elsif (member = @members[transaction.transfer_counterparty_owner&.id])
+          @totals[:mortgage_paid] += amount if transfer&.to_account&.mortgage_loan?
+        elsif transfer&.confirmed? && (destination = transfer.to_account) && !destination.household? && (member = @members[destination.owner_id])
           member.withdrawn += amount
           @totals[:withdrawals] += amount
+        else
+          @totals[:other_outflows] += amount
         end
       end
+      allocate_category_shares
       @computed = true
     end
 
     def add_contribution(contribution, amount)
-      member = @members[contribution.contributor_id]
+      member = @members.fetch(contribution.contributor_id)
       if contribution.purpose == "specific"
         @totals[:contributions_specific] += amount
-        member.contributed_specific += amount if member
+        member.contributed_specific += amount
       else
         @totals[:contributions_common] += amount
-        member.contributed_common += amount if member
+        member.contributed_common += amount
       end
     end
 
@@ -127,21 +136,58 @@ class Account::Household::Report
       category = top_level(transaction.category)
       row = (@categories[category&.id] ||= Category.new(category: category, amount: 0.to_d, shares: Hash.new(0.to_d)))
       row.amount += amount
-      weights, total = split(transaction)
+      exact_shares = (@exact_shares[category&.id] ||= Hash.new(0))
+      weights = split_weights(transaction)
+      total = weights.values.sum
+      units = (amount * @units_per_currency).to_i
       weights.each do |user_id, weight|
-        value = amount * weight / total
-        row.shares[user_id] += value
-        @members[user_id].share += value
+        exact_shares[user_id] += Rational(units * weight, total)
       end
     end
 
-    # Weights of the members sharing it (those named on the movement, else
-    # everyone) and their total. Multiplying before dividing keeps exact parts.
-    def split(transaction)
+    # Net refunds before rounding, then assign leftover minor units to the
+    # largest remainders. Each member total comes from these same category rows.
+    def allocate_category_shares
+      @categories.each do |category_id, row|
+        exact = @exact_shares.fetch(category_id)
+        total_units = (row.amount * @units_per_currency).to_i
+        whole = reconcile_units(exact, exact.transform_values(&:truncate), total_units, order: @members.keys)
+        whole.each do |id, units|
+          share = units.to_d / @units_per_currency
+          row.shares[id] = share
+          @members.fetch(id).share += share
+        end
+      end
+    end
+
+    def rounded_amounts
+      converted = entries.each_with_object({}) do |entry, amounts|
+        movement = entry.transaction
+        next if movement.investment_value_adjustment? || movement.loan_interest?
+
+        amounts[entry] = entry.amount_money.exchange_to(currency, date: entry.date).amount * @units_per_currency
+      end
+      # Keep the rounded net even when imported or converted entries have fractions of a minor unit.
+      units = reconcile_units(converted, converted.transform_values(&:round), converted.values.sum.round)
+      units.transform_values { |amount| amount.to_d / @units_per_currency }
+    end
+
+    def reconcile_units(exact, rounded, total, order: exact.keys)
+      remaining = total - rounded.values.sum
+      return rounded if remaining.zero?
+
+      direction = remaining <=> 0
+      sorted = order.each_with_index.filter_map do |key, index|
+        [ -direction * (exact[key] - rounded[key]), index, key ] if exact.key?(key)
+      end.sort
+      sorted.first(remaining.abs).each { |_, _, key| rounded[key] += direction }
+      rounded
+    end
+
+    def split_weights(transaction)
       weights = household_weights
-      selected = Array(transaction.household_user_ids) & weights.keys
-      selected = weights.keys if selected.empty?
-      [ weights.slice(*selected), selected.sum { |user_id| weights[user_id] }.to_d ]
+      selected = weights.slice(*Array(transaction.household_user_ids))
+      selected.presence || weights
     end
 
     def household_weights
@@ -154,19 +200,12 @@ class Account::Household::Report
 
     def entries
       @entries ||= account.entries.where(entryable_type: "Transaction", excluded: false, date: period.start_date..period.end_date)
-        .excluding_split_parents.includes(entryable: [ { category: :parent }, :transfer_as_inflow, :transfer_as_outflow ]).order(:date, :id).to_a
-    end
-
-    def transactions
-      entries.map(&:transaction)
-    end
-
-    def amount_in_currency(entry)
-      return entry.amount if entry.currency == currency
-      entry.amount_money.exchange_to(currency, date: entry.date).amount
+        .excluding_split_parents.includes(entryable: [ :recorded_household_contribution, { category: :parent }, :transfer_as_inflow,
+          { transfer_as_outflow: { inflow_transaction: { entry: { account: [ :accountable, :household_members ] } } } } ])
+        .order(:date, :id).to_a
     end
 
     def decimal(value)
-      value.to_d.round(2).to_s("F")
+      value.to_d.to_s("F")
     end
 end

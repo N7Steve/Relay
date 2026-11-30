@@ -17,7 +17,7 @@ class HouseholdContribution < ApplicationRecord
   validates :notes, length: { maximum: 2000 }
   validate :inflow_belongs_to_household
   validate :contributor_is_member
-  validate :funded_transaction_is_household_expense
+  validate :funded_transaction_is_household_expense, if: :will_save_change_to_funded_transaction_id?
 
   before_validation -> { self.funded_transaction = nil unless purpose == "specific" }
   after_save :normalize_legs!
@@ -31,35 +31,53 @@ class HouseholdContribution < ApplicationRecord
       return unless transfer.confirmed?
       account = transfer.to_account
       return unless account&.household?
-      existing = find_by(inflow_transaction_id: transfer.inflow_transaction_id)
-      return existing.save! if existing
 
-      contributor = transfer.from_account&.owner
-      return unless contributor && account.household_member?(contributor)
+      transaction(requires_new: true) do
+        existing = find_by(inflow_transaction_id: transfer.inflow_transaction_id)
+        if existing
+          existing.normalize_legs!
+          next existing
+        end
 
-      create!(account: account, inflow_transaction: transfer.inflow_transaction, contributor: contributor, purpose: "common")
+        inflow = transfer.inflow_transaction.entry
+        contributor = suggested_contributor(inflow, transfer: transfer)
+        next unless contributor && !inflow.excluded? && !inflow.split_child? && !inflow.split_parent?
+
+        create!(account: account, inflow_transaction: transfer.inflow_transaction, contributor: contributor, purpose: "common")
+      end
     rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => error
       DebugLogEntry.capture(category: "household", level: "warn", source: "household_contribution",
         message: "Household contribution not recorded: #{error.message}", account: account, metadata: { transfer_id: transfer.id })
       nil
-        end
-    # Inflows into the household account that are not yet contributions.
-    def candidates_for(account)
-      account.entries.where(entryable_type: "Transaction", parent_entry_id: nil).where("entries.amount < 0")
+    end
+
+    def unrecorded_inflows_for(account)
+      account.entries.where(entryable_type: "Transaction", excluded: false).where("entries.amount < 0")
         .excluding_split_parents
+        .where.not(entryable_id: Transaction.where(kind: %w[investment_value_adjustment loan_interest]).select(:id))
         .where.not(entryable_id: account.household_contributions.select(:inflow_transaction_id))
     end
 
+    def candidates_for(account)
+      inflows = unrecorded_inflows_for(account)
+      inflows.where(entryable_id: Transaction.where(category_id: nil).or(Transaction.where(kind: Transaction::TRANSFER_KINDS)).select(:id))
+        .or(inflows.where(entryable_id: Transfer.select(:inflow_transaction_id)))
+    end
+
     # Records every candidate whose contributor is unambiguous, as common.
-    def record_suggested!(account)
-      candidates_for(account).includes(:entryable).filter_map do |entry|
-        contributor = suggested_contributor(entry)
-        create!(account: account, inflow_transaction: entry.transaction, contributor: contributor) if contributor
+    def record_suggested!(account, period:)
+      candidates_for(account).where(date: period.start_date..period.end_date).includes(entryable: :transfer_as_inflow).filter_map do |entry|
+        transfer = entry.transaction.transfer_as_inflow
+        record_from_transfer(transfer) if transfer
       end
     end
 
-    def suggested_contributor(entry)
-      owner = entry.transaction.transfer_counterparty_owner
+    def suggested_contributor(entry, transfer: entry.transaction.paired_transfer)
+      return unless transfer&.confirmed?
+      source = transfer.from_account
+      return if source.nil? || source.household?
+
+      owner = source.owner
       owner if owner && entry.account.household_member?(owner)
     end
   end
@@ -82,11 +100,26 @@ class HouseholdContribution < ApplicationRecord
 
   # The household leg plus, for a transfer, the contributor's own leg.
   def legs
-    [ inflow_transaction, transfer&.outflow_transaction ].compact
+    paired = transfer
+    paired&.confirmed? ? [ inflow_transaction, paired.outflow_transaction ] : [ inflow_transaction ]
   end
 
   def normalized_name
     I18n.with_locale(account.family.locale) { I18n.t("households.contribution_name", account: account.name) }
+  end
+
+  def normalize_legs!
+    movements = legs
+    name = normalized_name
+    Transaction.where(id: movements.map(&:id)).where.not(category_id: nil).update_all(category_id: nil)
+    movements.each do |transaction|
+      transaction.category_id = nil
+      entry = transaction.entry
+      next if entry.name == name && entry.locked?(:name)
+
+      entry.update!(name: name, user_modified: true,
+        locked_attributes: entry.locked_attributes.merge("name" => Time.current))
+    end
   end
 
   private
@@ -94,7 +127,10 @@ class HouseholdContribution < ApplicationRecord
       return unless account && inflow_transaction
       errors.add(:account, :invalid) unless account.household?
       leg = inflow_transaction.entry
-      errors.add(:inflow_transaction, :invalid) unless leg && leg.account_id == account.id && leg.amount.negative? && !leg.split_parent?
+      valid = leg && leg.account_id == account.id && leg.amount.negative? && !leg.split_parent? &&
+        !inflow_transaction.investment_value_adjustment? && !inflow_transaction.loan_interest? &&
+        (!leg.excluded? || !will_save_change_to_inflow_transaction_id?)
+      errors.add(:inflow_transaction, :invalid) unless valid
     end
 
     def contributor_is_member
@@ -104,19 +140,6 @@ class HouseholdContribution < ApplicationRecord
     def funded_transaction_is_household_expense
       return unless funded_transaction
       leg = funded_transaction.entry
-      errors.add(:funded_transaction, :invalid) unless leg && leg.account_id == account_id && leg.amount.positive?
-    end
-
-    def normalize_legs!
-      movements = legs
-      Transaction.where(id: movements.map(&:id)).where.not(category_id: nil).update_all(category_id: nil)
-      movements.each do |transaction|
-        transaction.category_id = nil
-        entry = transaction.entry
-        if entry.name != normalized_name
-          entry.update!(name: normalized_name, user_modified: true)
-          entry.lock_attr!(:name)
-        end
-      end
+      errors.add(:funded_transaction, :invalid) unless leg && leg.account_id == account_id && !leg.split_parent? && Account::Household.expense?(leg)
     end
 end

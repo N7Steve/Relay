@@ -174,6 +174,10 @@ class User < ApplicationRecord
     family.accounts.accessible_by(self)
   end
 
+  def household_accounts
+    accessible_accounts.visible.households.where(id: HouseholdMember.where(user: self).select(:account_id))
+  end
+
   def finance_accounts
     family.accounts.included_in_finances_for(self)
   end

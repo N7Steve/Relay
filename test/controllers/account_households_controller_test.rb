@@ -22,6 +22,8 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     deposit = @account.entries.create!(name: "Ingreso", date: Date.current, amount: -90, currency: "USD", entryable: Transaction.new)
     @account.entries.create!(name: "Groceries", date: Date.current, amount: 30, currency: "USD", entryable: Transaction.new)
     get account_household_url(@account)
+    assert_redirected_to household_url(account_id: @account.id)
+    follow_redirect!
     assert_response :success
     assert_select "input[name='household_contribution[inflow_transaction_id]'][value=?]", deposit.entryable_id
 
@@ -49,7 +51,7 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     HouseholdContribution.find_by!(inflow_transaction_id: transfer.inflow_transaction_id).destroy!
     @account.entries.create!(name: "Loose deposit", date: Date.current, amount: -40, currency: "USD", entryable: Transaction.new)
 
-    get account_household_url(@account)
+    get household_url
     assert_response :success
     assert_select "select[name='household_contribution[contributor_id]'] option[selected][value=?]", @member.id
 
@@ -63,10 +65,50 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     @account.account_shares.find_by!(user: @member).update!(permission: "read_only")
     sign_in @member
 
-    get account_household_url(@account)
+    get household_url
     assert_response :success
+    assert_select "nav a[href=?][aria-current='page']", household_path, count: 2
+    assert_select "a[href=?]", account_household_path(@account, setup: true), count: 0
 
     patch account_household_url(@account), params: { household: { members: {} } }
     assert @account.reload.household?
+  end
+
+  test "the dashboard shows only household balances and accessible linked mortgages" do
+    @account.update!(balance: 600, financial_treatment: "outside_finances")
+    @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    @account.balances.create!(date: 2.days.ago.to_date, currency: "USD", balance: 450, start_cash_balance: 450)
+    @account.balances.create!(date: Date.current, currency: "USD", balance: 600, start_cash_balance: 600)
+    @account.entries.create!(name: "Monthly correction", date: Date.current, amount: 10, currency: "USD",
+      entryable: Transaction.new(household_adjustment: true))
+    mortgage = @admin.family.accounts.create!(name: "Private mortgage", owner: @admin, balance: 90_000,
+      currency: "USD", accountable: Loan.new(subtype: Loan::MORTGAGE_SUBTYPE))
+    Transfer::Creator.new(family: @admin.family, source_account_id: @account.id, destination_account_id: mortgage.id,
+      date: Date.current, amount: 50).create
+
+    sign_in @member
+    get household_url
+    assert_response :success
+    assert_select "[data-testid='household-dashboard']", text: /Monthly correction/
+    assert_select "[data-testid='household-dashboard']", text: /Mortgage paid this month/
+    assert_select "[data-testid='household-dashboard'] a[href=?]", account_path(mortgage), count: 0
+    assert_select "[data-controller='time-series-chart']" do |elements|
+      data = JSON.parse(elements.sole["data-time-series-chart-data-value"])
+      assert_equal [ 450, 600 ], data.fetch("values").values_at(0, -1).map { |row| row.dig("value", "amount").to_i }
+    end
+
+    mortgage.share_with!(@member, permission: "read_only")
+    get household_url
+    assert_select "[data-testid='household-dashboard'] a[href=?]", account_path(mortgage), text: mortgage.name
+    assert_select "[data-testid='household-dashboard']", text: /\$600\.00/
+  end
+
+  test "sharing an account alone does not grant a household dashboard" do
+    get account_household_url(@account, setup: true)
+    assert_response :success
+    assert_select "nav a[href=?]", household_path, count: 0
+
+    get household_url
+    assert_response :not_found
   end
 end

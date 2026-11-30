@@ -1,0 +1,70 @@
+<%= content_for :page_title, t(".title") %>
+
+<div class="mx-auto max-w-6xl space-y-6 pb-8" data-testid="household-dashboard">
+  <header>
+    <h1 class="text-2xl font-semibold text-primary"><%= t(".title") %></h1>
+    <p class="mt-1 text-sm text-secondary"><%= t(".subtitle") %></p>
+  </header>
+
+  <% if @dashboard.activity_accounts.any? %>
+    <%= render "households/portfolio", dashboard: @dashboard, portfolio: @portfolio, history: @history %>
+  <% end %>
+
+  <% if @mortgages.any? %>
+    <%= render DS::Card.new(class: "gap-4") do %>
+      <h2 class="flex items-center gap-2 text-lg font-semibold text-primary"><%= icon "landmark", size: "sm" %><%= t(".mortgages") %></h2>
+      <%= render DS::Table.new(rows: @mortgages, inset: true, label: t(".mortgages")) do |table| %>
+        <% table.with_column(t(".account"), row_header: true) do |mortgage| %>
+          <%= link_to mortgage.name, account_path(mortgage), class: "text-primary font-medium hover:underline" %>
+        <% end %>
+        <% table.with_column(t(".principal_due"), numeric: true, class: "privacy-sensitive") { |mortgage| format_money(mortgage.balance_money) } %>
+      <% end %>
+    <% end %>
+  <% end %>
+
+  <% if @account %>
+    <% period = @dashboard.period %>
+    <section aria-labelledby="household-activity" class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="household-activity" class="text-lg font-semibold text-primary"><%= t(".activity") %></h2>
+          <p class="text-sm text-secondary"><%= @account.name %></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <%= render DS::Link.new(icon: "chevron-left", variant: "icon", href: household_month_path(@account, period, -1), aria: { label: t("account_households.show.previous_month") }) %>
+          <span class="text-sm font-medium text-primary"><%= l(period.start_date, format: :month_year) %></span>
+          <%= render DS::Link.new(icon: "chevron-right", variant: "icon", href: household_month_path(@account, period, 1), aria: { label: t("account_households.show.next_month") }) %>
+          <% if @can_write %>
+            <%= render DS::Link.new(text: t(".configure"), icon: "settings", variant: "ghost", href: account_household_path(@account, setup: true)) %>
+          <% end %>
+        </div>
+      </div>
+      <% if @dashboard.activity_accounts.many? %>
+        <nav class="flex flex-wrap gap-2" aria-label="<%= t(".accounts") %>">
+          <% @dashboard.activity_accounts.each do |account| %>
+            <% selected = account == @account %>
+            <%= render DS::Link.new(text: account.name, variant: selected ? "primary" : "outline",
+                  href: household_path(account_id: account.id, month: period.start_date.iso8601), aria: { current: ("page" if selected) }) %>
+          <% end %>
+        </nav>
+      <% end %>
+
+      <%= render "households/activity", account: @account, period: period, report: @report, can_write: @can_write,
+            contributions: @dashboard.contributions, candidates: @dashboard.candidates %>
+
+      <%= render DS::Card.new(class: "gap-4") do %>
+        <h3 class="text-base font-semibold text-primary"><%= t(".adjustments") %></h3>
+        <% adjustments = @dashboard.adjustments %>
+        <% if adjustments.any? %>
+          <%= render DS::Table.new(rows: adjustments, inset: true, label: t(".adjustments")) do |table| %>
+            <% table.with_column(t(".movement"), row_header: true) { |entry| entry.name } %>
+            <% table.with_column(t(".date")) { |entry| l(entry.date, format: :short) } %>
+            <% table.with_column(t(".amount"), numeric: true, class: "privacy-sensitive") { |entry| format_money(-entry.amount_money) } %>
+          <% end %>
+        <% else %>
+          <p class="text-sm text-secondary"><%= t(".no_adjustments") %></p>
+        <% end %>
+      <% end %>
+    </section>
+  <% end %>
+</div>

@@ -12,9 +12,13 @@ module AccountHouseholdsHelper
   end
 
   # Outflows of the account in the period, for linking a specific contribution.
-  def household_expense_options(account, period)
-    account.entries.where(entryable_type: "Transaction", date: period.start_date..period.end_date).where("entries.amount > 0")
-      .order(date: :desc).limit(100).map { |entry| [ "#{l(entry.date, format: :short)} · #{entry.name} · #{format_money(entry.amount_money)}", entry.entryable_id ] }
+  def household_expense_options(account, period, selected:)
+    entries = account.entries.where(entryable_type: "Transaction", excluded: false).where("entries.amount > 0").excluding_split_parents
+    @household_expense_entries ||= entries.where(date: period.start_date..period.end_date).includes(entryable: :transfer_as_outflow)
+      .order(date: :desc, id: :asc).lazy.select { |entry| Account::Household.expense?(entry) }.first(100)
+    options = @household_expense_entries.dup
+    options << selected.entry if selected && options.none? { |entry| entry.entryable_id == selected.id }
+    options.map { |entry| [ "#{l(entry.date, format: :short)} · #{entry.name} · #{format_money(entry.amount_money)}", entry.entryable_id ] }
   end
 
   def household_balance_class(amount)
@@ -23,6 +27,6 @@ module AccountHouseholdsHelper
   end
 
   def household_month_path(account, period, offset)
-    account_household_path(account, month: (period.start_date + offset.months).iso8601)
+    household_path(account_id: account.id, month: (period.start_date + offset.months).iso8601)
   end
 end

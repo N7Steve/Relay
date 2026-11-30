@@ -90,17 +90,32 @@ class TransfersController < ApplicationController
     return unless require_account_permission!(outflow_account, redirect_path: transactions_url)
     return unless require_account_permission!(inflow_account, redirect_path: transactions_url)
 
+    date_changed = false
+    movements_changed = false
     @transfer.with_lock do
       update_transfer_status
       unless @transfer.destroyed?
-        update_transfer_fees_and_amount
+        movements_changed = update_transfer_fees_and_amount
         update_transfer_details
+        date_changed = update_transfer_date
       end
     end
+    @transfer.sync_account_later if date_changed || movements_changed
 
     respond_to do |format|
       format.html { redirect_back_or_to transactions_url, notice: t(".success") }
-      format.turbo_stream
+      format.turbo_stream do
+        if date_changed
+          stream_redirect_to(request.referer.presence || transactions_url, notice: t(".success"))
+        else
+          render :update
+        end
+      end
+    end
+  rescue ActiveRecord::RecordInvalid => error
+    respond_to do |format|
+      format.html { redirect_back_or_to transactions_url, alert: error.record.errors.full_messages.to_sentence, status: :see_other }
+      format.turbo_stream { stream_redirect_to(request.referer.presence || transactions_url, alert: error.record.errors.full_messages.to_sentence) }
     end
   end
 
@@ -241,8 +256,9 @@ class TransfersController < ApplicationController
 
     def transfer_update_params
       params.require(:transfer).permit(
-        :notes, :status, :category_id, :name, :amount,
-        :source_fee_amount, :destination_fee_amount, :household_adjustment
+        :notes, :status, :category_id, :name, :amount, :date,
+        :source_fee_amount, :destination_fee_amount, :household_adjustment,
+        :outflow_household_adjustment, :inflow_household_adjustment
       )
     end
 
@@ -255,8 +271,10 @@ class TransfersController < ApplicationController
     end
 
     def update_transfer_details
-      if transfer_update_params.key?(:household_adjustment)
-        @transfer.household_movement&.update!(household_adjustment: transfer_update_params[:household_adjustment])
+      if transfer_update_params.keys.any? { |key| key.end_with?("household_adjustment") }
+        @transfer.household_adjustments.each do |field, movement|
+          movement.update!(household_adjustment: transfer_update_params[field]) if transfer_update_params.key?(field)
+        end
       end
       if @transfer.categorizable? && transfer_update_params.key?(:category_id)
         @transfer.outflow_transaction.update!(category_id: transfer_update_params[:category_id])
@@ -271,13 +289,16 @@ class TransfersController < ApplicationController
           @transfer.inflow_transaction.entry.update!(name: new_name, user_modified: true)
         end
       end
+    end
 
-      if transfer_update_params[:amount].present? && @transfer.from_account.currency == @transfer.to_account.currency
-        new_amount = transfer_update_params[:amount].to_d.abs
-        @transfer.outflow_transaction.entry.update!(amount: new_amount, user_modified: true)
-        @transfer.inflow_transaction.entry.update!(amount: -new_amount, user_modified: true)
-        @transfer.sync_account_later
-      end
+    def update_transfer_date
+      return false unless transfer_update_params.key?(:date)
+
+      date = Date.iso8601(transfer_update_params[:date].to_s)
+      @transfer.reschedule!(date)
+    rescue Date::Error
+      @transfer.errors.add(:date, :invalid)
+      raise ActiveRecord::RecordInvalid.new(@transfer)
     end
 
     def update_transfer_fees_and_amount
@@ -289,22 +310,16 @@ class TransfersController < ApplicationController
       current_destination_fee = @transfer.derived_destination_fee_amount
       source_fee_changed = new_source_fee.present? && new_source_fee.to_d != current_source_fee
       dest_fee_changed = new_destination_fee.present? && new_destination_fee.to_d != current_destination_fee
-      amount_changed = new_amount.present? && new_amount.to_d != @transfer.amount.to_d
+      amount_changed = new_amount.present? && @transfer.from_account.currency == @transfer.to_account.currency &&
+        new_amount.to_d != @transfer.outflow_transaction.entry.amount
 
       return unless amount_changed || source_fee_changed || dest_fee_changed
 
-      @transfer.amount = new_amount.to_d if amount_changed
-
       if amount_changed
-        outflow_entry = @transfer.outflow_transaction.entry
-        outflow_entry.amount = @transfer.amount
-        outflow_entry.save!
-
-        inflow_entry = @transfer.inflow_transaction.entry
-        converted = Money.new(@transfer.amount, @transfer.from_account.currency)
-                      .exchange_to(@transfer.to_account.currency, date: @transfer.date)
-        inflow_entry.amount = -(converted.amount)
-        inflow_entry.save!
+        amount = new_amount.to_d
+        @transfer.amount = amount
+        @transfer.outflow_transaction.entry.update!(amount: amount, user_modified: true)
+        @transfer.inflow_transaction.entry.update!(amount: -amount, user_modified: true)
       end
 
       if source_fee_changed
@@ -326,6 +341,7 @@ class TransfersController < ApplicationController
       end
 
       @transfer.save!
+      true
     end
 
     def update_fee_transaction(account:, old_fee:, new_fee:, name:)

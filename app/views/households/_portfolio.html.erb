@@ -1,0 +1,33 @@
+<%# locals: (dashboard:, portfolio:, history:) %>
+<%= render DS::Card.new(class: "gap-4") do %>
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <h2 class="text-lg font-semibold text-primary"><%= t(".title") %></h2>
+      <% if portfolio %>
+        <p class="mt-1 text-3xl font-semibold tabular-nums text-primary privacy-sensitive"><%= format_money(portfolio.fetch(:net)) %></p>
+      <% else %>
+        <p class="mt-1 text-sm text-secondary"><%= t("households.show.missing_rates") %></p>
+      <% end %>
+    </div>
+    <% if portfolio %>
+      <dl class="flex flex-wrap gap-5 text-sm">
+        <div><dt class="text-secondary"><%= t(".assets") %></dt><dd class="font-semibold tabular-nums text-primary privacy-sensitive"><%= format_money(portfolio.fetch(:assets)) %></dd></div>
+        <div><dt class="text-secondary"><%= t(".liabilities") %></dt><dd class="font-semibold tabular-nums text-primary privacy-sensitive"><%= format_money(portfolio.fetch(:liabilities)) %></dd></div>
+      </dl>
+    <% end %>
+  </div>
+  <% if history %>
+    <p class="text-sm font-medium text-secondary"><%= t(".history") %></p>
+    <%= render "shared/trend_change", trend: history.trend,
+          comparison_label: t(".since", date: l(history.start_date, format: :short)) %>
+    <div class="h-64 w-full privacy-sensitive"
+         data-controller="time-series-chart"
+         data-time-series-chart-data-value="<%= history.to_json %>"
+         data-time-series-chart-currency-value="<%= dashboard.currency %>"
+         data-time-series-chart-show-axes-value="true"
+         data-time-series-chart-show-area-value="true"></div>
+  <% else %>
+    <p class="text-sm text-secondary"><%= t(".no_history") %></p>
+  <% end %>
+  <p class="text-xs text-secondary"><%= t(".scope") %></p>
+<% end %>

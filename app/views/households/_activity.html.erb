@@ -1,0 +1,100 @@
+<%# locals: (account:, report:, period:, can_write:, contributions:, candidates:) %>
+<% if report %>
+  <div class="grid grid-cols-2 xl:grid-cols-4 gap-3">
+    <%= render "account_households/stat", title: t("account_households.show.expenses"), value: household_money(report, report.expenses) %>
+    <%= render "account_households/stat", title: t("account_households.show.contributions_common"), value: household_money(report, report.contributions_common) %>
+    <%= render "account_households/stat", title: t("account_households.show.contributions_specific"), value: household_money(report, report.contributions_specific) %>
+    <%= render "account_households/stat", title: t("account_households.show.pending"), value: household_money(report, report.pending_amount),
+          hint: t("account_households.show.pending_count", count: report.pending_count) %>
+    <%= render "account_households/stat", title: t("account_households.show.other_outflows"), value: household_money(report, report.other_outflows) %>
+    <%= render "account_households/stat", title: t("account_households.show.net_activity"), value: household_money(report, report.net_activity) %>
+    <% unless report.mortgage_paid.zero? %>
+      <%= render "account_households/stat", title: t("households.show.mortgage_paid"), value: household_money(report, report.mortgage_paid) %>
+    <% end %>
+  </div>
+
+  <%= render DS::Card.new(class: "gap-4") do %>
+    <div>
+      <h3 class="text-base font-medium text-primary"><%= t("account_households.show.members_title") %></h3>
+      <p class="text-xs text-secondary"><%= t("account_households.show.members_hint") %></p>
+    </div>
+    <%= render DS::Table.new(rows: report.members, inset: true, label: t("account_households.show.members_title")) do |table| %>
+      <% table.with_column(t("account_households.show.member"), row_header: true) { |member| member.user.display_name } %>
+      <% table.with_column(t("account_households.show.contributed"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.contributed) } %>
+      <% table.with_column(t("account_households.show.withdrawn"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.withdrawn) } %>
+      <% table.with_column(t("account_households.show.share"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.share) } %>
+      <% table.with_column(t("account_households.show.balance"), numeric: true, class: "privacy-sensitive") do |member| %>
+        <span class="<%= household_balance_class(member.balance) %>"><%= household_money(report, member.balance) %></span>
+      <% end %>
+    <% end %>
+  <% end %>
+
+  <%= render DS::Card.new(class: "gap-4") do %>
+    <div>
+      <h3 class="text-base font-medium text-primary"><%= t("account_households.show.categories_title") %></h3>
+      <p class="text-xs text-secondary"><%= t("account_households.show.categories_hint") %></p>
+    </div>
+    <% if report.categories.any? %>
+      <% largest = report.categories.map { |row| row.amount.abs }.max %>
+      <%= render DS::Table.new(rows: report.categories, inset: true, label: t("account_households.show.categories_title")) do |table| %>
+        <% table.with_column(t("account_households.show.category"), row_header: true) do |row| %>
+          <div class="min-w-24 space-y-1">
+            <p><%= row.category&.name || t("account_households.show.uncategorized") %></p>
+            <% if largest.positive? %>
+              <div class="h-1.5 rounded-full bg-container-inset privacy-sensitive" aria-hidden="true">
+                <%= tag.div class: class_names("h-full rounded-full", row.amount.negative? ? "bg-success" : "bg-accent"),
+                      style: "width: #{(100 * row.amount.abs / largest).round}%" %>
+              </div>
+            <% end %>
+          </div>
+        <% end %>
+        <% table.with_column(t("account_households.show.total"), numeric: true, class: "privacy-sensitive") { |row| household_money(report, row.amount) } %>
+        <% report.members.each do |member| %>
+          <% table.with_column(member.user.display_name, numeric: true, class: "privacy-sensitive") { |row| household_money(report, row.shares[member.user.id]) } %>
+        <% end %>
+      <% end %>
+    <% else %>
+      <p class="text-sm text-secondary"><%= t("account_households.show.no_expenses") %></p>
+    <% end %>
+  <% end %>
+<% else %>
+  <%= render DS::Alert.new(variant: :info) do %>
+    <p class="text-sm text-secondary"><%= t("households.show.missing_rates") %></p>
+  <% end %>
+<% end %>
+
+<%= render DS::Card.new(class: "gap-4") do %>
+  <div>
+    <h3 class="text-base font-medium text-primary"><%= t("account_households.show.contributions_title") %></h3>
+    <p class="text-xs text-secondary"><%= t("account_households.show.contributions_hint") %></p>
+  </div>
+  <% if contributions.any? %>
+    <div class="space-y-2">
+      <% contributions.each do |contribution| %>
+        <%= render "account_households/contribution", contribution: contribution, account: account, period: period, can_write: can_write %>
+      <% end %>
+    </div>
+  <% else %>
+    <p class="text-sm text-secondary"><%= t("account_households.show.no_contributions") %></p>
+  <% end %>
+<% end %>
+
+<% if candidates.any? %>
+  <%= render DS::Card.new(class: "gap-4") do %>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h3 class="text-base font-medium text-primary"><%= t("account_households.show.candidates_title") %></h3>
+        <p class="text-xs text-secondary"><%= t("account_households.show.candidates_hint") %></p>
+      </div>
+      <% if can_write %>
+        <%= render DS::Button.new(text: t("account_households.show.record_suggested"), variant: "outline", icon: "check-check",
+              href: record_suggested_account_household_contributions_path(account, month: period.start_date.iso8601), method: :post) %>
+      <% end %>
+    </div>
+    <div class="space-y-2">
+      <% candidates.each do |entry| %>
+        <%= render "account_households/candidate", entry: entry, account: account, can_write: can_write %>
+      <% end %>
+    </div>
+  <% end %>
+<% end %>

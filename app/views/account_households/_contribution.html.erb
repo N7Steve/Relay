@@ -9,6 +9,7 @@
         </p>
         <p class="text-xs text-secondary truncate">
           <%= l(entry.date, format: :long) %><% if contribution.notes.present? %> · <%= contribution.notes %><% end %>
+          <% if entry.excluded? %> · <%= t("account_households.contribution.excluded") %><% end %>
         </p>
       </div>
       <span class="text-sm font-medium text-success privacy-sensitive"><%= format_money(contribution.amount_money) %></span>
@@ -20,7 +21,7 @@
         <%= form.select :contributor_id, household_member_options(account), { label: t("account_households.contribution.contributor") } %>
         <%= form.select :purpose, household_purpose_options, { label: t("account_households.contribution.purpose") } %>
       </div>
-      <%= form.select :funded_transaction_id, household_expense_options(account, period),
+      <%= form.select :funded_transaction_id, household_expense_options(account, period, selected: contribution.funded_transaction),
             { label: t("account_households.contribution.funded_transaction"), include_blank: t("account_households.contribution.no_funded_transaction") } %>
       <%= form.text_field :notes, label: t("account_households.contribution.notes") %>
       <div class="flex justify-end gap-2">

@@ -2,16 +2,13 @@ class AccountHouseholdsController < ApplicationController
   before_action :set_account
 
   def show
-    @period = household_period
-    @eligible_users = eligible_users
-    @can_write = can_write?
-    return unless @account.household?
+    if Current.user.household_accounts.exists?(@account.id) && !params[:setup]
+      account_id = @account.id unless @account.mortgage_loan?
+      return redirect_to household_path(account_id: account_id, month: params[:month].presence)
+    end
+    raise ActiveRecord::RecordNotFound unless can_write?
 
-    @report = @account.household_report(period: @period)
-    @contributions = @account.household_contributions.chronological
-      .includes(:contributor, :funded_transaction, inflow_transaction: :entry)
-      .where(entries: { date: @period.start_date..@period.end_date })
-    @candidates = HouseholdContribution.candidates_for(@account).includes(:entryable).order(date: :desc, id: :asc).limit(50)
+    @eligible_users = eligible_users
   end
 
   def update
@@ -23,7 +20,7 @@ class AccountHouseholdsController < ApplicationController
     @account.replace_household_members!(rows)
     redirect_to account_household_path(@account), notice: t(".success")
   rescue ArgumentError, ActiveRecord::RecordInvalid
-    redirect_to account_household_path(@account), alert: t(".invalid")
+    redirect_to account_household_path(@account, setup: true), alert: t(".invalid")
   end
 
   private
@@ -37,15 +34,6 @@ class AccountHouseholdsController < ApplicationController
 
     def eligible_users
       Current.family.users.where(id: [ @account.owner_id, *@account.account_shares.pluck(:user_id) ].compact).order(:created_at, :id).to_a
-    end
-
-    def household_period
-      month = begin
-        Date.iso8601(params[:month].to_s)
-      rescue Date::Error
-        Date.current
-      end
-      Period.custom(start_date: month.beginning_of_month, end_date: month.end_of_month)
     end
 
     def member_params

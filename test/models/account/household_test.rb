@@ -47,6 +47,47 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     assert_nil entry.transaction.reload.household_user_ids
   end
 
+  test "net category shares and member balances reconcile in currency minor units" do
+    groceries = categories(:food_and_drink)
+    expense!(10.01, category: groceries)
+    refund = expense!(-0.02, category: groceries)
+    refund.transaction.update!(household_adjustment: true, household_user_ids: [ @member.id ])
+    expense!(0.01)
+    deposit = expense!(-15.17)
+    @account.household_contributions.create!(inflow_transaction: deposit.transaction, contributor: @member)
+
+    report = @account.household_report(period: @period)
+    assert_equal 10.to_d, report.expenses
+    assert_equal 5.02.to_d, report.member_for(@admin).share
+    assert_equal 4.98.to_d, report.member_for(@member).share
+    assert_equal 5.17.to_d, report.members.sum(&:balance)
+    assert_equal 5.17.to_d, report.net_activity
+    assert_equal 0, report.pending_count
+    assert_not HouseholdContribution.candidates_for(@account).exists?(refund.id)
+    report.categories.each { |row| assert_equal row.amount, row.shares.values.sum }
+    assert_equal report.expenses, report.members.sum(&:share)
+  end
+
+  test "the report uses account currency precision after dated conversion" do
+    @account.update!(currency: "JPY")
+    ExchangeRate.create!(from_currency: "USD", to_currency: "JPY", date: Date.current, rate: 150.5)
+    expense!(1)
+    report = @account.household_report(period: @period)
+
+    assert_equal 151, report.expenses
+    assert_equal [ 75, 76 ], report.members.map(&:share).sort
+    assert_equal "151.0", report.as_json.dig(:totals, :expenses)
+  end
+
+  test "fractions of a minor unit reconcile to the rounded net movement" do
+    3.times { expense!(0.004) }
+    report = @account.household_report(period: @period)
+
+    assert_equal 0.01.to_d, report.expenses
+    assert_equal(-0.01.to_d, report.net_activity)
+    assert_equal report.expenses, report.members.sum(&:share)
+  end
+
   test "contributions, loan payments, refunds and pending inflows are kept apart" do
     expense!(100)
     @account.entries.create!(name: "Refund", date: Date.current, amount: -20, currency: "USD",
@@ -119,8 +160,59 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     personal = @family.accounts.create!(name: "Jakob checking", owner: @member, balance: 100, currency: "USD", accountable: Depository.new)
     outflow = personal.entries.create!(name: "Out", date: Date.current, amount: 10, currency: "USD", entryable: Transaction.new)
     inflow = @account.entries.create!(name: "In", date: Date.current, amount: -10, currency: "USD", entryable: Transaction.new)
-    Transfer.create!(outflow_transaction: outflow.transaction, inflow_transaction: inflow.transaction, status: "pending")
+    transfer = Transfer.create!(outflow_transaction: outflow.transaction, inflow_transaction: inflow.transaction, status: "pending")
     assert_not HouseholdContribution.exists?(inflow_transaction_id: inflow.entryable_id)
+    assert_nil HouseholdContribution.suggested_contributor(inflow)
+    assert_empty HouseholdContribution.record_suggested!(@account, period: @period)
+    assert_equal 10, @account.household_report(period: @period).pending_amount
+
+    transfer.confirm!
+    assert_equal 10, @account.household_report(period: @period).contributions
+    assert_equal 0, @account.household_report(period: @period).pending_count
+  end
+
+  test "transfers between household accounts do not personally credit or debit their owners" do
+    other = @family.accounts.create!(name: "Other household", owner: @member, balance: 0, currency: "USD", accountable: Depository.new)
+    other.share_with!(@admin, permission: "full_control")
+    other.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    transfer = Transfer::Creator.new(family: @family, source_account_id: @account.id, destination_account_id: other.id,
+      date: Date.current, amount: 10).create
+
+    assert_not transfer.inflow_transaction.reload.household_contribution?
+    source_report = @account.household_report(period: @period)
+    assert_equal 0, source_report.withdrawals
+    assert_equal 10, source_report.other_outflows
+    assert_equal(-10, source_report.net_activity)
+    assert_equal 10, other.household_report(period: @period).pending_amount
+
+    deposit = expense!(-5)
+    contribution = @account.household_contributions.build(inflow_transaction: deposit.transaction, contributor: @admin,
+      purpose: "specific", funded_transaction: transfer.outflow_transaction)
+    assert_not contribution.valid?
+    assert contribution.errors[:funded_transaction].present?
+  end
+
+  test "an assigned expense keeps its household context when split" do
+    entry = expense!(10)
+    entry.transaction.update!(household_adjustment: true, household_user_ids: [ @member.id ])
+    children = entry.split!([ { name: "First", amount: 4 }, { name: "Second", amount: 6 } ])
+
+    assert children.all? { |child| child.transaction.household_adjustment? }
+    assert_equal 10, @account.household_report(period: @period).member_for(@member).share
+    assert_raises(ArgumentError) { @account.replace_household_members!([]) }
+    assert @account.reload.household?
+  end
+
+  test "replacing a split cannot silently delete a recorded contribution" do
+    entry = expense!(-10)
+    child, = entry.split!([ { name: "Deposit", amount: -4 }, { name: "Other", amount: -6 } ])
+    contribution = @account.household_contributions.create!(inflow_transaction: child.transaction, contributor: @member)
+
+    assert_raises(ActiveRecord::RecordInvalid) { entry.unsplit! }
+    assert_equal 4, @account.household_report(period: @period).contributions
+    contribution.destroy!
+    entry.unsplit!
+    assert_not entry.reload.split_parent?
   end
 
   test "specific contributions may name an expense of the same account" do

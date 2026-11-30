@@ -4,7 +4,7 @@ class AccountHouseholdContributionsController < ApplicationController
     return deny(account) unless can_write?(account)
     return redirect_back_or_to account_household_path(account) if unchecking?
 
-    entry = HouseholdContribution.candidates_for(account).find_by!(entryable_id: params.dig(:household_contribution, :inflow_transaction_id))
+    entry = HouseholdContribution.unrecorded_inflows_for(account).find_by!(entryable_id: params.dig(:household_contribution, :inflow_transaction_id))
     contribution = account.household_contributions.new(contribution_params(account).merge(inflow_transaction: entry.transaction))
     save_and_redirect(contribution, account, notice: t(".success"))
   end
@@ -13,9 +13,10 @@ class AccountHouseholdContributionsController < ApplicationController
     account = Current.user.accessible_accounts.find(params[:account_id])
     return deny(account) unless can_write?(account)
 
-    recorded = HouseholdContribution.transaction { HouseholdContribution.record_suggested!(account) }
+    period = Period.calendar_month(params[:month])
+    recorded = HouseholdContribution.record_suggested!(account, period: period)
     recorded.flat_map(&:legs).each { |transaction| transaction.entry.sync_account_later }
-    redirect_to account_household_path(account), notice: t(".success", count: recorded.size)
+    redirect_to account_household_path(account, month: params[:month].presence), notice: t(".success", count: recorded.size)
   end
 
   def update
@@ -61,7 +62,8 @@ class AccountHouseholdContributionsController < ApplicationController
       attrs = permitted.slice(:purpose, :notes).to_h
       attrs[:contributor] = account.household_members.find_by(user_id: permitted[:contributor_id])&.user if permitted.key?(:contributor_id)
       if permitted.key?(:funded_transaction_id)
-        attrs[:funded_transaction] = account.transactions.find_by(id: permitted[:funded_transaction_id].presence)
+        funded_id = permitted[:funded_transaction_id].presence
+        attrs[:funded_transaction] = funded_id && account.transactions.find(funded_id)
       end
       attrs
     end

@@ -79,6 +79,9 @@ class ScheduledPaymentEntryTest < ActiveSupport::TestCase
     assert_equal "confirmed", pending_entry.status
     assert pending_entry.entry.present?
     assert pending_entry.transfer_entry.present?
+    transfer = pending_entry.entry.transaction.paired_transfer
+    assert_not transfer.date_editable?
+    assert_raises(ActiveRecord::RecordInvalid) { transfer.reschedule!(Date.current - 1.day) }
   end
 
   test "cannot destroy an entry linked to a confirmed scheduled payment entry" do

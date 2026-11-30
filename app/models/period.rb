@@ -113,6 +113,13 @@ class Period
       new(start_date: start_date, end_date: end_date)
     end
 
+    def calendar_month(value)
+      month = Date.iso8601(value.to_s)
+      custom(start_date: month.beginning_of_month, end_date: month.end_of_month)
+    rescue Date::Error
+      custom(start_date: Date.current.beginning_of_month, end_date: Date.current.end_of_month)
+    end
+
     def all
       PERIODS.map { |key, period| from_key(key) }
     end

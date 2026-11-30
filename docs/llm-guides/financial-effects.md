@@ -294,9 +294,10 @@ de un miembro, con destino `common` (fondo común) o `specific` (un gasto concre
 opcionalmente vinculado) y notas. Al registrarla, la entrada y, si es una
 transferencia, el extremo del aportante reciben el nombre «Aportación · cuenta»
 (bloqueado frente a importaciones) y el indicador nativo de aportación, sin
-categoría. Una transferencia confirmada desde una cuenta propia de un
+categoría. Una transferencia confirmada desde una cuenta personal de un
 miembro hacia la cuenta del hogar se registra automáticamente como aportación
 común. Las entradas sueltas y las transferencias pendientes quedan para revisión.
+Un vínculo a un gasto concreto utiliza las mismas reglas que el informe de Hogar.
 
 `Transaction#household_adjustment` identifica ajustes en la cuenta común sin
 modificar sus importes ni el cálculo del informe.
@@ -306,9 +307,18 @@ cuenta. Son gastos las salidas que no son transferencias y los pagos de préstam
 (la cuota hipotecaria); cada uno se divide entre los miembros indicados en
 `Transaction#household_user_ids` o, si está vacío, entre todos según su peso.
 Las entradas categorizadas que no son transferencias ni aportaciones son
-devoluciones y reducen su categoría; el resto de entradas queda pendiente. Las
-transferencias de vuelta a una cuenta de un miembro son retiradas. El balance de
-cada miembro es aportado − retirado − su parte.
+devoluciones y reducen su categoría según el reparto del movimiento. Las demás
+entradas quedan pendientes. Las transferencias confirmadas de vuelta a una
+cuenta personal de un miembro son retiradas. Las demás salidas que no se
+contabilizan como gasto figuran en «Otras salidas». El balance de cada miembro
+es aportado − retirado − su parte. El neto de actividad del informe es
+aportaciones + entradas pendientes − retiradas − gastos netos − otras salidas.
+El informe omite movimientos excluidos y asientos técnicos de valoración e
+interés. Convierte cada movimiento con su fecha y distribuye las diferencias de
+redondeo para que los importes cuadren con el neto en la moneda de la cuenta.
+Dentro de cada categoría reparte los importes netos
+por peso y asigna las unidades mínimas restantes según los mayores restos. Las
+partes de las categorías suman exactamente el reparto total por persona.
 
 Nada de esto cambia saldos, kinds, `budget_reportable`, patrimonio ni los totales
 de `IncomeStatement`: en los informes personales la aportación sigue siendo la
@@ -318,6 +328,13 @@ Hogar de la cuenta muestran el gasto que hay detrás, sin sumarlo a los totales.
 Las aportaciones son distintas de `shared_expense`, que sigue siendo el 50/50 con
 la pareja en cuentas personales. Los backups completos incluyen miembros,
 aportaciones y el reparto por movimiento.
+
+La barra lateral abre un panel de Hogar para miembros con acceso a una cuenta
+configurada. El patrimonio conjunto usa solo esas cuentas, aunque se excluyan
+de los informes personales. La actividad mensual se desglosa por cuenta y las
+hipotecas siguen fuera del patrimonio. El panel muestra los pagos desde la
+cuenta del hogar y el saldo hipotecario solo cuando el miembro puede acceder
+a la cuenta del préstamo.
 
 ## Estado bancario de movimientos retirado (28 octubre 2026)
 

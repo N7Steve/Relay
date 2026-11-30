@@ -241,8 +241,9 @@ Las herramientas del hogar requieren lectura de la cuenta para consultar y
 escritura (owner/full_control) para configurar miembros, registrar aportaciones
 o elegir el reparto de un movimiento. Los miembros deben ser propietarios de la
 cuenta o tenerla compartida; ser miembro no concede permisos. Registrar una
-aportación renombra también el extremo de origen de la transferencia, como
-clasificación nativa, y añade la etiqueta personal de aportación de cada titular.
+aportación marca la entrada y también el extremo de origen si la transferencia
+está confirmada. El informe devuelve los importes en la moneda de la cuenta y
+expone `other_outflows` y `net_activity` en `totals` para conciliar la actividad.
 
 ## Diseño y verificación
 

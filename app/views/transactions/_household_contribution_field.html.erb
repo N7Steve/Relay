@@ -1,5 +1,5 @@
 <%# locals: (entry:) %>
-<% if entry.account.household? && entry.amount.negative? && !entry.split_child? && !entry.split_parent? %>
+<% if entry.account.household? && entry.amount.negative? && !entry.split_parent? && (!entry.excluded? || entry.transaction.recorded_household_contribution) %>
   <% contribution = entry.transaction.recorded_household_contribution %>
   <% editable = entry.account.permission_for(Current.user).in?(%i[owner full_control]) %>
   <%= styled_form_with scope: :household_contribution,

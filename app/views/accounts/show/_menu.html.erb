@@ -10,8 +10,8 @@
   <% unless family_managed %>
     <% menu.with_item(variant: "link", text: t(".sharing"), href: account_sharing_path(account), icon: "users", data: { turbo_frame: :modal }) %>
   <% end %>
-  <% if !family_managed && (account.household? || (permission.in?([ :owner, :full_control ]) && account.account_shares.any?)) %>
-    <% menu.with_item(variant: "link", text: t(".household"), href: account_household_path(account), icon: "house", data: { turbo_frame: :_top }) %>
+  <% if !family_managed && permission.in?([ :owner, :full_control ]) && (account.household? || account.account_shares.any?) %>
+    <% menu.with_item(variant: "link", text: t("households.show.configure"), href: account_household_path(account, setup: true), icon: "house", data: { turbo_frame: :_top }) %>
   <% end %>
 
   <% if permission.in?([ :owner, :full_control ]) && !family_managed %>

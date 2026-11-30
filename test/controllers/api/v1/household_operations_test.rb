@@ -50,6 +50,7 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     assert_equal "300.0", member["share"]
     assert_equal "150.0", member["contributed_specific"]
     assert_equal "-150.0", member["balance"]
+    assert_equal "-150.0", response.parsed_body.dig("totals", "net_activity")
 
     invoke("get_financial_overview", {})
     assert_response :success, response.body
@@ -86,6 +87,21 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
       assert Mcp::Catalog.all.key?(name), name
     end
     assert_equal "accounts", Mcp::ChangeSet.domain_for("record_household_contribution")
+  end
+
+  test "a contribution does not expose private source account references" do
+    @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    personal = @admin.family.accounts.create!(name: "Private source", owner: @member, balance: 20, currency: "USD", accountable: Depository.new)
+    Transfer::Creator.new(family: @admin.family, source_account_id: personal.id, destination_account_id: @account.id,
+      date: Date.current, amount: 10).create
+
+    invoke("list_household_contributions", account_id: @account.id)
+    assert_response :success
+    contribution = response.parsed_body.fetch("data").sole
+    assert_equal @member.id, contribution["contributor_id"]
+    assert_nil contribution["transfer_id"]
+    assert_nil contribution["source_account_id"]
+    assert_nil contribution["source_transaction_id"]
   end
 
   private

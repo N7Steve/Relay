@@ -177,6 +177,12 @@
           <% end %>
         </div>
       <% else %>
+        <% if @transfer.date_editable? %>
+          <%= styled_form_with model: @transfer, data: { controller: "auto-submit-form" } do |form| %>
+            <%= form.date_field :date, label: t(".date"), required: true, max: Date.current,
+                  "data-auto-submit-form-target": "auto" %>
+          <% end %>
+        <% end %>
         <%# Editable form for normal transfers %>
         <%= styled_form_with model: @transfer,
                 data: { controller: "auto-submit-form" }, class: "space-y-2" do |f| %>
@@ -192,8 +198,8 @@
           <% elsif @transfer.categorizable? %>
             <%= f.collection_select :category_id, @categories, :id, :name, { label: t(".category"), include_blank: t(".uncategorized"), selected: @transfer.outflow_transaction.category&.id, variant: :badge, searchable: true }, "data-auto-submit-form-target": "auto" %>
           <% end %>
-          <% if @transfer.household_movement %>
-            <%= render "transactions/household_adjustment_field", form: f %>
+          <% @transfer.household_adjustments.each do |attribute, movement| %>
+            <%= render "transactions/household_adjustment_field", form: f, attribute: attribute, movement: movement %>
           <% end %>
           <% unless @transfer.managed_operation %>
             <%= render DS::TagSelect.new(

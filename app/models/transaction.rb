@@ -133,7 +133,10 @@ class Transaction < ApplicationRecord
   end
 
   def household_contribution
-    recorded_household_contribution || transfer_as_outflow&.inflow_transaction&.recorded_household_contribution
+    return recorded_household_contribution if recorded_household_contribution
+
+    transfer = transfer_as_outflow
+    transfer.inflow_transaction.recorded_household_contribution if transfer&.confirmed?
   end
 
   def household_contribution?
@@ -206,7 +209,7 @@ class Transaction < ApplicationRecord
       SELECT 1 FROM transfers
       INNER JOIN household_contributions
         ON household_contributions.inflow_transaction_id = transfers.inflow_transaction_id
-      WHERE transfers.outflow_transaction_id = transactions.id
+      WHERE transfers.outflow_transaction_id = transactions.id AND transfers.status = 'confirmed'
     )
   SQL
 

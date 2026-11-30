@@ -8,6 +8,9 @@
     { name: t(".nav.reports"), path: reports_path, icon: "chart-bar", icon_custom: false, active: page_active?(reports_path) },
   ] %>
 
+<% if Current.user.household_accounts.exists? %>
+  <% mobile_nav_items << { name: t("households.show.title"), path: household_path, icon: "house", icon_custom: false, active: page_active?(household_path) } %>
+<% end %>
 <% desktop_nav_items = mobile_nav_items.reject { |item| item[:mobile_only] } %>
 <% if Current.user.family_manager? %>
   <% desktop_nav_items += [ { name: t(".nav.family"), path: family_accounts_path, icon: "users", icon_custom: false, active: page_active?(family_accounts_path) } ] %>

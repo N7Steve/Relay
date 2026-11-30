@@ -158,12 +158,10 @@ class Transfer < ApplicationRecord
     managed_operation.nil? && inflow_transaction&.recorded_household_contribution.nil?
   end
 
-  def household_movement
-    [ outflow_transaction, inflow_transaction ].find { |movement| movement&.entry&.account&.household? }
-  end
-
-  def household_adjustment
-    household_movement&.household_adjustment?
+  def household_adjustments
+    sides = { outflow_household_adjustment: outflow_transaction, inflow_household_adjustment: inflow_transaction }
+    movements = sides.select { |_, movement| movement&.entry&.account&.household? }
+    movements.one? ? { household_adjustment: movements.values.first } : movements
   end
 
   def managed_operation
@@ -233,6 +231,29 @@ class Transfer < ApplicationRecord
 
   def date
     inflow_transaction&.entry&.date
+  end
+
+  def date_editable?
+    [ inflow_transaction.entry, outflow_transaction.entry ].none? do |entry|
+      entry.from_scheduled_payment? || entry.on_contract_managed_loan?
+    end
+  end
+
+  def reschedule!(new_date)
+    if !date_editable? || new_date > Date.current
+      errors.add(:date, :invalid)
+      raise ActiveRecord::RecordInvalid.new(self)
+    end
+
+    transaction do
+      entries = [ inflow_transaction, outflow_transaction, *fee_transactions ].map(&:entry)
+      changed = entries.reject { |entry| entry.date == new_date }
+      changed.each do |entry|
+        entry.update!(date: new_date, user_modified: true,
+          locked_attributes: entry.locked_attributes.merge("date" => Time.current))
+      end
+      changed.any?
+    end
   end
 
   def sync_account_later

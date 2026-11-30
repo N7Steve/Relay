@@ -1,5 +1,7 @@
-<%# locals: (form:) %>
+<%# locals: (form:, attribute: :household_adjustment, movement: nil) %>
+<% adjustment = movement || form.object %>
+<% label = attribute == :household_adjustment ? t("households.adjustment_marker") : t("transfers.show.household_adjustment_for", account: adjustment.entry.account.name) %>
 <%= render DS::Checkbox.new(
-      form: form, method: :household_adjustment, label: t("households.adjustment_marker"),
+      form: form, method: attribute, label: label, checked: adjustment.household_adjustment?,
       data: { auto_submit_form_target: "auto" }
     ) %>

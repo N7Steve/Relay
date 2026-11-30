@@ -1,5 +1,30 @@
 ---
 en:
+  households:
+    show:
+      title: Household
+      subtitle: Shared finances, monthly activity and net worth over time.
+      account: Account
+      accounts: Household accounts
+      activity: Monthly activity
+      configure: Configure household
+      mortgages: Mortgages
+      principal_due: Outstanding balance
+      mortgage_paid: Mortgage paid this month
+      adjustments: Household adjustments
+      no_adjustments: There are no adjustments this month.
+      movement: Movement
+      date: Date
+      amount: Amount
+      missing_rates: Exchange rates are missing for part of this data.
+    portfolio:
+      title: Joint net worth
+      assets: Shared assets
+      liabilities: Shared debts
+      history: Net worth over the last year
+      no_history: There is insufficient balance history or exchange-rate data for the chart.
+      since: since %{date}
+      scope: Includes accounts configured for the household. Mortgages are shown separately.
   account_household_contributions:
     create:
       success: Contribution recorded
@@ -16,6 +41,7 @@ en:
       record: Record
     contribution:
       contributor: Contributor
+      excluded: Excluded from totals
       funded_transaction: Funded expense
       no_funded_transaction: None
       notes: Notes
@@ -34,7 +60,7 @@ en:
     show:
       back: Account
       balance: Balance
-      candidates_hint: Inflows not yet recorded as contributions. Categorized refunds can stay here.
+      candidates_hint: Inflows from this month that still need to be classified.
       candidates_title: Pending review
       categories_hint: Household expenses this month and each member's part.
       categories_title: Expenses by category
@@ -48,10 +74,12 @@ en:
       member: Member
       members_hint: Balance is contributed minus withdrawn minus their part; positive means they put in more than their part.
       members_title: By member
+      net_activity: Net activity for the month
       next_month: Next month
       no_contributions: No contributions this month.
       no_expenses: No expenses this month.
       not_household: This account is not a household account yet. Choose who shares it to divide its expenses and record contributions.
+      other_outflows: Other outflows
       pending: Pending review
       pending_count:
         one: 1 inflow
@@ -67,6 +95,6 @@ en:
       uncategorized: Uncategorized
       withdrawn: Withdrawn
     update:
-      invalid: Could not save the members. A household needs at least two, and contributors must stay members.
+      invalid: Could not save the members. A household needs at least two members. Keep contributors and members assigned to movements.
       not_allowed: You need full control of this account to manage the household.
       success: Household members saved

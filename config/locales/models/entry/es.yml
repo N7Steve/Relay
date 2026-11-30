@@ -6,5 +6,6 @@ es:
         entry:
           attributes:
             base:
+              household_contribution_split: Quita la aportación al hogar antes de cambiar el desglose.
               invalid_sell_quantity: no se pueden vender %{sell_qty} acciones de %{ticker} porque
                 solo posees %{current_qty} acciones

@@ -38,11 +38,82 @@ class TransfersControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "input[name='household_contribution[enabled]'][type='checkbox'][checked]"
     assert_select "input[name='transfer[household_adjustment]'][type='checkbox']"
+    assert_select "input[name='transfer[date]'][type='date'][value=?]", Date.current.iso8601
     assert_select "input[name='transfer[category_id]']", count: 0
 
     get account_path(household, tab: "activity")
     assert_response :success
     assert_select "[data-testid='transaction-member-avatar'][title=?]", owner.display_name
+
+    previous_month = Date.current.beginning_of_month - 1.day
+    patch transfer_path(transfer), params: { transfer: { date: previous_month.iso8601 } }
+    assert_redirected_to transactions_url
+    assert_equal 0, household.household_report(period: Period.calendar_month(Date.current)).contributions
+    assert_equal 25, household.household_report(period: Period.calendar_month(previous_month)).contributions
+  end
+
+  test "changing the transfer date moves both currency legs and fees without converting them again" do
+    owner = users(:family_admin)
+    destination = owner.family.accounts.create!(name: "EUR account", balance: 0, currency: "EUR", accountable: Depository.new, owner: owner)
+    old_date = Date.current.beginning_of_month
+    new_date = old_date - 1.day
+    transfer = Transfer::Creator.new(family: owner.family, source_account_id: accounts(:depository).id,
+      destination_account_id: destination.id, amount: 25, exchange_rate: 0.8, date: old_date,
+      source_fee_amount: 1, destination_fee_amount: 2).create
+    movements = [ transfer.outflow_transaction, transfer.inflow_transaction, *transfer.fee_transactions ].map(&:entry)
+    amounts = movements.to_h { |entry| [ entry.id, entry.amount ] }
+
+    patch transfer_path(transfer), params: { transfer: { date: new_date.iso8601 } }
+
+    assert_redirected_to transactions_url
+    movements.each do |entry|
+      assert_equal new_date, entry.reload.date
+      assert_equal amounts.fetch(entry.id), entry.amount
+      assert entry.locked?(:date)
+    end
+  end
+
+  test "a transfer between two household accounts marks an adjustment only on the selected side" do
+    owner = users(:family_admin)
+    member = users(:family_member)
+    source, destination = [ "First household", "Second household" ].map do |name|
+      account = owner.family.accounts.create!(name: name, balance: 0, currency: "USD", accountable: Depository.new, owner: owner)
+      account.share_with!(member, permission: "full_control")
+      account.replace_household_members!([ { user_id: owner.id }, { user_id: member.id } ])
+      account
+    end
+    transfer = Transfer::Creator.new(family: owner.family, source_account_id: source.id, destination_account_id: destination.id,
+      amount: 25, date: Date.current).create
+
+    get transfer_path(transfer)
+    assert_response :success
+    assert_select "input[name='transfer[outflow_household_adjustment]'][type='checkbox']"
+    assert_select "input[name='transfer[inflow_household_adjustment]'][type='checkbox']"
+
+    patch transfer_path(transfer), params: { transfer: { inflow_household_adjustment: "1" } }
+    assert_redirected_to transactions_url
+    assert transfer.inflow_transaction.reload.household_adjustment?
+    assert_not transfer.outflow_transaction.reload.household_adjustment?
+  end
+
+  test "editing details preserves matched posting dates and invalid dates roll back other edits" do
+    transfer = transfers(:one)
+    outflow = transfer.outflow_transaction.entry
+    inflow = transfer.inflow_transaction.entry
+    outflow.update!(date: inflow.date - 1.day)
+
+    patch transfer_path(transfer), params: { transfer: { notes: "Kept" } }
+    assert_redirected_to transactions_url
+    assert_equal inflow.date - 1.day, outflow.reload.date
+
+    patch transfer_path(transfer), params: { transfer: { date: "2026-02-30", notes: "Discarded" } }
+    assert_response :see_other
+    assert_equal "Kept", transfer.reload.notes
+    assert_equal inflow.date - 1.day, outflow.reload.date
+
+    patch transfer_path(transfer), params: { transfer: { date: inflow.date.iso8601 } }
+    assert_redirected_to transactions_url
+    assert_equal inflow.date, outflow.reload.date
   end
 
   test "new with duplicate_transfer_id pre-fills the transfer form" do

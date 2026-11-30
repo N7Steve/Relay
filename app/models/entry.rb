@@ -33,6 +33,7 @@ class Entry < ApplicationRecord
 
   validate :cannot_unexclude_split_parent
   validate :split_child_date_matches_parent
+  validate :household_contribution_stays_an_inflow, if: :will_save_change_to_amount?
   before_validation :preserve_legacy_import_protection
   before_validation -> { Investment::NativeOperation.normalize_entry(self) }
 
@@ -305,6 +306,11 @@ class Entry < ApplicationRecord
   # @param splits [Array<Hash>] array of { name:, amount:, category_id:, excluded: } hashes
   # @return [Array<Entry>] the created child entries
   def split!(splits)
+    if transaction&.recorded_household_contribution
+      errors.add(:base, :household_contribution_split)
+      raise ActiveRecord::RecordInvalid.new(self)
+    end
+
     total = splits.sum { |s| s[:amount].to_d }
     unless total == amount
       raise ActiveRecord::RecordInvalid.new(self), "Split amounts must sum to parent amount (expected #{amount}, got #{total})"
@@ -317,6 +323,8 @@ class Entry < ApplicationRecord
           merchant_id: entryable.try(:merchant_id),
           kind: entryable.try(:kind),
           shared_expense: entryable.try(:shared_expense) || false,
+          household_user_ids: entryable.try(:household_user_ids),
+          household_adjustment: entryable.try(:household_adjustment) || false,
           forecast_behavior: Transaction.forecast_behavior_for_import(kind: entryable.try(:kind), behavior: entryable.try(:forecast_behavior))
         )
 
@@ -345,6 +353,12 @@ class Entry < ApplicationRecord
   # Removes split children and restores parent entry.
   def unsplit!
     self.class.transaction do
+      child_transactions = child_entries.where(entryable_type: "Transaction").select(:entryable_id)
+      if HouseholdContribution.where(inflow_transaction_id: child_transactions).exists?
+        errors.add(:base, :household_contribution_split)
+        raise ActiveRecord::RecordInvalid.new(self)
+      end
+
       child_entries.each do |child|
         child.unsplitting = true
         child.destroy!
@@ -430,6 +444,12 @@ class Entry < ApplicationRecord
   end
 
   private
+    def household_contribution_stays_an_inflow
+      if amount && !amount.negative? && persisted? && transaction&.recorded_household_contribution
+        errors.add(:amount, :invalid)
+      end
+    end
+
     def preserve_legacy_import_protection
       return unless import_protected.nil?
 

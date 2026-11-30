@@ -100,6 +100,8 @@ module Api::HouseholdOperations
 
     def household_contribution_json(row)
       transfer = row.transfer
+      source = transfer&.from_account
+      transfer = nil unless source && access.allowed?(source, :read)
       { id: row.id, account_id: row.account_id, transaction_id: row.inflow_transaction_id, contributor_id: row.contributor_id,
         contributor_name: row.contributor.display_name, purpose: row.purpose, notes: row.notes,
         funded_transaction_id: row.funded_transaction_id, date: row.date.iso8601,

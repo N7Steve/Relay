@@ -1,5 +1,30 @@
 ---
 es:
+  households:
+    show:
+      title: Hogar
+      subtitle: Finanzas compartidas, actividad mensual y evolución del patrimonio.
+      account: Cuenta
+      accounts: Cuentas del hogar
+      activity: Actividad mensual
+      configure: Configurar hogar
+      mortgages: Hipotecas
+      principal_due: Saldo pendiente
+      mortgage_paid: Pagos de hipoteca del mes
+      adjustments: Ajustes del hogar
+      no_adjustments: No hay ajustes este mes.
+      movement: Movimiento
+      date: Fecha
+      amount: Importe
+      missing_rates: Faltan tipos de cambio para parte de estos datos.
+    portfolio:
+      title: Patrimonio conjunto
+      assets: Activos del hogar
+      liabilities: Deudas del hogar
+      history: Evolución del último año
+      no_history: Faltan saldos históricos o tipos de cambio para mostrar la gráfica.
+      since: desde el %{date}
+      scope: Incluye las cuentas configuradas para el hogar. Las hipotecas se muestran aparte.
   account_household_contributions:
     create:
       success: Aportación registrada
@@ -16,6 +41,7 @@ es:
       record: Registrar
     contribution:
       contributor: Aportante
+      excluded: Excluida de los totales
       funded_transaction: Gasto financiado
       no_funded_transaction: Ninguno
       notes: Notas
@@ -34,7 +60,7 @@ es:
     show:
       back: Cuenta
       balance: Balance
-      candidates_hint: Entradas que aún no constan como aportación. Las devoluciones categorizadas pueden quedarse aquí.
+      candidates_hint: Entradas de este mes que quedan por clasificar.
       candidates_title: Pendientes de revisar
       categories_hint: Gastos del hogar de este mes y la parte de cada miembro.
       categories_title: Gastos por categoría
@@ -48,10 +74,12 @@ es:
       member: Miembro
       members_hint: El balance es lo aportado menos lo retirado menos su parte; en positivo, ha puesto más de lo que le corresponde.
       members_title: Por persona
+      net_activity: Movimiento neto del mes
       next_month: Mes siguiente
       no_contributions: No hay aportaciones este mes.
       no_expenses: No hay gastos este mes.
       not_household: Esta cuenta aún no es una cuenta del hogar. Elige quién la comparte para repartir sus gastos y registrar aportaciones.
+      other_outflows: Otras salidas
       pending: Pendiente de revisar
       pending_count:
         one: 1 entrada
@@ -67,6 +95,6 @@ es:
       uncategorized: Sin categoría
       withdrawn: Retirado
     update:
-      invalid: No se pudieron guardar los miembros. Un hogar necesita al menos dos y los aportantes deben seguir siendo miembros.
+      invalid: No se pudieron guardar los miembros. Un hogar necesita al menos dos miembros. Conserva a los aportantes y a las personas asignadas a movimientos.
       not_allowed: Necesitas control total de esta cuenta para gestionar el hogar.
       success: Miembros del hogar guardados
