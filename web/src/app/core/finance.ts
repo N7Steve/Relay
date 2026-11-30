@@ -27,6 +27,8 @@ export interface Account {
   institution_name: string | null;
   logo_url: string | null;
   capabilities: { read: boolean; annotate: boolean; write: boolean };
+  /** Shared household account (members split its expenses). */
+  household?: boolean;
 }
 
 interface AccountPage {

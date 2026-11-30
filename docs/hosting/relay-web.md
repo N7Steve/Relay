@@ -67,7 +67,15 @@ the build fails while `web/src/styles/tokens.css` is stale.
    income/expenses, categories, net worth). Built on the existing
    `/api/v1/actions/*` operations; creating or editing schedules and goals still
    opens classic Relay.
-3. Investments, loans, rules, imports and settings.
+3. Investments (report and current holdings), loans (read-only contract:
+   summary, next instalment, rate revisions, schedule), rules and imports
+   (lists), household report (accounts flagged `household` in `/api/v1/accounts`)
+   and settings (profile, theme, preview features, security status).
+
+Write operations in `/api/v1/actions` require an `idempotency_key`; the web
+client's `Api.write` adds a fresh one per user action (reads must not send it).
+Loans stay read-only here: contract changes are made in
+`Loan::ContractWrites`, never from the interface.
 
 Sections not rebuilt yet are listed in `web/src/app/layout/nav.ts` with
 `ready: false`; they show a page that opens the same section in classic Relay.

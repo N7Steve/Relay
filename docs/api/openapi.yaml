@@ -490,6 +490,9 @@ components:
           - draft
           - disabled
           - pending_deletion
+        household:
+          type: boolean
+          description: Shared household account whose expenses members split
         institution_name:
           type: string
           nullable: true

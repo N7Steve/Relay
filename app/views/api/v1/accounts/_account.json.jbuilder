@@ -14,6 +14,8 @@ json.classification account.classification
 json.account_type account.accountable_type&.underscore
 json.subtype account.subtype
 json.status account.status
+# Shared household account (members split its expenses; see get_household_report).
+json.household account.household?
 json.capabilities api_access.account_capabilities(account)
 json.institution_name account.institution_name
 json.institution_domain account.institution_domain

@@ -42,6 +42,16 @@ export class Theme {
     });
   }
 
+  /** Drop this browser's choice and follow the theme saved in Relay. */
+  followAccount(): void {
+    this.local.set(null);
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
   /** Cycles light → dark → Relay → system for this browser only. */
   cycle(): void {
     const next = CHOICES[(CHOICES.indexOf(this.choice()) + 1) % CHOICES.length];

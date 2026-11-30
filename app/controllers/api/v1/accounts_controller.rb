@@ -10,7 +10,7 @@ class Api::V1::AccountsController < Api::V1::BaseController
     @per_page = safe_per_page_param
 
     @pagy, @accounts = pagy(
-      accounts_scope.alphabetically,
+      accounts_scope.alphabetically.includes(:household_members),
       page: safe_page_param,
       limit: @per_page
     )

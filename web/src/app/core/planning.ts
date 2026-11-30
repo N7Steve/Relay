@@ -195,11 +195,11 @@ export class Planning {
   }
 
   confirmOccurrence(paymentId: string, date: string): Promise<unknown> {
-    return this.api.action('confirm_scheduled_date', { scheduled_payment_id: paymentId, scheduled_date: date });
+    return this.api.write('confirm_scheduled_date', { scheduled_payment_id: paymentId, scheduled_date: date });
   }
 
   skipOccurrence(paymentId: string, date: string): Promise<unknown> {
-    return this.api.action('skip_scheduled_date', { scheduled_payment_id: paymentId, scheduled_date: date });
+    return this.api.write('skip_scheduled_date', { scheduled_payment_id: paymentId, scheduled_date: date });
   }
 
   budgets(): Promise<Budget[]> {
@@ -211,7 +211,7 @@ export class Planning {
   }
 
   createBudget(month: Date, household = false): Promise<Budget> {
-    return this.api.action('create_budget', { month: isoDate(monthStart(month)), household });
+    return this.api.write('create_budget', { month: isoDate(monthStart(month)), household });
   }
 
   allocations(budgetId: string): Promise<BudgetAllocation[]> {
@@ -219,7 +219,7 @@ export class Planning {
   }
 
   updateAllocation(budgetId: string, allocationId: string, amount: string): Promise<unknown> {
-    return this.api.action('update_budget_allocation', {
+    return this.api.write('update_budget_allocation', {
       budget_id: budgetId,
       budget_category_id: allocationId,
       amount,
@@ -227,7 +227,7 @@ export class Planning {
   }
 
   updateBudget(budgetId: string, changes: { budgeted_spending?: string; expected_income?: string }): Promise<unknown> {
-    return this.api.action('update_budget', { budget_id: budgetId, ...changes });
+    return this.api.write('update_budget', { budget_id: budgetId, ...changes });
   }
 
   goals(): Promise<Goal[]> {

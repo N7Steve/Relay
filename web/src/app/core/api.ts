@@ -36,10 +36,28 @@ export class Api {
     return firstValueFrom(this.http.delete<T>(API_BASE + path));
   }
 
-  /** Runs one of the fixed-contract operations in /api/v1/actions (see Mcp::Catalog). */
+  /** Runs a read-only operation in /api/v1/actions (see Mcp::Catalog). */
   action<T>(operation: string, args: Record<string, unknown> = {}): Promise<T> {
     return this.post<T>(`/actions/${operation}`, { arguments: args });
   }
+
+  /**
+   * Runs a write operation in /api/v1/actions. The catalog requires an
+   * idempotency key on every write; each user action gets a fresh one.
+   */
+  write<T>(operation: string, args: Record<string, unknown> = {}): Promise<T> {
+    return this.action<T>(operation, { ...args, idempotency_key: newIdempotencyKey() });
+  }
+}
+
+export function newIdempotencyKey(): string {
+  // randomUUID needs a secure context; Relay is often served over plain HTTP on the LAN.
+  if (typeof globalThis.crypto?.randomUUID === 'function' && globalThis.isSecureContext) {
+    return `web-${crypto.randomUUID()}`;
+  }
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return `web-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
 interface ApiErrorBody {

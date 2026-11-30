@@ -130,6 +130,35 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @user.family.currency, response.parsed_body["currency"]
   end
 
+  test "the session cookie updates the user's own profile and preferences" do
+    sign_in @user
+
+    post "/api/v1/actions/update_profile", params: { arguments: { first_name: "Jake", idempotency_key: "web-profile-1" } }, as: :json
+    assert_response :success
+    assert_equal "Jake", @user.reload.first_name
+
+    post "/api/v1/actions/update_preferences", params: { arguments: { theme: "dark", idempotency_key: "web-prefs-1" } }, as: :json
+    assert_response :success
+    assert_equal "dark", response.parsed_body["theme"]
+    assert_equal "dark", @user.reload.theme
+
+    post "/api/v1/actions/get_security_status", params: { arguments: {} }, as: :json
+    assert_response :success
+    assert response.parsed_body.key?("mfa_enabled")
+  end
+
+  test "the session cookie runs planning writes with an idempotency key" do
+    sign_in @user
+    month = Date.current.next_month.beginning_of_month.iso8601
+
+    post "/api/v1/actions/create_budget", params: { arguments: { month: month } }, as: :json
+    assert_response :unprocessable_entity
+
+    post "/api/v1/actions/create_budget", params: { arguments: { month: month, idempotency_key: "web-budget-1" } }, as: :json
+    assert_response :success
+    assert_equal month, response.parsed_body["start_date"]
+  end
+
   test "explicit credentials take precedence over the session cookie" do
     sign_in @user
     get api_v1_context_url, headers: { "X-Api-Key" => "invalid" }

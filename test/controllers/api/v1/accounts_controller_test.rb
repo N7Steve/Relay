@@ -81,6 +81,21 @@ class Api::V1::AccountsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "flags shared household accounts" do
+    member = users(:family_member)
+    member.update!(family: @user.family)
+    household = @user.family.accounts.create!(name: "Household", owner: @user, balance: 0, currency: "USD", accountable: Depository.new)
+    household.share_with!(member, permission: "full_control")
+    household.replace_household_members!([ { user_id: @user.id }, { user_id: member.id } ])
+
+    get "/api/v1/accounts", params: { per_page: 100 }, headers: api_headers(@api_key)
+
+    assert_response :success
+    flags = response.parsed_body["accounts"].to_h { |account| [ account["id"], account["household"] ] }
+    assert_equal true, flags.fetch(household.id)
+    assert_equal false, flags.except(household.id).values.uniq.first
+  end
+
   test "should only return active accounts" do
     # Make one account inactive
     inactive_account = accounts(:depository)

@@ -276,6 +276,7 @@ RSpec.configure do |config|
               subtype: { type: :string, nullable: true },
               capabilities: { '$ref' => '#/components/schemas/AccountCapabilities' },
               status: { type: :string, enum: %w[active draft disabled pending_deletion] },
+              household: { type: :boolean, description: 'Shared household account whose expenses members split' },
               institution_name: { type: :string, nullable: true },
               logo_url: { type: :string, nullable: true, description: 'HTTPS logo URL or same-origin storage path' },
               institution_domain: { type: :string, nullable: true },

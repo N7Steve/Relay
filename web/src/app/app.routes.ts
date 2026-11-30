@@ -64,6 +64,41 @@ export const routes: Routes = [
         title: 'Objetivos · Relay',
         loadComponent: () => import('./pages/goals').then((m) => m.GoalsPage),
       },
+      {
+        path: 'household',
+        title: 'Hogar · Relay',
+        loadComponent: () => import('./pages/household').then((m) => m.HouseholdPage),
+      },
+      {
+        path: 'investments',
+        title: 'Inversiones · Relay',
+        loadComponent: () => import('./pages/investments').then((m) => m.InvestmentsPage),
+      },
+      {
+        path: 'loans',
+        title: 'Préstamos · Relay',
+        loadComponent: () => import('./pages/loans').then((m) => m.LoansPage),
+      },
+      {
+        path: 'loans/:id',
+        title: 'Préstamo · Relay',
+        loadComponent: () => import('./pages/loans').then((m) => m.LoanDetailPage),
+      },
+      {
+        path: 'rules',
+        title: 'Reglas · Relay',
+        loadComponent: () => import('./pages/rules').then((m) => m.RulesPage),
+      },
+      {
+        path: 'imports',
+        title: 'Importaciones · Relay',
+        loadComponent: () => import('./pages/rules').then((m) => m.ImportsPage),
+      },
+      {
+        path: 'settings',
+        title: 'Ajustes · Relay',
+        loadComponent: () => import('./pages/settings').then((m) => m.SettingsPage),
+      },
       ...comingSoon,
       {
         path: '**',
