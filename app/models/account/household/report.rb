@@ -17,7 +17,7 @@ class Account::Household::Report
     def contributed = contributed_common + contributed_specific
     def balance = contributed - withdrawn - share
   end
-  Category = Struct.new(:category, :amount, :shares, keyword_init: true)
+  Category = Struct.new(:category, :amount, :shares, :proportions, keyword_init: true)
 
   attr_reader :account, :period
 
@@ -134,14 +134,16 @@ class Account::Household::Report
     def add_expense(transaction, amount)
       @totals[:expenses] += amount
       category = top_level(transaction.category)
-      row = (@categories[category&.id] ||= Category.new(category: category, amount: 0.to_d, shares: Hash.new(0.to_d)))
-      row.amount += amount
-      exact_shares = (@exact_shares[category&.id] ||= Hash.new(0))
       weights = split_weights(transaction)
       total = weights.values.sum
+      proportions = weights.transform_values { |weight| Rational(weight, total) }
+      row = (@categories[category&.id] ||= Category.new(category: category, amount: 0.to_d, shares: Hash.new(0.to_d), proportions: proportions))
+      row.amount += amount
+      row.proportions = nil if row.proportions != proportions
+      exact_shares = (@exact_shares[category&.id] ||= Hash.new(0))
       units = (amount * @units_per_currency).to_i
-      weights.each do |user_id, weight|
-        exact_shares[user_id] += Rational(units * weight, total)
+      proportions.each do |user_id, proportion|
+        exact_shares[user_id] += units * proportion
       end
     end
 

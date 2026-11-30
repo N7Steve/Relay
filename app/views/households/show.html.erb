@@ -6,21 +6,7 @@
     <p class="mt-1 text-sm text-secondary"><%= t(".subtitle") %></p>
   </header>
 
-  <% if @dashboard.activity_accounts.any? %>
-    <%= render "households/portfolio", dashboard: @dashboard, portfolio: @portfolio, history: @history %>
-  <% end %>
-
-  <% if @mortgages.any? %>
-    <%= render DS::Card.new(class: "gap-4") do %>
-      <h2 class="flex items-center gap-2 text-lg font-semibold text-primary"><%= icon "landmark", size: "sm" %><%= t(".mortgages") %></h2>
-      <%= render DS::Table.new(rows: @mortgages, inset: true, label: t(".mortgages")) do |table| %>
-        <% table.with_column(t(".account"), row_header: true) do |mortgage| %>
-          <%= link_to mortgage.name, account_path(mortgage), class: "text-primary font-medium hover:underline" %>
-        <% end %>
-        <% table.with_column(t(".principal_due"), numeric: true, class: "privacy-sensitive") { |mortgage| format_money(mortgage.balance_money) } %>
-      <% end %>
-    <% end %>
-  <% end %>
+  <%= render "households/portfolio", dashboard: @dashboard, portfolio: @portfolio, history: @history %>
 
   <% if @account %>
     <% period = @dashboard.period %>

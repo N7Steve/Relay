@@ -3,7 +3,6 @@ class HouseholdsController < ApplicationController
     @dashboard = Account::Household::Dashboard.new(Current.user, period: Period.calendar_month(params[:month]), account_id: params[:account_id])
     @portfolio = converted { @dashboard.portfolio }
     @history = converted { @dashboard.history }
-    @mortgages = @dashboard.mortgages
     @account = @dashboard.account
     return unless @account
 

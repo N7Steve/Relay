@@ -2,12 +2,11 @@
 en:
   reports:
     household:
-      balance: My balance
       categories: "My part of %{account} by category"
       category: Category
       description: Your part of each shared household account this period. Your personal totals above still count your contribution as money going out.
       household_total: Household total
-      my_contributions: I contributed
+      my_contributions: My contributions after withdrawals
       my_share: My part
       title: My household share
       total_expenses: "Household spending: %{amount}"

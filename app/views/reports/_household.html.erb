@@ -13,7 +13,7 @@
               class: "font-medium text-primary hover:underline", data: { turbo_frame: "_top" } %>
         <span class="text-xs text-secondary"><%= t("reports.household.total_expenses", amount: format_money(report.money(report.expenses))) %></span>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <p class="text-xs text-secondary"><%= t("reports.household.my_share") %></p>
           <p class="text-base font-medium text-primary privacy-sensitive"><%= format_money(report.money(mine.share)) %></p>
@@ -21,10 +21,6 @@
         <div>
           <p class="text-xs text-secondary"><%= t("reports.household.my_contributions") %></p>
           <p class="text-base font-medium text-primary privacy-sensitive"><%= format_money(report.money(mine.contributed - mine.withdrawn)) %></p>
-        </div>
-        <div>
-          <p class="text-xs text-secondary"><%= t("reports.household.balance") %></p>
-          <p class="text-base font-medium privacy-sensitive <%= household_balance_class(mine.balance) %>"><%= format_money(report.money(mine.balance)) %></p>
         </div>
       </div>
       <% categories = report.categories.reject { |row| row.shares[Current.user.id].zero? } %>

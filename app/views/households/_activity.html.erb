@@ -20,12 +20,9 @@
     </div>
     <%= render DS::Table.new(rows: report.members, inset: true, label: t("account_households.show.members_title")) do |table| %>
       <% table.with_column(t("account_households.show.member"), row_header: true) { |member| member.user.display_name } %>
-      <% table.with_column(t("account_households.show.contributed"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.contributed) } %>
+      <% table.with_column(t("account_households.purposes.common"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.contributed_common) } %>
+      <% table.with_column(t("account_households.purposes.specific"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.contributed_specific) } %>
       <% table.with_column(t("account_households.show.withdrawn"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.withdrawn) } %>
-      <% table.with_column(t("account_households.show.share"), numeric: true, class: "privacy-sensitive") { |member| household_money(report, member.share) } %>
-      <% table.with_column(t("account_households.show.balance"), numeric: true, class: "privacy-sensitive") do |member| %>
-        <span class="<%= household_balance_class(member.balance) %>"><%= household_money(report, member.balance) %></span>
-      <% end %>
     <% end %>
   <% end %>
 
@@ -50,7 +47,7 @@
         <% end %>
         <% table.with_column(t("account_households.show.total"), numeric: true, class: "privacy-sensitive") { |row| household_money(report, row.amount) } %>
         <% report.members.each do |member| %>
-          <% table.with_column(member.user.display_name, numeric: true, class: "privacy-sensitive") { |row| household_money(report, row.shares[member.user.id]) } %>
+          <% table.with_column(member.user.display_name, numeric: true, class: "privacy-sensitive") { |row| household_category_share(report, row, member.user.id) } %>
         <% end %>
       <% end %>
     <% else %>

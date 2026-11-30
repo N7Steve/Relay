@@ -2,11 +2,15 @@
 <%= render DS::Card.new(class: "gap-4") do %>
   <div class="flex flex-wrap items-start justify-between gap-4">
     <div>
-      <h2 class="text-lg font-semibold text-primary"><%= t(".title") %></h2>
+      <% partial = dashboard.portfolio_partial? %>
+      <h2 class="text-lg font-semibold text-primary"><%= t(partial ? ".partial_title" : ".title") %></h2>
+      <% if partial %>
+        <p class="mt-1 text-sm text-secondary"><%= t(".partial_hint") %></p>
+      <% end %>
       <% if portfolio %>
         <p class="mt-1 text-3xl font-semibold tabular-nums text-primary privacy-sensitive"><%= format_money(portfolio.fetch(:net)) %></p>
       <% else %>
-        <p class="mt-1 text-sm text-secondary"><%= t("households.show.missing_rates") %></p>
+        <p class="mt-1 text-sm text-secondary"><%= t(dashboard.wealth_accounts? ? "households.show.missing_rates" : ".no_accounts") %></p>
       <% end %>
     </div>
     <% if portfolio %>
@@ -26,7 +30,7 @@
          data-time-series-chart-currency-value="<%= dashboard.currency %>"
          data-time-series-chart-show-axes-value="true"
          data-time-series-chart-show-area-value="true"></div>
-  <% else %>
+  <% elsif dashboard.wealth_accounts? %>
     <p class="text-sm text-secondary"><%= t(".no_history") %></p>
   <% end %>
   <p class="text-xs text-secondary"><%= t(".scope") %></p>

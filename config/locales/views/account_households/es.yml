@@ -4,12 +4,9 @@ es:
     show:
       title: Hogar
       subtitle: Finanzas compartidas, actividad mensual y evolución del patrimonio.
-      account: Cuenta
       accounts: Cuentas del hogar
       activity: Actividad mensual
       configure: Configurar hogar
-      mortgages: Hipotecas
-      principal_due: Saldo pendiente
       mortgage_paid: Pagos de hipoteca del mes
       adjustments: Ajustes del hogar
       no_adjustments: No hay ajustes este mes.
@@ -19,12 +16,15 @@ es:
       missing_rates: Faltan tipos de cambio para parte de estos datos.
     portfolio:
       title: Patrimonio conjunto
+      partial_title: Patrimonio visible de los integrantes
+      partial_hint: El cálculo incluye las cuentas a las que tienes acceso. Para ver el patrimonio de todos los integrantes necesitas acceso a todas las cuentas incluidas.
+      no_accounts: No tienes acceso a ninguna cuenta incluida en este patrimonio.
       assets: Activos del hogar
       liabilities: Deudas del hogar
       history: Evolución del último año
       no_history: Faltan saldos históricos o tipos de cambio para mostrar la gráfica.
       since: desde el %{date}
-      scope: Incluye las cuentas configuradas para el hogar. Las hipotecas se muestran aparte.
+      scope: Suma de activos menos deudas de los integrantes, sin hipotecas. Cada cuenta compartida se cuenta una vez.
   account_household_contributions:
     create:
       success: Aportación registrada
@@ -59,25 +59,24 @@ es:
       specific: Gasto concreto
     show:
       back: Cuenta
-      balance: Balance
       candidates_hint: Entradas de este mes que quedan por clasificar.
       candidates_title: Pendientes de revisar
-      categories_hint: Gastos del hogar de este mes y la parte de cada miembro.
+      categories_hint: Gasto del mes y fracción de cada miembro. Si los movimientos tienen repartos distintos, se muestran los importes.
       categories_title: Gastos por categoría
       category: Categoría
-      contributed: Aportado
       contributions_common: Aportaciones al fondo común
       contributions_hint: Aportaciones normalizadas de este mes. Abre una para cambiar su destino o añadir notas.
       contributions_specific: Aportaciones a gastos concretos
       contributions_title: Aportaciones
       expenses: Gastos
       member: Miembro
-      members_hint: El balance es lo aportado menos lo retirado menos su parte; en positivo, ha puesto más de lo que le corresponde.
-      members_title: Por persona
+      members_hint: Importes registrados en la cuenta común durante el mes seleccionado.
+      members_title: Aportaciones y retiradas por persona
       net_activity: Movimiento neto del mes
       next_month: Mes siguiente
       no_contributions: No hay aportaciones este mes.
       no_expenses: No hay gastos este mes.
+      no_share: Sin parte
       not_household: Esta cuenta aún no es una cuenta del hogar. Elige quién la comparte para repartir sus gastos y registrar aportaciones.
       other_outflows: Otras salidas
       pending: Pendiente de revisar
@@ -88,7 +87,6 @@ es:
       record_suggested: Registrar todas las sugeridas
       setup_hint: Los miembros deben ser propietarios de la cuenta o tenerla compartida. Los permisos no cambian.
       setup_title: Miembros del hogar
-      share: Su parte
       subtitle: Cuenta común del hogar
       title: "Hogar · %{account}"
       total: Total

@@ -4,12 +4,9 @@ en:
     show:
       title: Household
       subtitle: Shared finances, monthly activity and net worth over time.
-      account: Account
       accounts: Household accounts
       activity: Monthly activity
       configure: Configure household
-      mortgages: Mortgages
-      principal_due: Outstanding balance
       mortgage_paid: Mortgage paid this month
       adjustments: Household adjustments
       no_adjustments: There are no adjustments this month.
@@ -19,12 +16,15 @@ en:
       missing_rates: Exchange rates are missing for part of this data.
     portfolio:
       title: Joint net worth
+      partial_title: Visible net worth of household members
+      partial_hint: The calculation uses accounts you can access. To see everyone's net worth, you need access to every account included in the total.
+      no_accounts: You have access to none of the accounts included in this net worth calculation.
       assets: Shared assets
       liabilities: Shared debts
       history: Net worth over the last year
       no_history: There is insufficient balance history or exchange-rate data for the chart.
       since: since %{date}
-      scope: Includes accounts configured for the household. Mortgages are shown separately.
+      scope: Members' assets minus debts, excluding mortgages. Each shared account is counted once.
   account_household_contributions:
     create:
       success: Contribution recorded
@@ -59,25 +59,24 @@ en:
       specific: Specific expense
     show:
       back: Account
-      balance: Balance
       candidates_hint: Inflows from this month that still need to be classified.
       candidates_title: Pending review
-      categories_hint: Household expenses this month and each member's part.
+      categories_hint: Monthly spending and each member's fraction. Amounts are shown when movements use different splits.
       categories_title: Expenses by category
       category: Category
-      contributed: Contributed
       contributions_common: Common fund contributions
       contributions_hint: Normalized contributions this month. Open one to change its purpose or add notes.
       contributions_specific: Specific contributions
       contributions_title: Contributions
       expenses: Expenses
       member: Member
-      members_hint: Balance is contributed minus withdrawn minus their part; positive means they put in more than their part.
-      members_title: By member
+      members_hint: Amounts recorded in the shared account during the selected month.
+      members_title: Contributions and withdrawals by member
       net_activity: Net activity for the month
       next_month: Next month
       no_contributions: No contributions this month.
       no_expenses: No expenses this month.
+      no_share: No share
       not_household: This account is not a household account yet. Choose who shares it to divide its expenses and record contributions.
       other_outflows: Other outflows
       pending: Pending review
@@ -88,7 +87,6 @@ en:
       record_suggested: Record all suggested
       setup_hint: Members must own this account or have it shared with them. Sharing permissions do not change.
       setup_title: Household members
-      share: Their part
       subtitle: Shared household account
       title: "Household · %{account}"
       total: Total

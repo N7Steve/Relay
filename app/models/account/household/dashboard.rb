@@ -23,7 +23,9 @@ class Account::Household::Dashboard
   end
 
   def portfolio
-    amounts = activity_accounts.group_by(&:classification).transform_values do |records|
+    return if wealth_accounts.empty?
+
+    amounts = wealth_accounts.group_by(&:classification).transform_values do |records|
       records.sum { |record| record.balance_money.exchange_to(currency).amount }
     end
     assets = amounts.fetch("asset", 0)
@@ -32,7 +34,7 @@ class Account::Household::Dashboard
   end
 
   def history
-    account_ids = activity_accounts.map(&:id)
+    account_ids = wealth_accounts.map(&:id)
     first_balance = Balance.where(account_id: account_ids).minimum(:date)
     return unless first_balance && first_balance < Date.current
 
@@ -40,15 +42,12 @@ class Account::Household::Dashboard
     Balance::ChartSeriesBuilder.new(account_ids: account_ids, currency: currency, period: chart_period).balance_series
   end
 
-  def mortgages
-    scope = @user.accessible_accounts.visible.mortgage_loans
-    source_transactions = Entry.where(account_id: activity_accounts.map(&:id), entryable_type: "Transaction").select(:entryable_id)
-    destinations = Transfer.confirmed.where(outflow_transaction_id: source_transactions).select(:inflow_transaction_id)
-    paid_loans = Entry.where(entryable_id: destinations, entryable_type: "Transaction").select(:account_id)
-    scheduled_loans = @user.family.scheduled_payments.transfer.where(account_id: activity_accounts.map(&:id)).select(:target_account_id)
+  def portfolio_partial?
+    member_wealth_scope.where.not(id: accessible_wealth_scope.select(:id)).exists?
+  end
 
-    scope.where(id: paid_loans).or(scope.where(id: scheduled_loans)).or(scope.where(id: accounts.map(&:id)))
-      .alphabetically.includes(:accountable).to_a
+  def wealth_accounts?
+    wealth_accounts.any?
   end
 
   def adjustments
@@ -66,4 +65,22 @@ class Account::Household::Dashboard
     HouseholdContribution.candidates_for(account).where(date: period.start_date..period.end_date)
       .includes(entryable: :transfer_as_inflow).order(date: :desc, id: :asc).limit(50)
   end
+
+  private
+    def wealth_accounts
+      @wealth_accounts ||= accessible_wealth_scope.to_a
+    end
+
+    def accessible_wealth_scope
+      member_wealth_scope.where(id: @user.accessible_accounts.select(:id))
+    end
+
+    def member_wealth_scope
+      @member_wealth_scope ||= begin
+        member_ids = (account || accounts.first).household_members.select(:user_id)
+        shared_ids = AccountShare.where(user_id: member_ids, include_in_finances: true).select(:account_id)
+        scope = @user.family.accounts.visible.included_in_net_worth
+        scope.where(owner_id: member_ids).or(scope.where(id: shared_ids))
+      end
+    end
 end

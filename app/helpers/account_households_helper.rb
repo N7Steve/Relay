@@ -3,6 +3,12 @@ module AccountHouseholdsHelper
     format_money(report.money(amount))
   end
 
+  def household_category_share(report, row, user_id)
+    return household_money(report, row.shares[user_id]) unless row.proportions
+
+    row.proportions[user_id]&.to_s || t("account_households.show.no_share")
+  end
+
   def household_purpose_options
     HouseholdContribution::PURPOSES.map { |purpose| [ t("account_households.purposes.#{purpose}"), purpose ] }
   end
@@ -19,11 +25,6 @@ module AccountHouseholdsHelper
     options = @household_expense_entries.dup
     options << selected.entry if selected && options.none? { |entry| entry.entryable_id == selected.id }
     options.map { |entry| [ "#{l(entry.date, format: :short)} · #{entry.name} · #{format_money(entry.amount_money)}", entry.entryable_id ] }
-  end
-
-  def household_balance_class(amount)
-    return "text-primary" if amount.zero?
-    amount.positive? ? "text-success" : "text-destructive"
   end
 
   def household_month_path(account, period, offset)

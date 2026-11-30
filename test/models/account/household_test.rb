@@ -38,6 +38,8 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     food = report.categories.find { |row| row.category == groceries }
     assert_equal 60, food.shares[@admin.id]
     assert_equal 30, food.shares[@member.id]
+    assert_equal({ @admin.id => Rational(2, 3), @member.id => Rational(1, 3) }, food.proportions)
+    assert_equal({ @admin.id => Rational(1, 1) }, report.categories.find { |row| row.category.nil? }.proportions)
   end
 
   test "a movement can only name household members" do
@@ -65,6 +67,7 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     assert_equal 0, report.pending_count
     assert_not HouseholdContribution.candidates_for(@account).exists?(refund.id)
     report.categories.each { |row| assert_equal row.amount, row.shares.values.sum }
+    assert_nil report.categories.find { |row| row.category == groceries }.proportions
     assert_equal report.expenses, report.members.sum(&:share)
   end
 

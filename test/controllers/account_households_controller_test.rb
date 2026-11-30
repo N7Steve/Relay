@@ -35,9 +35,24 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     patch household_contribution_url(contribution), params: { household_contribution: { purpose: "specific", notes: "Special" } }
     assert_equal "specific", contribution.reload.purpose
 
+    get household_url
+    assert_response :success
+    assert_select "[aria-label='Contributions and withdrawals by member'] table" do
+      assert_select "thead th" do |headers|
+        assert_equal [ "Member", "Common fund", "Specific expense", "Withdrawn" ], headers.map { |header| header.text.strip }
+      end
+      assert_select "tbody tr", text: /#{Regexp.escape(@member.display_name)}/ do |rows|
+        assert_equal [ "$0.00", "$90.00", "$0.00" ], rows.sole.css("td").map { |cell| cell.text.strip }
+      end
+    end
+    assert_select "[aria-label='Expenses by category'] tbody td", text: "1/3"
+    assert_select "[aria-label='Expenses by category'] tbody td", text: "2/3"
+
     get reports_url
     assert_response :success
-    assert_select "[data-household-account=?]", @account.id
+    assert_select "[data-household-account=?]", @account.id do
+      assert_select "p", text: "My balance", count: 0
+    end
 
     delete household_contribution_url(contribution)
     assert_not HouseholdContribution.exists?(contribution.id)
@@ -74,13 +89,22 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     assert @account.reload.household?
   end
 
-  test "the dashboard shows only household balances and accessible linked mortgages" do
-    @account.update!(balance: 600, financial_treatment: "outside_finances")
+  test "the dashboard combines member wealth once within the viewer's permissions and excludes mortgages" do
+    @admin.family.accounts.where.not(id: @account.id).update_all(exclude_from_reports: true)
+    @account.update!(balance: 600)
     @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
     @account.balances.create!(date: 2.days.ago.to_date, currency: "USD", balance: 450, start_cash_balance: 450)
     @account.balances.create!(date: Date.current, currency: "USD", balance: 600, start_cash_balance: 600)
     @account.entries.create!(name: "Monthly correction", date: Date.current, amount: 10, currency: "USD",
       entryable: Transaction.new(household_adjustment: true))
+    savings = @admin.family.accounts.create!(name: "Member savings", owner: @member, balance: 400,
+      currency: "USD", accountable: Depository.new)
+    personal = @admin.family.accounts.create!(name: "Private personal savings", owner: @admin, balance: 200,
+      currency: "USD", accountable: Depository.new)
+    [ [ savings, 300 ], [ personal, 100 ] ].each do |account, opening|
+      account.balances.create!(date: 2.days.ago.to_date, currency: "USD", balance: opening, start_cash_balance: opening)
+      account.balances.create!(date: Date.current, currency: "USD", balance: account.balance, start_cash_balance: account.balance)
+    end
     mortgage = @admin.family.accounts.create!(name: "Private mortgage", owner: @admin, balance: 90_000,
       currency: "USD", accountable: Loan.new(subtype: Loan::MORTGAGE_SUBTYPE))
     Transfer::Creator.new(family: @admin.family, source_account_id: @account.id, destination_account_id: mortgage.id,
@@ -92,15 +116,22 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     assert_select "[data-testid='household-dashboard']", text: /Monthly correction/
     assert_select "[data-testid='household-dashboard']", text: /Mortgage paid this month/
     assert_select "[data-testid='household-dashboard'] a[href=?]", account_path(mortgage), count: 0
+    assert_select "h2", text: "Visible net worth of household members"
     assert_select "[data-controller='time-series-chart']" do |elements|
       data = JSON.parse(elements.sole["data-time-series-chart-data-value"])
-      assert_equal [ 450, 600 ], data.fetch("values").values_at(0, -1).map { |row| row.dig("value", "amount").to_i }
+      assert_equal [ 750, 1000 ], data.fetch("values").values_at(0, -1).map { |row| row.dig("value", "amount").to_i }
     end
 
     mortgage.share_with!(@member, permission: "read_only")
+    personal.share_with!(@member, permission: "read_only", include_in_finances: false)
     get household_url
-    assert_select "[data-testid='household-dashboard'] a[href=?]", account_path(mortgage), text: mortgage.name
-    assert_select "[data-testid='household-dashboard']", text: /\$600\.00/
+    assert_select "h2", text: "Joint net worth"
+    assert_select "[data-testid='household-dashboard'] a[href=?]", account_path(mortgage), count: 0
+    assert_select "[data-testid='household-dashboard']", text: /\$1,200\.00/
+    assert_select "[data-controller='time-series-chart']" do |elements|
+      data = JSON.parse(elements.sole["data-time-series-chart-data-value"])
+      assert_equal [ 850, 1200 ], data.fetch("values").values_at(0, -1).map { |row| row.dig("value", "amount").to_i }
+    end
   end
 
   test "sharing an account alone does not grant a household dashboard" do
