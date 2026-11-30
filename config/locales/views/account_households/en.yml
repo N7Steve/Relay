@@ -21,7 +21,7 @@ en:
       notes: Notes
       purpose: Purpose
       remove: Remove contribution
-      remove_body: The movement stays as it is; it no longer counts as a contribution and loses the contribution tag.
+      remove_body: The movement stays and stops counting as a contribution.
       remove_title: Remove contribution?
       save: Save
     members_form:

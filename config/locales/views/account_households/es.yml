@@ -21,7 +21,7 @@ es:
       notes: Notas
       purpose: Destino
       remove: Quitar aportación
-      remove_body: El movimiento se conserva; deja de contar como aportación y pierde la etiqueta de aportación.
+      remove_body: El movimiento se conserva y deja de contar como aportación.
       remove_title: ¿Quitar la aportación?
       save: Guardar
     members_form:

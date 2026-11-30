@@ -9,6 +9,8 @@ class Transaction < ApplicationRecord
 
   has_many :taggings, as: :taggable, dependent: :destroy
   has_many :tags, through: :taggings
+  has_one :recorded_household_contribution, class_name: "HouseholdContribution",
+          foreign_key: :inflow_transaction_id, inverse_of: :inflow_transaction
 
   # File attachments (receipts, invoices, etc.) using Active Storage
   # Supports images (JPEG, PNG, GIF, WebP) and PDFs up to 10MB each
@@ -118,7 +120,9 @@ class Transaction < ApplicationRecord
   # Entry::LoanContractGuard keeps them as the loan wrote them.
   validate :loan_contract_transaction_unchanged, on: :update
   validate :household_users_are_members, if: -> { household_user_ids.present? }
+  validate :household_adjustment_belongs_to_household, if: -> { household_adjustment? && will_save_change_to_household_adjustment? }
   before_validation -> { self.household_user_ids = Array(household_user_ids).compact_blank.presence }
+  before_validation :clear_household_contribution_category, if: :will_save_change_to_category_id?
   after_save :clear_forecast_behavior_assignment
 
   # Explicitly selecting normal must also override a historical one_time row
@@ -126,6 +130,14 @@ class Transaction < ApplicationRecord
   def forecast_behavior=(value)
     @forecast_behavior_explicitly_assigned = true
     super
+  end
+
+  def household_contribution
+    recorded_household_contribution || transfer_as_outflow&.inflow_transaction&.recorded_household_contribution
+  end
+
+  def household_contribution?
+    household_contribution.present?
   end
 
   # All kinds where money moves between accounts (transfer? returns true).
@@ -185,6 +197,18 @@ class Transaction < ApplicationRecord
   #     doesn't skew medians. "Has no category" and "counts toward the
   #     budget" are different questions; only the former belongs here.
   UNCATEGORIZED_EXCLUDED_KINDS = %w[funds_movement cc_payment investment_value_adjustment loan_interest].freeze
+  WITHOUT_HOUSEHOLD_CONTRIBUTION_SQL = <<~SQL.squish.freeze
+    NOT EXISTS (
+      SELECT 1 FROM household_contributions
+      WHERE household_contributions.inflow_transaction_id = transactions.id
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM transfers
+      INNER JOIN household_contributions
+        ON household_contributions.inflow_transaction_id = transfers.inflow_transaction_id
+      WHERE transfers.outflow_transaction_id = transactions.id
+    )
+  SQL
 
   # All valid investment activity labels (for UI dropdown)
   ACTIVITY_LABELS = [
@@ -456,6 +480,14 @@ class Transaction < ApplicationRecord
       account = entry&.account
       member_ids = account&.household? ? account.household_members.map(&:user_id) : []
       errors.add(:household_user_ids, :invalid) unless household_user_ids.uniq.size == household_user_ids.size && (household_user_ids - member_ids).empty?
+    end
+
+    def household_adjustment_belongs_to_household
+      errors.add(:household_adjustment, :invalid) unless entry&.account&.household?
+    end
+
+    def clear_household_contribution_category
+      self.category_id = nil if persisted? && category_id.present? && household_contribution?
     end
 
     def normalize_legacy_one_time_kind

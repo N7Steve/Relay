@@ -24,6 +24,27 @@ class TransfersControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "household transfers expose native contribution and adjustment controls" do
+    owner = users(:family_admin)
+    member = users(:family_member)
+    household = owner.family.accounts.create!(name: "Household account", balance: 0,
+      currency: "USD", accountable: Depository.new, owner: owner)
+    household.share_with!(member, permission: "full_control")
+    household.replace_household_members!([ { user_id: owner.id }, { user_id: member.id } ])
+    transfer = Transfer::Creator.new(family: owner.family, source_account_id: accounts(:depository).id,
+      destination_account_id: household.id, amount: 25, date: Date.current).create
+
+    get transfer_path(transfer)
+    assert_response :success
+    assert_select "input[name='household_contribution[enabled]'][type='checkbox'][checked]"
+    assert_select "input[name='transfer[household_adjustment]'][type='checkbox']"
+    assert_select "input[name='transfer[category_id]']", count: 0
+
+    get account_path(household, tab: "activity")
+    assert_response :success
+    assert_select "[data-testid='transaction-member-avatar'][title=?]", owner.display_name
+  end
+
   test "new with duplicate_transfer_id pre-fills the transfer form" do
     transfer = transfers(:one)
     transfer.outflow_transaction.update!(category: categories(:food_and_drink), tag_ids: [ tags(:one).id ])

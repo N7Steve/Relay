@@ -135,7 +135,9 @@
                     "data-auto-submit-form-target": "auto" %>
             </div>
             <%= f.fields_for :entryable do |ef| %>
-              <% unless @entry.account.managed_portfolio? || @entry.transaction.native_managed_operation.present? %>
+              <% if @entry.transaction.household_contribution? %>
+                <%= render "transactions/transaction_category", transaction: @entry.transaction, variant: "detail" %>
+              <% elsif !@entry.account.managed_portfolio? && @entry.transaction.native_managed_operation.blank? %>
                 <%= render DS::CategorySelect.new(
                       form: ef,
                       categories: Current.family.categories.alphabetically_by_hierarchy,
@@ -333,10 +335,12 @@
           <%= f.fields_for :entryable do |ef| %>
             <%= render "transactions/shared_expense_field", form: ef %>
             <% if @entry.account.household? %>
+              <%= render "transactions/household_adjustment_field", form: ef %>
               <%= render "transactions/household_split_field", form: ef, account: @entry.account %>
             <% end %>
           <% end %>
         <% end %>
+        <%= render "transactions/household_contribution_field", entry: @entry %>
         <%# Create recurring payment from this transaction — only for non-SP, non-transfer entries %>
         <% unless @entry.from_scheduled_payment? || @entry.transaction.transfer? %>
           <div class="flex items-center justify-between gap-2 p-3">

@@ -11,8 +11,9 @@
 <% visible_transfer = transfer && can_view_transfer?(transfer) %>
 <% transaction_security_logo_url = transaction.activity_security&.display_logo_url %>
 <% transaction_merchant_logo_url = transaction.merchant&.display_logo_url(family: Current.family) %>
-<% counterparty_owner = transaction.transfer_counterparty_owner if transaction.transfer? %>
-<% counterparty_owner = nil if counterparty_owner == Current.user %>
+<% contributor = transaction.household_contribution&.contributor %>
+<% counterparty_owner = transaction.transfer_counterparty_owner if transaction.transfer? && !contributor %>
+<% member = contributor || (counterparty_owner unless counterparty_owner == Current.user) %>
 <% open_path = if visible_transfer
      transfer_path(transfer)
    else
@@ -45,7 +46,11 @@
             } %>
 
         <div class="flex md:hidden items-center gap-1 col-span-2 relative shrink-0">
-          <%= render "transactions/transaction_category", transaction: transaction, variant: "mobile", entry: entry, in_split_group: in_split_group %>
+          <% if contributor %>
+            <%= render "transactions/member_avatar", member: contributor %>
+          <% else %>
+            <%= render "transactions/transaction_category", transaction: transaction, variant: "mobile", entry: entry, in_split_group: in_split_group %>
+          <% end %>
           <% if transaction_merchant_logo_url.present? %>
             <%= image_tag transaction_merchant_logo_url,
                 class: "w-5 h-5 rounded-full absolute -bottom-1 -right-1 border border-secondary pointer-events-none",
@@ -56,14 +61,8 @@
         <div class="flex-1 max-w-full min-w-0 <%= "opacity-50 text-secondary" if entry.excluded %>">
           <%= content_tag :div, class: ["flex items-center gap-3 lg:gap-4"] do %>
             <div class="hidden lg:flex shrink-0">
-              <% if counterparty_owner %>
-                <%# Another member's transfer (e.g. into a shared account) shows who made it. %>
-                <div class="w-9 h-9" title="<%= counterparty_owner.display_name %>" data-testid="transaction-member-avatar">
-                  <%= render "settings/user_avatar",
-                        avatar_url: counterparty_owner.profile_image.attached? ? counterparty_owner.profile_image.variant(:small).url : nil,
-                        initials: counterparty_owner.initial,
-                        lazy: true %>
-                </div>
+              <% if member %>
+                <%= render "transactions/member_avatar", member: member %>
               <% elsif transaction.transfer? %>
                 <%= render DS::FilledIcon.new(
                   icon: "arrow-right-left",
@@ -107,6 +106,9 @@
                       <span role="img" aria-label="<%= t("transactions.shared_expense_field.label") %>" title="<%= t("transactions.shared_expense_field.label") %>">
                         <%= icon "users", size: "sm", "aria-hidden": true %>
                       </span>
+                    <% end %>
+                    <% if transaction.household_adjustment? %>
+                      <%= render DS::Pill.new(label: t("households.adjustment_marker"), tone: :neutral, marker: false, icon: "sliders-horizontal") %>
                     <% end %>
                     <% if transaction.exceptional_for_forecast? %>
                       <span class="text-warning" title="<%= t("transactions.show.forecast_behaviors.exceptional_once") %>">
@@ -170,6 +172,11 @@
                 </div>
 
                 <div class="text-secondary text-xs font-normal">
+                  <% if contributor %>
+                    <div class="md:hidden">
+                      <%= render "transactions/transaction_category", transaction: transaction, variant: "mobile", entry: entry %>
+                    </div>
+                  <% end %>
                   <% if transaction.transfer? %>
                     <span class="text-secondary">
                       <%= transaction.loan_payment? ? t("transactions.show.loan_payment") : t("transactions.show.transfer") %> •

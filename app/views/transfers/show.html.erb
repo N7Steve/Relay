@@ -129,6 +129,7 @@
       </div>
     <% end %>
     <% dialog.with_section(title: t(".details")) do %>
+      <%= render "transactions/household_contribution_field", entry: @transfer.inflow_transaction.entry %>
       <% if transfer_sp_locked %>
         <%# Read-only display for scheduled payment transfers %>
         <div class="pb-4 px-3 pt-2 text-sm space-y-3 text-primary">
@@ -142,7 +143,9 @@
               </div>
             </div>
           <% end %>
-          <% if @transfer.categorizable? && @transfer.outflow_transaction.category.present? %>
+          <% if @transfer.inflow_transaction.household_contribution? %>
+            <%= render "transactions/transaction_category", transaction: @transfer.inflow_transaction, variant: "detail" %>
+          <% elsif @transfer.categorizable? && @transfer.outflow_transaction.category.present? %>
             <div class="form-field">
               <div class="form-field__body">
                 <label class="form-field__label"><%= t("transactions.show.category_label", default: "Category") %></label>
@@ -184,8 +187,13 @@
                   label: t("transactions.show.name_label", default: "Name"),
                   "data-auto-submit-form-target": "auto" %>
           <% end %>
-          <% if @transfer.categorizable? %>
+          <% if @transfer.inflow_transaction.household_contribution? %>
+            <%= render "transactions/transaction_category", transaction: @transfer.inflow_transaction, variant: "detail" %>
+          <% elsif @transfer.categorizable? %>
             <%= f.collection_select :category_id, @categories, :id, :name, { label: t(".category"), include_blank: t(".uncategorized"), selected: @transfer.outflow_transaction.category&.id, variant: :badge, searchable: true }, "data-auto-submit-form-target": "auto" %>
+          <% end %>
+          <% if @transfer.household_movement %>
+            <%= render "transactions/household_adjustment_field", form: f %>
           <% end %>
           <% unless @transfer.managed_operation %>
             <%= render DS::TagSelect.new(

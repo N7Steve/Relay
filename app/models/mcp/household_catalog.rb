@@ -10,7 +10,7 @@ class Mcp::HouseholdCatalog
       properties: { user_id: c::ID, share_weight: { type: "integer", minimum: 1, maximum: HouseholdMember::MAX_WEIGHT } } }
     [
       c.definition("get_household", { account_id: c::ID }, required: [ "account_id" ], read: true,
-        description: "Household setup of a shared account (for example a common mortgage account): members with their share weights, users eligible to join (owner and users it is shared with), and the normalized contribution name and tag."),
+        description: "Household setup of a shared account (for example a common mortgage account): members with their share weights, users eligible to join (owner and users it is shared with), and the normalized contribution name and native marker."),
       c.definition("set_household_members", { account_id: c::ID, members: { type: "array", maxItems: 20, items: member } }, required: %w[account_id members],
         description: "Replace the members who share a household account and their share weights (default 1 = equal parts). At least two members; an empty list turns it back into an ordinary account. Members must own the account or have it shared with them. Requires write access to the account."),
       c.definition("get_household_report", period.merge(account_id: c::ID), required: %w[account_id start_date end_date], read: true,
@@ -21,9 +21,9 @@ class Mcp::HouseholdCatalog
         description: "Inflows into a household account not yet recorded as contributions, newest first, with suggested_contributor_id when the inflow is a transfer from an account a member owns. Review them and use record_household_contribution; categorized non-transfer inflows (refunds) can stay unrecorded."),
       c.definition("record_household_contribution", { transaction_id: c::ID, contributor_id: c::ID, purpose: purpose, notes: c::STRING, funded_transaction_id: { type: [ "string", "null" ] } },
         required: %w[transaction_id contributor_id],
-        description: "Record or update a contribution. transaction_id is the inflow in the household account. Relay renames it (and the contributor's transfer leg) to the normalized contribution name and adds each owner's household contribution tag. purpose=common funds shared costs; purpose=specific funds a particular expense (optionally funded_transaction_id, an outflow of the same account) whose members are set with set_transaction_household_split. Requires write access to the household account."),
+        description: "Record or update a contribution. transaction_id is the inflow in the household account. Relay normalizes both transfer legs, marks them as household contributions and clears their category. purpose=common funds shared costs; purpose=specific funds a particular expense (optionally funded_transaction_id, an outflow of the same account) whose members are set with set_transaction_household_split. Requires write access to the household account."),
       c.definition("delete_household_contribution", { transaction_id: c::ID }, required: [ "transaction_id" ], destructive: true,
-        description: "Stop treating a household inflow as a contribution and remove the contribution tag. Movements and names are kept."),
+        description: "Stop treating a household inflow as a contribution and clear its native marker. Movements and names are kept."),
       c.definition("set_transaction_household_split", { transaction_id: c::ID, user_ids: c::IDS }, required: %w[transaction_id user_ids],
         description: "Choose which household members share a movement of a household account (for example a purchase only two of three members share). Shares follow their weights. An empty list returns to the default: every member.")
     ]

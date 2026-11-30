@@ -242,7 +242,7 @@ class TransfersController < ApplicationController
     def transfer_update_params
       params.require(:transfer).permit(
         :notes, :status, :category_id, :name, :amount,
-        :source_fee_amount, :destination_fee_amount
+        :source_fee_amount, :destination_fee_amount, :household_adjustment
       )
     end
 
@@ -255,6 +255,9 @@ class TransfersController < ApplicationController
     end
 
     def update_transfer_details
+      if transfer_update_params.key?(:household_adjustment)
+        @transfer.household_movement&.update!(household_adjustment: transfer_update_params[:household_adjustment])
+      end
       if @transfer.categorizable? && transfer_update_params.key?(:category_id)
         @transfer.outflow_transaction.update!(category_id: transfer_update_params[:category_id])
         @transfer.inflow_transaction.update!(category_id: transfer_update_params[:category_id])

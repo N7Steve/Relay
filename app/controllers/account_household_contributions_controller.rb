@@ -2,6 +2,7 @@ class AccountHouseholdContributionsController < ApplicationController
   def create
     account = Current.user.accessible_accounts.find(params[:account_id])
     return deny(account) unless can_write?(account)
+    return redirect_back_or_to account_household_path(account) if unchecking?
 
     entry = HouseholdContribution.candidates_for(account).find_by!(entryable_id: params.dig(:household_contribution, :inflow_transaction_id))
     contribution = account.household_contributions.new(contribution_params(account).merge(inflow_transaction: entry.transaction))
@@ -20,6 +21,7 @@ class AccountHouseholdContributionsController < ApplicationController
   def update
     contribution = find_contribution
     return deny(contribution.account) unless can_write?(contribution.account)
+    return remove(contribution) if unchecking?
 
     contribution.assign_attributes(contribution_params(contribution.account))
     save_and_redirect(contribution, contribution.account, notice: t(".success"))
@@ -28,13 +30,20 @@ class AccountHouseholdContributionsController < ApplicationController
   def destroy
     contribution = find_contribution
     return deny(contribution.account) unless can_write?(contribution.account)
-
-    contribution.destroy!
-    contribution.inflow_transaction.entry.sync_account_later
-    redirect_back_or_to account_household_path(contribution.account), notice: t(".success")
+    remove(contribution)
   end
 
   private
+    def unchecking?
+      params.dig(:household_contribution, :enabled) == "0"
+    end
+
+    def remove(contribution)
+      contribution.destroy!
+      contribution.inflow_transaction.entry.sync_account_later
+      redirect_back_or_to account_household_path(contribution.account), notice: t("account_household_contributions.destroy.success")
+    end
+
     def find_contribution
       HouseholdContribution.where(account_id: Current.user.accessible_accounts.select(:id)).find(params[:id])
     end

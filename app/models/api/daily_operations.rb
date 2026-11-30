@@ -80,13 +80,16 @@ class Api::DailyOperations
     scope = scope.joins("INNER JOIN transactions ON transactions.id = entries.entryable_id")
     scope = scope.where("entries.amount < 0") if args["type"] == "income"
     scope = scope.where("entries.amount > 0") if args["type"] == "expense"
-    scope = scope.where(transactions: { category_id: nil }) if args["uncategorized"]
+    scope = scope.where(transactions: { category_id: nil }).where(Transaction::WITHOUT_HOUSEHOLD_CONTRIBUTION_SQL) if args["uncategorized"]
     scope = scope.where.not(entryable_id: Tagging.where(taggable_type: "Transaction").select(:taggable_id)) if args["untagged"]
-    %w[category_id merchant_id kind forecast_behavior shared_expense].each do |field|
+    %w[category_id merchant_id kind forecast_behavior shared_expense household_adjustment].each do |field|
       scope = scope.where(transactions: { field => args[field] }) if args.key?(field)
     end
     scope = scope.where(entryable_id: Tagging.where(tag_id: args["tag_ids"], taggable_type: "Transaction").select(:taggable_id)) if args["tag_ids"]
-    paginate(scope.order(date: :desc, id: :desc).includes(:account, entryable: [ :category, :merchant, :tags ]), args) { |entry| entry_json(entry) }
+    paginate(scope.order(date: :desc, id: :desc).includes(:account, entryable: [
+      :category, :merchant, :tags, :recorded_household_contribution,
+      { transfer_as_outflow: { inflow_transaction: :recorded_household_contribution } }
+    ]), args) { |entry| entry_json(entry) }
   end
 
   def get_cash_flow(args)
@@ -158,8 +161,8 @@ class Api::DailyOperations
 
   def update_transaction(args)
     entry = transaction_entry(args.fetch("transaction_id"), :annotate)
-    financial = (args.keys - %w[transaction_id idempotency_key category_id merchant_id tag_ids notes]).any?
-    access.require_account!(entry.account, :write) if financial
+    financial = (args.keys - %w[transaction_id idempotency_key category_id merchant_id tag_ids notes household_adjustment]).any?
+    access.require_account!(entry.account, :write) if financial || args.key?("household_adjustment")
     invalid!("Use the split editor for split children") if entry.split_child?
     if entry.split_parent? && (args.keys & %w[amount date currency excluded]).any?
       invalid!("Split parent financial fields require the split editor")
@@ -507,7 +510,7 @@ class Api::DailyOperations
     end
 
     def transaction_fields(args)
-      args.slice("category_id", "merchant_id", "tag_ids", "kind", "forecast_behavior", "shared_expense").symbolize_keys
+      args.slice("category_id", "merchant_id", "tag_ids", "kind", "forecast_behavior", "shared_expense", "household_adjustment").symbolize_keys
     end
 
     def validate_accountable_attributes!(type, attributes)
@@ -598,7 +601,8 @@ class Api::DailyOperations
         "transaction_id" => entry.entryable_id, "account_id" => entry.account_id,
         "account_name" => entry.account&.name,
         "amount" => entry.amount.to_s("F"), "protection" => entry.protection_reason,
-        "transaction" => tx.as_json(only: %w[category_id merchant_id kind forecast_behavior shared_expense household_user_ids]).merge(
+        "transaction" => tx.as_json(only: %w[category_id merchant_id kind forecast_behavior shared_expense household_user_ids household_adjustment]).merge(
+          "household_contribution" => tx.household_contribution?,
           "category_name" => tx.category&.name,
           "merchant_name" => tx.merchant&.name,
           "tag_ids" => tags.map(&:id),

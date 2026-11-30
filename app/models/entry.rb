@@ -110,6 +110,7 @@ class Entry < ApplicationRecord
       .where(transactions: { category_id: nil })
       .where.not(transactions: { kind: Transaction::UNCATEGORIZED_EXCLUDED_KINDS })
       .where("transactions.extra->>'native_managed_operation' IS NULL")
+      .where(Transaction::WITHOUT_HOUSEHOLD_CONTRIBUTION_SQL)
       .where(entries: { excluded: false })
   }
 

@@ -70,7 +70,7 @@ class Account::HouseholdTest < ActiveSupport::TestCase
   test "a confirmed transfer from a member's own account records and normalizes the contribution" do
     personal = @family.accounts.create!(name: "Jakob checking", owner: @member, balance: 1000, currency: "USD", accountable: Depository.new)
     transfer = Transfer::Creator.new(family: @family, source_account_id: personal.id, destination_account_id: @account.id,
-      date: Date.current, amount: 350).create
+      date: Date.current, amount: 350, category_id: categories(:food_and_drink).id).create
 
     contribution = @account.household_contributions.find_by!(inflow_transaction: transfer.inflow_transaction)
     assert_equal @member, contribution.contributor
@@ -78,14 +78,20 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     [ transfer.inflow_transaction, transfer.outflow_transaction ].each do |transaction|
       transaction.reload
       assert_equal "Contribution · Checking Account", transaction.entry.name
-      assert_includes transaction.tags.map(&:name), "Household contribution"
+      assert transaction.household_contribution?
+      assert_empty transaction.tags
+      assert_nil transaction.category_id
+      transaction.update!(category: categories(:food_and_drink))
+      assert_nil transaction.reload.category_id
+      assert_not Entry.uncategorized_transactions.exists?(transaction.entry.id)
       assert transaction.entry.locked?(:name)
     end
-    assert_equal @member, transfer.outflow_transaction.tags.first.user
     assert_equal 350, @account.household_report(period: @period).member_for(@member).contributed
 
     contribution.destroy!
-    assert_empty transfer.inflow_transaction.reload.tags.where(name: "Household contribution")
+    transfer.update!(notes: "Contribution was removed")
+    assert_not transfer.inflow_transaction.reload.household_contribution?
+    assert_not transfer.outflow_transaction.reload.household_contribution?
     assert_equal 1, HouseholdContribution.candidates_for(@account).where(entryable_id: transfer.inflow_transaction_id).count
     assert_equal @member, HouseholdContribution.suggested_contributor(transfer.inflow_transaction.entry)
   end

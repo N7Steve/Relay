@@ -94,7 +94,7 @@ module Api::HouseholdOperations
           { user_id: member.user_id, name: member.user.display_name, share_weight: member.share_weight }
         end,
         eligible_users: household_eligible_users(record).map { |candidate| { user_id: candidate.id, name: candidate.display_name } },
-        contribution_name: sample.normalized_name, contribution_tag: sample.tag_name,
+        contribution_name: sample.normalized_name, contribution_marker: I18n.t("households.contribution_marker", locale: record.family.locale),
         capabilities: access.account_capabilities(record) }
     end
 

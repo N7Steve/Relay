@@ -36,6 +36,7 @@ class TransactionsController < ApplicationController
                        .includes(
                          { entry: [ :account, :scheduled_payment_entry ] },
                          :category, :merchant, :tags,
+                         { recorded_household_contribution: { contributor: { profile_image_attachment: :blob } } },
                          # Union of #2643 counterpart UI + Skylight category-menu N+1:
                          # - outflow rows need inflow_transaction (to_account) for both
                          #   counterpart display and Transfer#categorizable?/#payment?
@@ -45,7 +46,10 @@ class TransactionsController < ApplicationController
                          # - the counterpart's owner tells another member's transfers apart
                          {
                            transfer_as_outflow: {
-                             inflow_transaction: { entry: { account: { owner: { profile_image_attachment: :blob } } } }
+                             inflow_transaction: {
+                               entry: { account: { owner: { profile_image_attachment: :blob } } },
+                               recorded_household_contribution: { contributor: { profile_image_attachment: :blob } }
+                             }
                            }
                          },
                          {
@@ -557,7 +561,7 @@ class TransactionsController < ApplicationController
     def entry_params
       entry_params = params.require(:entry).permit(
         :name, :date, :amount, :currency, :excluded, :import_protected, :notes, :nature, :entryable_type,
-        entryable_attributes: [ :id, :category_id, :merchant_id, :kind, :forecast_behavior, :shared_expense, :investment_activity_label, :exchange_rate, { tag_ids: [], household_user_ids: [] } ]
+        entryable_attributes: [ :id, :category_id, :merchant_id, :kind, :forecast_behavior, :shared_expense, :household_adjustment, :investment_activity_label, :exchange_rate, { tag_ids: [], household_user_ids: [] } ]
       )
 
       nature = entry_params.delete(:nature)

@@ -22,7 +22,8 @@ class Transfer < ApplicationRecord
   validate :transfer_has_no_value_adjustment
   before_validation :assign_managed_operation
   after_save :normalize_managed_legs!
-  after_commit :record_household_contribution, on: %i[create update]
+  after_commit :record_household_contribution, on: %i[create update],
+    if: -> { previously_new_record? || saved_change_to_status? }
   after_destroy :clear_managed_operation
 
   class << self
@@ -154,7 +155,15 @@ class Transfer < ApplicationRecord
   end
 
   def categorizable?
-    managed_operation.nil?
+    managed_operation.nil? && !inflow_transaction&.household_contribution?
+  end
+
+  def household_movement
+    [ outflow_transaction, inflow_transaction ].find { |movement| movement&.entry&.account&.household? }
+  end
+
+  def household_adjustment
+    household_movement&.household_adjustment?
   end
 
   def managed_operation

@@ -82,6 +82,32 @@ class McpPendingChangesTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a household adjustment can be proposed on one leg of a transfer" do
+    member = users(:family_member)
+    household = @user.family.accounts.create!(name: "Household adjustments", balance: 0,
+      currency: @account.currency, accountable: Depository.new, owner: @user)
+    household.share_with!(member, permission: "full_control")
+    household.replace_household_members!([ { user_id: @user.id }, { user_id: member.id } ])
+    destination = @user.family.accounts.create!(name: "Personal adjustment destination", balance: 0,
+      currency: @account.currency, accountable: Depository.new, owner: @user)
+    transfer = Transfer::Creator.new(family: @user.family, source_account_id: household.id,
+      destination_account_id: destination.id, amount: 25, date: Date.current).create
+    movement = transfer.outflow_transaction
+    result = propose("update_transaction", transaction_id: movement.id, household_adjustment: true, idempotency_key: "pending-household-adjustment")
+    assert_not movement.reload.household_adjustment?
+
+    set = Mcp::ChangeSet.find(result.fetch("change_set_id"))
+    set.approve!(actor: @user, token: set.review_token)
+    Mcp::ApplyChangeSetJob.perform_now(set)
+
+    assert_equal "applied", set.reload.status
+    assert movement.reload.household_adjustment?
+    assert_equal 25, movement.entry.amount
+    assert_not transfer.inflow_transaction.reload.household_adjustment?
+    rpc("search_transactions", { account_ids: [ household.id ], household_adjustment: true })
+    assert_equal [ movement.id ], response.parsed_body.dig("result", "structuredContent", "data").pluck("transaction_id")
+  end
+
   test "persistent deadlocks stop the proposal after the final job attempt" do
     receipt = propose("create_tag", name: "Not applied", idempotency_key: "persistent-deadlock")
     set = Mcp::ChangeSet.find(receipt.fetch("change_set_id"))

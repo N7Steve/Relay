@@ -1,0 +1,7 @@
+<%# locals: (member:) %>
+<div class="w-9 h-9" title="<%= member.display_name %>" data-testid="transaction-member-avatar">
+  <%= render "settings/user_avatar",
+        avatar_url: member.profile_image.attached? ? member.profile_image.variant(:small).url : nil,
+        initials: member.initial,
+        lazy: true %>
+</div>

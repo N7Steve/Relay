@@ -293,10 +293,13 @@ deben tener ya acceso a ella. Hacen falta al menos dos miembros.
 de un miembro, con destino `common` (fondo común) o `specific` (un gasto concreto,
 opcionalmente vinculado) y notas. Al registrarla, la entrada y, si es una
 transferencia, el extremo del aportante reciben el nombre «Aportación · cuenta»
-(bloqueado frente a importaciones) y la etiqueta personal «Aportación al hogar»
-de cada titular. Una transferencia confirmada desde una cuenta propia de un
+(bloqueado frente a importaciones) y el indicador nativo de aportación, sin
+categoría. Una transferencia confirmada desde una cuenta propia de un
 miembro hacia la cuenta del hogar se registra automáticamente como aportación
 común. Las entradas sueltas y las transferencias pendientes quedan para revisión.
+
+`Transaction#household_adjustment` identifica ajustes en la cuenta común sin
+modificar sus importes ni el cálculo del informe.
 
 `Account::Household::Report` reparte la actividad del período en la moneda de la
 cuenta. Son gastos las salidas que no son transferencias y los pagos de préstamo

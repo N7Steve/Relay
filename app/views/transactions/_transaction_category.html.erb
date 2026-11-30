@@ -1,7 +1,9 @@
 <%# locals: (transaction:, variant:, entry: nil, in_split_group: false) %>
 
 <div id="<%= dom_id(transaction, "category_menu_#{variant}") %>" class="min-w-0 overflow-hidden">
-  <% if transaction.investment_value_adjustment? %>
+  <% if transaction.household_contribution? %>
+    <%= render DS::Pill.new(label: t("households.contribution_badge"), tone: :info, marker: false, icon: "arrow-left-right", title: t("households.contribution_marker")) %>
+  <% elsif transaction.investment_value_adjustment? %>
     <%= render DS::Pill.new(label: t("investment_values.adjustment"), tone: :info, marker: false, icon: "chart-line") %>
   <% elsif transaction.loan_interest? %>
     <%= render DS::Pill.new(label: t("loans.interest_ledger.pill"), tone: :info, marker: false, icon: "percent") %>

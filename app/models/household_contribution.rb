@@ -1,6 +1,6 @@
 # Money a member puts into a household account. It points at the inflow in
 # the household account; when that inflow is one leg of a transfer, both legs
-# receive the same name and each owner's "household contribution" tag.
+# receive the same name and have no category.
 #
 # A common contribution funds whatever the household shares. A specific one
 # funds a particular expense (optionally linked) that only some members share.
@@ -8,7 +8,7 @@ class HouseholdContribution < ApplicationRecord
   PURPOSES = %w[common specific].freeze
 
   belongs_to :account
-  belongs_to :inflow_transaction, class_name: "Transaction"
+  belongs_to :inflow_transaction, class_name: "Transaction", inverse_of: :recorded_household_contribution
   belongs_to :contributor, class_name: "User"
   belongs_to :funded_transaction, class_name: "Transaction", optional: true
 
@@ -21,7 +21,6 @@ class HouseholdContribution < ApplicationRecord
 
   before_validation -> { self.funded_transaction = nil unless purpose == "specific" }
   after_save :normalize_legs!
-  after_destroy :remove_tags!
 
   scope :chronological, -> { joins(inflow_transaction: :entry).order("entries.date DESC, household_contributions.id") }
 
@@ -31,7 +30,10 @@ class HouseholdContribution < ApplicationRecord
     def record_from_transfer(transfer)
       return unless transfer.confirmed?
       account = transfer.to_account
-      return unless account&.household? && !exists?(inflow_transaction_id: transfer.inflow_transaction_id)
+      return unless account&.household?
+      existing = find_by(inflow_transaction_id: transfer.inflow_transaction_id)
+      return existing.save! if existing
+
       contributor = transfer.from_account&.owner
       return unless contributor && account.household_member?(contributor)
 
@@ -40,8 +42,7 @@ class HouseholdContribution < ApplicationRecord
       DebugLogEntry.capture(category: "household", level: "warn", source: "household_contribution",
         message: "Household contribution not recorded: #{error.message}", account: account, metadata: { transfer_id: transfer.id })
       nil
-    end
-
+        end
     # Inflows into the household account that are not yet contributions.
     def candidates_for(account)
       account.entries.where(entryable_type: "Transaction", parent_entry_id: nil).where("entries.amount < 0")
@@ -84,10 +85,6 @@ class HouseholdContribution < ApplicationRecord
     [ inflow_transaction, transfer&.outflow_transaction ].compact
   end
 
-  def tag_name
-    I18n.with_locale(account.family.locale) { I18n.t("households.contribution_tag") }
-  end
-
   def normalized_name
     I18n.with_locale(account.family.locale) { I18n.t("households.contribution_name", account: account.name) }
   end
@@ -111,38 +108,15 @@ class HouseholdContribution < ApplicationRecord
     end
 
     def normalize_legs!
-      legs.each do |transaction|
+      movements = legs
+      Transaction.where(id: movements.map(&:id)).where.not(category_id: nil).update_all(category_id: nil)
+      movements.each do |transaction|
+        transaction.category_id = nil
         entry = transaction.entry
         if entry.name != normalized_name
           entry.update!(name: normalized_name, user_modified: true)
           entry.lock_attr!(:name)
         end
-        tag = tag_for(entry.account)
-        next if tag.nil? || transaction.tag_ids.include?(tag.id)
-        transaction.tags << tag
-        transaction.lock_attr!(:tag_ids)
       end
-    end
-
-    def remove_tags!
-      legs.each do |transaction|
-        tag = existing_tag_for(transaction.entry.account)
-        transaction.taggings.where(tag_id: tag.id).destroy_all if tag
-      end
-    end
-
-    def tag_owner(leg_account)
-      leg_account.owner || leg_account.family.personal_tag_owner
-    end
-
-    def existing_tag_for(leg_account)
-      owner = tag_owner(leg_account)
-      owner && leg_account.family.personal_tags_for(owner).find_by(name: tag_name)
-    end
-
-    def tag_for(leg_account)
-      owner = tag_owner(leg_account)
-      return unless owner
-      existing_tag_for(leg_account) || leg_account.family.tags.create!(user: owner, name: tag_name, color: Tag::COLORS[1])
     end
 end

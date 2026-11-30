@@ -85,6 +85,7 @@ class Family::Backup::Restorer
       bytes = Base64.strict_decode64(data.fetch("content"))
       fail_backup("Attachment checksum mismatch") unless bytes.bytesize == data["byte_size"] && Digest::MD5.base64digest(bytes) == data["checksum"]
     end
+    normalize_household_contributions!
     self
   rescue JSON::ParserError, KeyError, ArgumentError, TypeError => error
     fail_backup("Invalid backup: #{error.message}")
@@ -154,6 +155,29 @@ class Family::Backup::Restorer
   end
 
   private
+    def normalize_household_contributions!
+      inflows = @records.filter_map do |row|
+        row.dig("data", "attributes", "inflow_transaction_id") if row.dig("data", "model") == "HouseholdContribution"
+      end.to_set
+      return if inflows.empty?
+
+      legs = inflows.dup
+      @records.each do |row|
+        data = row["data"]
+        attrs = data["attributes"]
+        legs.add(attrs["outflow_transaction_id"]) if data["model"] == "Transfer" && inflows.include?(attrs["inflow_transaction_id"])
+      end
+      @records.reject! do |row|
+        data = row["data"]
+        attrs = data["attributes"]
+        attrs["category_id"] = nil if data["model"] == "Transaction" && legs.include?(attrs["id"])
+        next false unless data["model"] == "Tagging" && attrs["taggable_type"] == "Transaction" && legs.include?(attrs["taggable_id"])
+
+        tag = @source_records[source_key("Tag", attrs["tag_id"])]
+        [ "Aportación al hogar", "Household contribution" ].include?(tag&.dig("attributes", "name"))
+      end
+    end
+
     def validate_source_integrity!
       sources = {}
       @records.each do |row|

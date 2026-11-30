@@ -1,0 +1,20 @@
+<%# locals: (entry:) %>
+<% if entry.account.household? && entry.amount.negative? && !entry.split_child? && !entry.split_parent? %>
+  <% contribution = entry.transaction.recorded_household_contribution %>
+  <% editable = entry.account.permission_for(Current.user).in?(%i[owner full_control]) %>
+  <%= styled_form_with scope: :household_contribution,
+        url: contribution ? household_contribution_path(contribution) : account_household_contributions_path(entry.account),
+        method: contribution ? :patch : :post, class: "space-y-2 px-3 pt-2" do |form| %>
+    <%= render DS::Checkbox.new(form: form, method: :enabled, label: t("households.contribution_marker"),
+          checked: contribution.present?, disabled: !editable) %>
+    <% if editable %>
+      <% unless contribution %>
+        <%= form.hidden_field :inflow_transaction_id, value: entry.entryable_id %>
+        <%= form.select :contributor_id, household_member_options(entry.account),
+              { label: t("account_households.contribution.contributor"),
+                selected: HouseholdContribution.suggested_contributor(entry)&.id, include_blank: true } %>
+      <% end %>
+      <%= render DS::Button.new(text: t("account_households.contribution.save"), type: :submit) %>
+    <% end %>
+  <% end %>
+<% end %>
