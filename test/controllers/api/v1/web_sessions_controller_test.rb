@@ -113,6 +113,23 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @user.accessible_accounts.count, response.parsed_body.dig("pagination", "total_count")
   end
 
+  test "the session cookie runs planning and reporting operations" do
+    sign_in @user
+    month = Date.current.beginning_of_month.iso8601
+
+    post "/api/v1/actions/get_agenda", params: { arguments: { month: month } }, as: :json
+    assert_response :success
+    assert_equal month, response.parsed_body["month"]
+
+    post "/api/v1/actions/list_budgets", params: { arguments: { per_page: 100 } }, as: :json
+    assert_response :success
+    assert response.parsed_body.key?("data")
+
+    post "/api/v1/actions/get_monthly_summary", params: { arguments: { months: 12, end_month: month } }, as: :json
+    assert_response :success
+    assert_equal @user.family.currency, response.parsed_body["currency"]
+  end
+
   test "explicit credentials take precedence over the session cookie" do
     sign_in @user
     get api_v1_context_url, headers: { "X-Api-Key" => "invalid" }

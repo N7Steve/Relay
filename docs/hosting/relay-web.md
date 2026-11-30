@@ -62,7 +62,11 @@ the build fails while `web/src/styles/tokens.css` is stale.
 1. Account detail (balance chart from `/api/v1/balances`) and transactions:
    search, filters, infinite scroll, create, edit (only the `editable_fields`
    the API returns) and delete. Uses the existing `/api/v1` endpoints unchanged.
-2. Agenda, budgets, goals and reports.
+2. Agenda (confirm/skip occurrences), budgets (summary and per-category
+   amounts, editable), goals (progress; preview users) and reports (12-month
+   income/expenses, categories, net worth). Built on the existing
+   `/api/v1/actions/*` operations; creating or editing schedules and goals still
+   opens classic Relay.
 3. Investments, loans, rules, imports and settings.
 
 Sections not rebuilt yet are listed in `web/src/app/layout/nav.ts` with

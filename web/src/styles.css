@@ -1081,3 +1081,293 @@ button.link {
   background-color: transparent;
   cursor: pointer;
 }
+
+/* ── Phase 2: agenda, budgets, goals, reports ──────────────── */
+.small {
+  font-size: 0.8rem;
+}
+.button--small {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8rem;
+}
+.month-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.month-switcher strong {
+  min-width: 10rem;
+  text-align: center;
+  font-weight: var(--font-weight-semibold);
+  text-transform: capitalize;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+}
+.stat {
+  gap: 0.25rem;
+}
+.agenda-row {
+  cursor: default;
+}
+.agenda-row:hover {
+  background-color: transparent;
+}
+.agenda-row--done .tx-main strong,
+.agenda-row--done .amount {
+  color: var(--text-secondary);
+}
+.tx-icon--income {
+  --tone: var(--color-success);
+}
+.agenda-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
+.row-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+.status {
+  margin-left: 0.4rem;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  background-color: var(--color-surface-inset);
+}
+.status[data-status='confirmed'] {
+  color: var(--color-success);
+  background-color: color-mix(in srgb, var(--color-success) 12%, transparent);
+}
+.status[data-status='overdue'],
+.status[data-status='rejected'] {
+  color: var(--color-destructive);
+  background-color: color-mix(in srgb, var(--color-destructive) 12%, transparent);
+}
+.status[data-status='pending'] {
+  color: var(--color-warning);
+  background-color: color-mix(in srgb, var(--color-warning) 14%, transparent);
+}
+
+.budget-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+.hero-value--sm {
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+}
+.budget-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+}
+.progress {
+  display: block;
+  height: 0.6rem;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: var(--color-container-inset);
+}
+.progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--color-success);
+  transition: width 300ms ease;
+}
+.progress--over > span {
+  background-color: var(--color-destructive);
+}
+.progress--thin {
+  height: 0.35rem;
+}
+.allocations {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.allocation {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.allocation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.allocation-head strong {
+  font-weight: var(--font-weight-medium);
+}
+.allocation-amounts {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed var(--border-primary);
+  font: inherit;
+  color: var(--text-primary);
+  background-color: transparent;
+  cursor: pointer;
+}
+.inline-edit {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.inline-edit input {
+  width: 6.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border-solid);
+  border-radius: var(--border-radius-md);
+  font: inherit;
+  color: var(--text-primary);
+  background-color: var(--color-container);
+}
+
+.section-title {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: var(--font-weight-medium);
+  color: var(--text-secondary);
+}
+.goal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+.goal h3 {
+  font-size: 1rem;
+  font-weight: var(--font-weight-semibold);
+}
+.goal-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.goal-amounts strong {
+  font-size: 1.35rem;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.goal[data-status='behind'] .progress > span,
+.goal[data-status='depleted'] .progress > span {
+  background-color: var(--color-warning);
+}
+.goal-skeleton {
+  height: 9rem;
+}
+
+.legend {
+  display: flex;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.legend-item::before {
+  content: '';
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.3rem;
+  border-radius: 2px;
+}
+.legend-item--income::before {
+  background-color: var(--color-success);
+}
+.legend-item--expense::before {
+  background-color: var(--color-destructive);
+}
+.bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0.35rem;
+  height: 13rem;
+}
+.bar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.25rem 0.1rem 0;
+  border: 0;
+  border-radius: var(--border-radius-md);
+  background-color: transparent;
+  cursor: pointer;
+}
+.bar-group:hover,
+.bar-group.active {
+  background-color: var(--color-container-inset);
+}
+.bar-pair {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+}
+.bar {
+  width: min(0.8rem, 40%);
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  transition: height 300ms ease;
+}
+.bar--income {
+  background-color: var(--color-success);
+}
+.bar--expense {
+  background-color: var(--color-destructive);
+}
+.bar-label {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.bar-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.bar-readout strong {
+  text-transform: capitalize;
+}
+.category-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.category-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 1rem;
+  font-size: 0.9rem;
+}
+.category-bar .progress {
+  grid-column: 1 / -1;
+}
+.category-bar .progress > span {
+  background-color: var(--color-info);
+}
+.category-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.category-amount {
+  font-variant-numeric: tabular-nums;
+}

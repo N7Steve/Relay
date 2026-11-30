@@ -44,6 +44,26 @@ export const routes: Routes = [
         title: 'Transacciones · Relay',
         loadComponent: () => import('./pages/transactions').then((m) => m.TransactionsPage),
       },
+      {
+        path: 'agenda',
+        title: 'Agenda · Relay',
+        loadComponent: () => import('./pages/agenda').then((m) => m.AgendaPage),
+      },
+      {
+        path: 'reports',
+        title: 'Informes · Relay',
+        loadComponent: () => import('./pages/reports').then((m) => m.ReportsPage),
+      },
+      {
+        path: 'budgets',
+        title: 'Presupuestos · Relay',
+        loadComponent: () => import('./pages/budgets').then((m) => m.BudgetsPage),
+      },
+      {
+        path: 'goals',
+        title: 'Objetivos · Relay',
+        loadComponent: () => import('./pages/goals').then((m) => m.GoalsPage),
+      },
       ...comingSoon,
       {
         path: '**',

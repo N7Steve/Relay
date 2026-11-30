@@ -35,6 +35,11 @@ export class Api {
   delete<T>(path: string): Promise<T> {
     return firstValueFrom(this.http.delete<T>(API_BASE + path));
   }
+
+  /** Runs one of the fixed-contract operations in /api/v1/actions (see Mcp::Catalog). */
+  action<T>(operation: string, args: Record<string, unknown> = {}): Promise<T> {
+    return this.post<T>(`/actions/${operation}`, { arguments: args });
+  }
 }
 
 interface ApiErrorBody {

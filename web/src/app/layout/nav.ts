@@ -17,10 +17,10 @@ export const NAV: readonly NavItem[] = [
   { label: 'Inicio', icon: 'home', path: '/', classic: '/', ready: true, exact: true },
   { label: 'Cuentas', icon: 'wallet', path: '/accounts', classic: '/accounts', ready: true },
   { label: 'Transacciones', icon: 'transactions', path: '/transactions', classic: '/transactions', ready: true },
-  { label: 'Agenda', icon: 'calendar', path: '/agenda', classic: '/scheduled_payments', ready: false },
-  { label: 'Informes', icon: 'chart', path: '/reports', classic: '/reports', ready: false },
-  { label: 'Presupuestos', icon: 'budget', path: '/budgets', classic: '/budgets', ready: false },
-  { label: 'Objetivos', icon: 'target', path: '/goals', classic: '/goals', ready: false },
+  { label: 'Agenda', icon: 'calendar', path: '/agenda', classic: '/scheduled_payments', ready: true },
+  { label: 'Informes', icon: 'chart', path: '/reports', classic: '/reports', ready: true },
+  { label: 'Presupuestos', icon: 'budget', path: '/budgets', classic: '/budgets', ready: true },
+  { label: 'Objetivos', icon: 'target', path: '/goals', classic: '/goals', ready: true },
   { label: 'Hogar', icon: 'house', path: '/household', classic: '/household', ready: false },
 ];
 
