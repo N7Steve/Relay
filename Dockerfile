@@ -57,6 +57,8 @@ COPY design/tokens design/tokens
 COPY app/assets/fonts app/assets/fonts
 COPY app/assets/tailwind/relay-design-system/theme-relay.css app/assets/tailwind/relay-design-system/
 COPY public/relay-logo.png public/favicon.ico public/favicon-32x32.png public/apple-touch-icon.png public/
+# web/tools/icons.mjs reads the category icon list (Category.icon_codes).
+COPY app/models/category.rb app/models/
 COPY web web
 RUN cd web && npm run build
 
