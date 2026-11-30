@@ -4,7 +4,7 @@
 # authenticated transport, never by tool arguments. Models own financial effects.
 class Api::DailyOperations
   include Api::ReportingOperations, Api::PlanningOperations, Api::InvestmentOperations, Api::ProcessOperations,
-    Api::AdministrationOperations, Api::IntegrationOperations, Api::ParityOperations
+    Api::AdministrationOperations, Api::IntegrationOperations, Api::ParityOperations, Api::HouseholdOperations
   attr_reader :access, :user, :family
 
   def initialize(access:)
@@ -598,7 +598,7 @@ class Api::DailyOperations
         "transaction_id" => entry.entryable_id, "account_id" => entry.account_id,
         "account_name" => entry.account&.name,
         "amount" => entry.amount.to_s("F"), "protection" => entry.protection_reason,
-        "transaction" => tx.as_json(only: %w[category_id merchant_id kind forecast_behavior shared_expense]).merge(
+        "transaction" => tx.as_json(only: %w[category_id merchant_id kind forecast_behavior shared_expense household_user_ids]).merge(
           "category_name" => tx.category&.name,
           "merchant_name" => tx.merchant&.name,
           "tag_ids" => tags.map(&:id),

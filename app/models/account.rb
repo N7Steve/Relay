@@ -1,6 +1,6 @@
 class Account < ApplicationRecord
   include AASM, Syncable, Monetizable, Chartable, Linkable, Enrichable, Anchorable, Reconcileable, TaxTreatable
-  include CustomLogoAttachable
+  include CustomLogoAttachable, Household
 
   after_save :invalidate_family_caches, if: -> {
     saved_change_to_cashflow_boundary? || saved_change_to_archived? || saved_change_to_exclude_from_reports?

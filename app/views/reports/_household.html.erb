@@ -1,0 +1,40 @@
+<%# locals: (household_reports:, period:) %>
+<%# Your part of each shared household account: what you put in and what of
+    its spending is yours. Personal totals above keep the contribution as a
+    cash outflow; this section shows the spending behind it. %>
+<div class="space-y-4">
+  <p class="text-sm text-subdued"><%= t("reports.household.description") %></p>
+  <% household_reports.each do |report| %>
+    <% mine = report.member_for(Current.user) %>
+    <% next unless mine %>
+    <div class="bg-container-inset rounded-xl p-4 space-y-3" data-household-account="<%= report.account.id %>">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <%= link_to report.account.name, account_household_path(report.account, month: period.start_date.iso8601),
+              class: "font-medium text-primary hover:underline", data: { turbo_frame: "_top" } %>
+        <span class="text-xs text-secondary"><%= t("reports.household.total_expenses", amount: format_money(report.money(report.expenses))) %></span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <p class="text-xs text-secondary"><%= t("reports.household.my_share") %></p>
+          <p class="text-base font-medium text-primary privacy-sensitive"><%= format_money(report.money(mine.share)) %></p>
+        </div>
+        <div>
+          <p class="text-xs text-secondary"><%= t("reports.household.my_contributions") %></p>
+          <p class="text-base font-medium text-primary privacy-sensitive"><%= format_money(report.money(mine.contributed - mine.withdrawn)) %></p>
+        </div>
+        <div>
+          <p class="text-xs text-secondary"><%= t("reports.household.balance") %></p>
+          <p class="text-base font-medium privacy-sensitive <%= household_balance_class(mine.balance) %>"><%= format_money(report.money(mine.balance)) %></p>
+        </div>
+      </div>
+      <% categories = report.categories.reject { |row| row.shares[Current.user.id].zero? } %>
+      <% if categories.any? %>
+        <%= render DS::Table.new(rows: categories, label: t("reports.household.categories", account: report.account.name)) do |table| %>
+          <% table.with_column(t("reports.household.category"), row_header: true) { |row| row.category&.name || t("reports.household.uncategorized") } %>
+          <% table.with_column(t("reports.household.my_share"), numeric: true, class: "privacy-sensitive") { |row| format_money(report.money(row.shares[Current.user.id])) } %>
+          <% table.with_column(t("reports.household.household_total"), numeric: true, class: "privacy-sensitive") { |row| format_money(report.money(row.amount)) } %>
+        <% end %>
+      <% end %>
+    </div>
+  <% end %>
+</div>

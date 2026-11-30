@@ -1,0 +1,72 @@
+---
+en:
+  account_household_contributions:
+    create:
+      success: Contribution recorded
+    destroy:
+      success: Contribution removed
+    record_suggested:
+      success:
+        one: 1 suggested contribution recorded
+        other: "%{count} suggested contributions recorded"
+    update:
+      success: Contribution updated
+  account_households:
+    candidate:
+      record: Record
+    contribution:
+      contributor: Contributor
+      funded_transaction: Funded expense
+      no_funded_transaction: None
+      notes: Notes
+      purpose: Purpose
+      remove: Remove contribution
+      remove_body: The movement stays as it is; it no longer counts as a contribution and loses the contribution tag.
+      remove_title: Remove contribution?
+      save: Save
+    members_form:
+      hint: Turn on the people who share this account. Weights divide each expense (1 and 1 = equal parts). At least two members.
+      save: Save members
+      weight: Weight
+    purposes:
+      common: Common fund
+      specific: Specific expense
+    show:
+      back: Account
+      balance: Balance
+      candidates_hint: Inflows not yet recorded as contributions. Categorized refunds can stay here.
+      candidates_title: Pending review
+      categories_hint: Household expenses this month and each member's part.
+      categories_title: Expenses by category
+      category: Category
+      contributed: Contributed
+      contributions_common: Common fund contributions
+      contributions_hint: Normalized contributions this month. Open one to change its purpose or add notes.
+      contributions_specific: Specific contributions
+      contributions_title: Contributions
+      expenses: Expenses
+      member: Member
+      members_hint: Balance is contributed minus withdrawn minus their part; positive means they put in more than their part.
+      members_title: By member
+      next_month: Next month
+      no_contributions: No contributions this month.
+      no_expenses: No expenses this month.
+      not_household: This account is not a household account yet. Choose who shares it to divide its expenses and record contributions.
+      pending: Pending review
+      pending_count:
+        one: 1 inflow
+        other: "%{count} inflows"
+      previous_month: Previous month
+      record_suggested: Record all suggested
+      setup_hint: Members must own this account or have it shared with them. Sharing permissions do not change.
+      setup_title: Household members
+      share: Their part
+      subtitle: Shared household account
+      title: "Household · %{account}"
+      total: Total
+      uncategorized: Uncategorized
+      withdrawn: Withdrawn
+    update:
+      invalid: Could not save the members. A household needs at least two, and contributors must stay members.
+      not_allowed: You need full control of this account to manage the household.
+      success: Household members saved

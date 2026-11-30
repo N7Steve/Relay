@@ -117,6 +117,8 @@ class Transaction < ApplicationRecord
   # movements, take no category or merchant: they are the contract's, and
   # Entry::LoanContractGuard keeps them as the loan wrote them.
   validate :loan_contract_transaction_unchanged, on: :update
+  validate :household_users_are_members, if: -> { household_user_ids.present? }
+  before_validation -> { self.household_user_ids = Array(household_user_ids).compact_blank.presence }
   after_save :clear_forecast_behavior_assignment
 
   # Explicitly selecting normal must also override a historical one_time row
@@ -448,6 +450,13 @@ class Transaction < ApplicationRecord
   end
 
   private
+
+    # Who shares this movement of a household account; nil means everyone.
+    def household_users_are_members
+      account = entry&.account
+      member_ids = account&.household? ? account.household_members.map(&:user_id) : []
+      errors.add(:household_user_ids, :invalid) unless household_user_ids.uniq.size == household_user_ids.size && (household_user_ids - member_ids).empty?
+    end
 
     def normalize_legacy_one_time_kind
       return unless kind == "one_time"

@@ -1,0 +1,112 @@
+<%= content_for :page_title, t(".title", account: @account.name) %>
+
+<div class="space-y-4 pb-8">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-xl font-medium text-primary truncate"><%= t(".title", account: @account.name) %></h1>
+      <p class="text-sm text-secondary"><%= t(".subtitle") %></p>
+    </div>
+    <div class="flex items-center gap-2">
+      <%= render DS::Link.new(text: t(".back"), icon: "arrow-left", variant: "ghost", href: account_path(@account)) %>
+      <% if @account.household? %>
+        <%= render DS::Link.new(icon: "chevron-left", variant: "icon", href: household_month_path(@account, @period, -1), aria: { label: t(".previous_month") }) %>
+        <span class="text-sm font-medium text-primary"><%= l(@period.start_date, format: :month_year) %></span>
+        <%= render DS::Link.new(icon: "chevron-right", variant: "icon", href: household_month_path(@account, @period, 1), aria: { label: t(".next_month") }) %>
+      <% end %>
+    </div>
+  </header>
+
+  <% if @report %>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <%= render "account_households/stat", title: t(".expenses"), value: household_money(@report, @report.expenses) %>
+      <%= render "account_households/stat", title: t(".contributions_common"), value: household_money(@report, @report.contributions_common) %>
+      <%= render "account_households/stat", title: t(".contributions_specific"), value: household_money(@report, @report.contributions_specific) %>
+      <%= render "account_households/stat", title: t(".pending"), value: household_money(@report, @report.pending_amount),
+            hint: t(".pending_count", count: @report.pending_count) %>
+    </div>
+
+    <%= render DS::Card.new(class: "gap-4") do %>
+      <div>
+        <h2 class="text-base font-medium text-primary"><%= t(".members_title") %></h2>
+        <p class="text-xs text-secondary"><%= t(".members_hint") %></p>
+      </div>
+      <%= render DS::Table.new(rows: @report.members, inset: true, label: t(".members_title")) do |table| %>
+        <% table.with_column(t(".member"), row_header: true) { |member| member.user.display_name } %>
+        <% table.with_column(t(".contributed"), numeric: true, class: "privacy-sensitive") { |member| household_money(@report, member.contributed) } %>
+        <% table.with_column(t(".withdrawn"), numeric: true, class: "privacy-sensitive") { |member| household_money(@report, member.withdrawn) } %>
+        <% table.with_column(t(".share"), numeric: true, class: "privacy-sensitive") { |member| household_money(@report, member.share) } %>
+        <% table.with_column(t(".balance"), numeric: true, class: "privacy-sensitive") do |member| %>
+          <span class="<%= household_balance_class(member.balance) %>"><%= household_money(@report, member.balance) %></span>
+        <% end %>
+      <% end %>
+    <% end %>
+
+    <%= render DS::Card.new(class: "gap-4") do %>
+      <div>
+        <h2 class="text-base font-medium text-primary"><%= t(".categories_title") %></h2>
+        <p class="text-xs text-secondary"><%= t(".categories_hint") %></p>
+      </div>
+      <% if @report.categories.any? %>
+        <%= render DS::Table.new(rows: @report.categories, inset: true, label: t(".categories_title")) do |table| %>
+          <% table.with_column(t(".category"), row_header: true) { |row| row.category&.name || t(".uncategorized") } %>
+          <% table.with_column(t(".total"), numeric: true, class: "privacy-sensitive") { |row| household_money(@report, row.amount) } %>
+          <% @report.members.each do |member| %>
+            <% table.with_column(member.user.display_name, numeric: true, class: "privacy-sensitive") { |row| household_money(@report, row.shares[member.user.id]) } %>
+          <% end %>
+        <% end %>
+      <% else %>
+        <p class="text-sm text-secondary"><%= t(".no_expenses") %></p>
+      <% end %>
+    <% end %>
+
+    <%= render DS::Card.new(class: "gap-4") do %>
+      <div>
+        <h2 class="text-base font-medium text-primary"><%= t(".contributions_title") %></h2>
+        <p class="text-xs text-secondary"><%= t(".contributions_hint") %></p>
+      </div>
+      <% if @contributions.any? %>
+        <div class="space-y-2">
+          <% @contributions.each do |contribution| %>
+            <%= render "account_households/contribution", contribution: contribution, account: @account, period: @period, can_write: @can_write %>
+          <% end %>
+        </div>
+      <% else %>
+        <p class="text-sm text-secondary"><%= t(".no_contributions") %></p>
+      <% end %>
+    <% end %>
+
+    <% if @candidates.any? %>
+      <%= render DS::Card.new(class: "gap-4") do %>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-base font-medium text-primary"><%= t(".candidates_title") %></h2>
+            <p class="text-xs text-secondary"><%= t(".candidates_hint") %></p>
+          </div>
+          <% if @can_write %>
+            <%= render DS::Button.new(text: t(".record_suggested"), variant: "outline", icon: "check-check",
+                  href: record_suggested_account_household_contributions_path(@account), method: :post) %>
+          <% end %>
+        </div>
+        <div class="space-y-2">
+          <% @candidates.each do |entry| %>
+            <%= render "account_households/candidate", entry: entry, account: @account, can_write: @can_write %>
+          <% end %>
+        </div>
+      <% end %>
+    <% end %>
+  <% else %>
+    <%= render DS::Alert.new(variant: :info) do %>
+      <p class="text-secondary"><%= t(".not_household") %></p>
+    <% end %>
+  <% end %>
+
+  <% if @can_write %>
+    <%= render DS::Card.new(class: "gap-4") do %>
+      <div>
+        <h2 class="text-base font-medium text-primary"><%= t(".setup_title") %></h2>
+        <p class="text-xs text-secondary"><%= t(".setup_hint") %></p>
+      </div>
+      <%= render "account_households/members_form", account: @account, eligible_users: @eligible_users %>
+    <% end %>
+  <% end %>
+</div>

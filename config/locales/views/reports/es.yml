@@ -1,6 +1,17 @@
 ---
 es:
   reports:
+    household:
+      balance: Mi balance
+      categories: "Mi parte de %{account} por categoría"
+      category: Categoría
+      description: Tu parte de cada cuenta común del hogar en este período. Tus totales personales siguen contando tu aportación como salida de dinero.
+      household_total: Total del hogar
+      my_contributions: He aportado
+      my_share: Mi parte
+      title: Mi parte del hogar
+      total_expenses: "Gasto del hogar: %{amount}"
+      uncategorized: Sin categoría
     index:
       title: Informes
       subtitle: Información completa sobre tu salud financiera

@@ -165,6 +165,24 @@
         "test/controllers/api/v1/daily_operations_controller_test.rb"
       ]
     },
+    "AC-05": {
+      "title": "cuenta del hogar: miembros, aportaciones y reparto",
+      "disposition": "implemented",
+      "tools": [
+        "delete_household_contribution",
+        "get_household",
+        "get_household_report",
+        "list_household_contribution_candidates",
+        "list_household_contributions",
+        "record_household_contribution",
+        "set_household_members",
+        "set_transaction_household_split"
+      ],
+      "evidence": [
+        "test/controllers/api/v1/household_operations_test.rb",
+        "test/models/account/household_test.rb"
+      ]
+    },
     "TX-01": {
       "title": "buscar, consultar, crear, editar y borrar movimientos",
       "disposition": "implemented",

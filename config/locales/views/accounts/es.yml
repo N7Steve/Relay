@@ -125,6 +125,7 @@ es:
         confirm_title: ¿Eliminar cuenta?
         delete_account: Eliminar cuenta
         edit: Editar
+        household: Hogar
         import: Importar transacciones
         import_trades: Importar operaciones
         import_transactions: Importar transacciones

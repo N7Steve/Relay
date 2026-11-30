@@ -11,7 +11,7 @@ class Mcp::ReportingCatalog
     )
     [
       c.definition("get_financial_overview", { months: { type: "integer", minimum: 1, maximum: 12 } }, read: true,
-        description: "Start here for financial analysis: single-call executive snapshot with net worth, finance accounts, current month activity and comparison, recent monthly trend (default 3 months), top expense categories, investments, shared expenses, active budgets, goals, agenda summary, and recent insights."),
+        description: "Start here for financial analysis: single-call executive snapshot with net worth, finance accounts, current month activity and comparison, recent monthly trend (default 3 months), top expense categories, investments, shared expenses, active budgets, goals, agenda summary, recent insights, and the user's part of each household account (use get_household_report for details)."),
       c.definition("get_monthly_summary", {
         months: { type: "integer", minimum: 1, maximum: 24 },
         end_month: c::DATE,

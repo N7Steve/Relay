@@ -1,6 +1,9 @@
 ---
 es:
   transactions:
+    household_split_field:
+      hint: Quién comparte este movimiento. Déjalo todo sin marcar para repartirlo entre todos los miembros.
+      title: Reparto del hogar
     shared_expense_field:
       label: Gastos compartidos
     bulk_updates:

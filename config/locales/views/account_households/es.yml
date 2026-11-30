@@ -1,0 +1,72 @@
+---
+es:
+  account_household_contributions:
+    create:
+      success: Aportación registrada
+    destroy:
+      success: Aportación retirada
+    record_suggested:
+      success:
+        one: 1 aportación sugerida registrada
+        other: "%{count} aportaciones sugeridas registradas"
+    update:
+      success: Aportación actualizada
+  account_households:
+    candidate:
+      record: Registrar
+    contribution:
+      contributor: Aportante
+      funded_transaction: Gasto financiado
+      no_funded_transaction: Ninguno
+      notes: Notas
+      purpose: Destino
+      remove: Quitar aportación
+      remove_body: El movimiento se conserva; deja de contar como aportación y pierde la etiqueta de aportación.
+      remove_title: ¿Quitar la aportación?
+      save: Guardar
+    members_form:
+      hint: Activa a las personas que comparten esta cuenta. Los pesos dividen cada gasto (1 y 1 = partes iguales). Al menos dos miembros.
+      save: Guardar miembros
+      weight: Peso
+    purposes:
+      common: Fondo común
+      specific: Gasto concreto
+    show:
+      back: Cuenta
+      balance: Balance
+      candidates_hint: Entradas que aún no constan como aportación. Las devoluciones categorizadas pueden quedarse aquí.
+      candidates_title: Pendientes de revisar
+      categories_hint: Gastos del hogar de este mes y la parte de cada miembro.
+      categories_title: Gastos por categoría
+      category: Categoría
+      contributed: Aportado
+      contributions_common: Aportaciones al fondo común
+      contributions_hint: Aportaciones normalizadas de este mes. Abre una para cambiar su destino o añadir notas.
+      contributions_specific: Aportaciones a gastos concretos
+      contributions_title: Aportaciones
+      expenses: Gastos
+      member: Miembro
+      members_hint: El balance es lo aportado menos lo retirado menos su parte; en positivo, ha puesto más de lo que le corresponde.
+      members_title: Por persona
+      next_month: Mes siguiente
+      no_contributions: No hay aportaciones este mes.
+      no_expenses: No hay gastos este mes.
+      not_household: Esta cuenta aún no es una cuenta del hogar. Elige quién la comparte para repartir sus gastos y registrar aportaciones.
+      pending: Pendiente de revisar
+      pending_count:
+        one: 1 entrada
+        other: "%{count} entradas"
+      previous_month: Mes anterior
+      record_suggested: Registrar todas las sugeridas
+      setup_hint: Los miembros deben ser propietarios de la cuenta o tenerla compartida. Los permisos no cambian.
+      setup_title: Miembros del hogar
+      share: Su parte
+      subtitle: Cuenta común del hogar
+      title: "Hogar · %{account}"
+      total: Total
+      uncategorized: Sin categoría
+      withdrawn: Retirado
+    update:
+      invalid: No se pudieron guardar los miembros. Un hogar necesita al menos dos y los aportantes deben seguir siendo miembros.
+      not_allowed: Necesitas control total de esta cuenta para gestionar el hogar.
+      success: Miembros del hogar guardados

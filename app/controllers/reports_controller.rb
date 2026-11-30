@@ -156,6 +156,16 @@ class ReportsController < ApplicationController
 
       # Market movements of managed portfolios, apart from income and expenses
       @valuations = build_valuations_breakdown
+
+      # The user's part of each shared household account
+      @household_reports = build_household_reports
+    end
+
+    def build_household_reports
+      Current.user.accessible_accounts.visible.households
+        .where(id: HouseholdMember.where(user_id: Current.user.id).select(:account_id))
+        .includes(:household_members).order(:name, :id)
+        .map { |account| account.household_report(period: @period) }
     end
 
     def report_activity
@@ -202,6 +212,14 @@ class ReportsController < ApplicationController
           partial: "reports/investment_flows",
           locals: { investment_flows: @investment_flows },
           visible: @investment_flows.contributions.amount > 0 || @investment_flows.withdrawals.amount > 0,
+          collapsible: true
+        },
+        {
+          key: "household",
+          title: "reports.household.title",
+          partial: "reports/household",
+          locals: { household_reports: @household_reports, period: @period },
+          visible: @household_reports.any?,
           collapsible: true
         },
         {

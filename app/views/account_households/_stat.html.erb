@@ -1,0 +1,8 @@
+<%# locals: (title:, value:, hint: nil) %>
+<div class="rounded-xl bg-container shadow-border-xs p-4 min-w-0">
+  <h3 class="text-xs text-secondary truncate"><%= title %></h3>
+  <p class="mt-1 text-lg font-medium text-primary privacy-sensitive break-words"><%= value %></p>
+  <% if hint.present? %>
+    <span class="block mt-0.5 text-xs text-secondary"><%= hint %></span>
+  <% end %>
+</div>

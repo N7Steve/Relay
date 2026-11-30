@@ -26,8 +26,10 @@ class Mcp::ChangeSet::Summary
       "account_id" => @accounts.transform_values { |account| account[:name] },
       "category_id" => actor.family.categories.pluck(:id, :name).to_h,
       "merchant_id" => actor.family.available_merchants_for(actor).pluck(:id, :name).to_h,
-      "tag_ids" => actor.family.personal_tags_for(actor).pluck(:id, :name).to_h
+      "tag_ids" => actor.family.personal_tags_for(actor).pluck(:id, :name).to_h,
+      "contributor_id" => actor.family.users.to_h { |member| [ member.id, member.display_name ] }
     }
+    @labels["user_ids"] = @labels["contributor_id"]
   end
 
   def groups(change_set)
@@ -72,7 +74,7 @@ class Mcp::ChangeSet::Summary
     # Explicit display fields avoid exposing upload tokens, passwords or other
     # secrets from the much wider administration/process tool arguments.
     REVIEW_FIELDS = (Mcp::Catalog::TRANSACTION.keys.map(&:to_s) + %w[account_id source_account_id destination_account_id title color icon] +
-      SCHEDULE_FIELDS + %w[confirm_date reason]).uniq.freeze
+      SCHEDULE_FIELDS + %w[confirm_date reason contributor_id purpose user_ids]).uniq.freeze
 
     def details_for(operation, change_set, transaction, state)
       args = operation.fetch("arguments")
@@ -129,6 +131,7 @@ class Mcp::ChangeSet::Summary
 
     def type_for(name, args, transaction)
       return "transfers" if name.include?("transfer")
+      return "accounts" if name.include?("household")
       if name.include?("transaction")
         amount = decimal(args["amount"]) || transaction&.fetch(:amount)
         return "expenses" if amount&.positive?

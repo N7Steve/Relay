@@ -17,7 +17,7 @@ class Family::Backup
     Tag Merchant MerchantCustomization FamilyMerchantAssociation Entry Transaction
     Trade Valuation Balance Holding AccountProvider Security Security::Price
     Budget BudgetCategory Rule Rule::Condition Rule::Action RuleRun NotificationDelivery
-    Transfer RejectedTransfer Tagging
+    Transfer RejectedTransfer Tagging HouseholdMember HouseholdContribution
     ScheduledPayment ScheduledPaymentEntry Goal GoalAccount GoalPledge
     FamilyDocument AccountStatement Insight DataEnrichment
     GoogleDriveConnection GoogleDriveOauthConfiguration
@@ -44,6 +44,8 @@ class Family::Backup
     "Holding" => [ "Account", "account_id" ],
     "AccountProvider" => [ "Account", "account_id" ],
     "AccountShare" => [ "Account", "account_id" ],
+    "HouseholdMember" => [ "Account", "account_id" ],
+    "HouseholdContribution" => [ "Account", "account_id" ],
     "BudgetShare" => [ "User", "owner_id" ],
     "BudgetCategory" => [ "Budget", "budget_id" ],
     "Rule::Condition" => [ "Rule", "rule_id" ],

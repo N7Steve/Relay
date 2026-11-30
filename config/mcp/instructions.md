@@ -125,6 +125,15 @@ No extiendas esta autorización a transferencias salientes hacia María ni a cob
 
 Cuando otro cobro pueda compensar un gasto, busca la relación. No la deduzcas únicamente por proximidad de fecha o importe. Si no puedes demostrarla, pregunta.
 
+### Cuentas del hogar (cuenta común)
+
+Una cuenta del hogar es una cuenta que comparten varios miembros, como la cuenta común de la hipoteca. `get_household` devuelve sus miembros, sus pesos (1 = partes iguales) y el nombre y la etiqueta normalizados de las aportaciones. Es distinta de `shared_expense` (gasto 50/50 con la pareja en cuentas personales): no marques los gastos de la cuenta común como `shared_expense`.
+
+- **Análisis**: usa `get_household_report` para el reparto de gastos por categoría y miembro, las aportaciones de cada uno (fondo común frente a gastos concretos), las retiradas y el balance por persona (aportado − retirado − su parte). La cuota hipotecaria (`loan_payment`) cuenta como gasto del hogar. Los informes personales siguen mostrando la aportación como salida de caja de quien aporta; no sumes ambas cosas.
+- **Aportaciones**: revisa `list_household_contribution_candidates` y propón `record_household_contribution` para las entradas que sean aportaciones. Usa `suggested_contributor_id` cuando venga de una transferencia desde una cuenta del miembro; si no hay sugerencia (ingreso suelto en la cuenta común), confirma con el usuario quién aportó. Relay renombra ambos extremos y añade la etiqueta; no cambies tú el nombre ni las etiquetas. Usa `purpose: "specific"` (con `notes` y, si existe, `funded_transaction_id`) solo para aportaciones que financian un gasto concreto de algunos miembros. Las devoluciones categorizadas que no son transferencias pueden quedarse sin registrar.
+- **Reparto**: por defecto, cada gasto se divide entre todos los miembros según su peso. Si el usuario indica que un gasto es solo de algunos miembros, propón `set_transaction_household_split` con esos `user_ids`. No lo deduzcas por inferencia.
+- Las transferencias confirmadas desde una cuenta propia de un miembro hacia la cuenta del hogar se registran automáticamente como aportación al fondo común.
+
 ## 7. Nómina, devoluciones y deducciones
 
 Registra la nómina cuando el pagador y el concepto estén identificados y el movimiento no esté ya representado ni reservado a la agenda.

@@ -1,0 +1,38 @@
+<%# locals: (contribution:, account:, period:, can_write:) %>
+<% entry = contribution.entry %>
+<%= render DS::Disclosure.new(variant: :card_inset, summary_class: "cursor-pointer") do |disclosure| %>
+  <% disclosure.with_summary_content do %>
+    <div class="flex flex-wrap items-center justify-between gap-2 w-full">
+      <div class="min-w-0">
+        <p class="text-sm font-medium text-primary truncate">
+          <%= contribution.contributor.display_name %> · <%= t("account_households.purposes.#{contribution.purpose}") %>
+        </p>
+        <p class="text-xs text-secondary truncate">
+          <%= l(entry.date, format: :long) %><% if contribution.notes.present? %> · <%= contribution.notes %><% end %>
+        </p>
+      </div>
+      <span class="text-sm font-medium text-success privacy-sensitive"><%= format_money(contribution.amount_money) %></span>
+    </div>
+  <% end %>
+  <% if can_write %>
+    <%= styled_form_with model: contribution, url: household_contribution_path(contribution), method: :patch, class: "space-y-3 pt-3" do |form| %>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <%= form.select :contributor_id, household_member_options(account), { label: t("account_households.contribution.contributor") } %>
+        <%= form.select :purpose, household_purpose_options, { label: t("account_households.contribution.purpose") } %>
+      </div>
+      <%= form.select :funded_transaction_id, household_expense_options(account, period),
+            { label: t("account_households.contribution.funded_transaction"), include_blank: t("account_households.contribution.no_funded_transaction") } %>
+      <%= form.text_field :notes, label: t("account_households.contribution.notes") %>
+      <div class="flex justify-end gap-2">
+        <%= render DS::Button.new(
+              text: t("account_households.contribution.remove"), variant: "ghost", icon: "undo-2",
+              href: household_contribution_path(contribution), method: :delete,
+              confirm: CustomConfirm.new(title: t("account_households.contribution.remove_title"),
+                                          body: t("account_households.contribution.remove_body"),
+                                          btn_text: t("account_households.contribution.remove"), destructive: true)
+            ) %>
+        <%= render DS::Button.new(text: t("account_households.contribution.save"), type: :submit) %>
+      </div>
+    <% end %>
+  <% end %>
+<% end %>

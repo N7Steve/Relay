@@ -22,6 +22,7 @@ class Transfer < ApplicationRecord
   validate :transfer_has_no_value_adjustment
   before_validation :assign_managed_operation
   after_save :normalize_managed_legs!
+  after_commit :record_household_contribution, on: %i[create update]
   after_destroy :clear_managed_operation
 
   class << self
@@ -240,6 +241,10 @@ class Transfer < ApplicationRecord
   end
 
   private
+    def record_household_contribution
+      HouseholdContribution.record_from_transfer(self) if confirmed?
+    end
+
     def assign_managed_operation
       operation = managed_operation
       [ outflow_transaction, inflow_transaction ].compact.each do |transaction|

@@ -280,6 +280,42 @@ infieren de su etiqueta al restaurar, después de validar su integridad; un
 Una vez restaurado o migrado, renombrar, añadir o quitar etiquetas no cambia
 la clasificación nativa.
 
+## Cuentas del hogar
+
+Decisión del 30 de noviembre de 2026. Una cuenta del hogar es una cuenta que
+comparten varios miembros de la familia, como la cuenta común que paga la
+hipoteca y los gastos de casa. `HouseholdMember` guarda quién la comparte y su
+peso (1 = partes iguales). Ser miembro solo describe el reparto: leer o escribir
+la cuenta sigue dependiendo de la propiedad y de `AccountShare`, y los miembros
+deben tener ya acceso a ella. Hacen falta al menos dos miembros.
+
+`HouseholdContribution` marca una entrada de la cuenta del hogar como aportación
+de un miembro, con destino `common` (fondo común) o `specific` (un gasto concreto,
+opcionalmente vinculado) y notas. Al registrarla, la entrada y, si es una
+transferencia, el extremo del aportante reciben el nombre «Aportación · cuenta»
+(bloqueado frente a importaciones) y la etiqueta personal «Aportación al hogar»
+de cada titular. Una transferencia confirmada desde una cuenta propia de un
+miembro hacia la cuenta del hogar se registra automáticamente como aportación
+común. Las entradas sueltas y las transferencias pendientes quedan para revisión.
+
+`Account::Household::Report` reparte la actividad del período en la moneda de la
+cuenta. Son gastos las salidas que no son transferencias y los pagos de préstamo
+(la cuota hipotecaria); cada uno se divide entre los miembros indicados en
+`Transaction#household_user_ids` o, si está vacío, entre todos según su peso.
+Las entradas categorizadas que no son transferencias ni aportaciones son
+devoluciones y reducen su categoría; el resto de entradas queda pendiente. Las
+transferencias de vuelta a una cuenta de un miembro son retiradas. El balance de
+cada miembro es aportado − retirado − su parte.
+
+Nada de esto cambia saldos, kinds, `budget_reportable`, patrimonio ni los totales
+de `IncomeStatement`: en los informes personales la aportación sigue siendo la
+salida de caja del aportante (`transfer_to_excluded` si la cuenta común está
+fuera de sus finanzas). La sección «Mi parte del hogar» de Informes y la página
+Hogar de la cuenta muestran el gasto que hay detrás, sin sumarlo a los totales.
+Las aportaciones son distintas de `shared_expense`, que sigue siendo el 50/50 con
+la pareja en cuentas personales. Los backups completos incluyen miembros,
+aportaciones y el reparto por movimiento.
+
 ## Estado bancario de movimientos retirado (28 octubre 2026)
 
 Relay no ofrece estado bancario pendiente. Todos los movimientos existentes

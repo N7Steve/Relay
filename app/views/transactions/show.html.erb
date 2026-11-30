@@ -332,6 +332,9 @@
           <%= hidden_field_tag :grouped, "true" if params[:grouped] == "true" %>
           <%= f.fields_for :entryable do |ef| %>
             <%= render "transactions/shared_expense_field", form: ef %>
+            <% if @entry.account.household? %>
+              <%= render "transactions/household_split_field", form: ef, account: @entry.account %>
+            <% end %>
           <% end %>
         <% end %>
         <%# Create recurring payment from this transaction — only for non-SP, non-transfer entries %>

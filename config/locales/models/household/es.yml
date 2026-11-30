@@ -1,0 +1,5 @@
+---
+es:
+  households:
+    contribution_name: "Aportación · %{account}"
+    contribution_tag: Aportación al hogar

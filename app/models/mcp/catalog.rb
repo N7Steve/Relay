@@ -136,7 +136,7 @@ class Mcp::Catalog
         tools << definition("merge_#{kind.to_s.pluralize}", { target_id: ID, source_ids: IDS.merge(minItems: 1) }, required: %w[target_id source_ids], destructive: true)
         tools << definition("replace_#{kind}", { "#{kind}_id" => ID, replacement_id: ID }, required: [ "#{kind}_id", "replacement_id" ], destructive: true) if kind.in?([ :category, :tag ])
       end
-      tools += Mcp::ReportingCatalog.definitions + Mcp::PlanningCatalog.definitions + Mcp::InvestmentCatalog.definitions + Mcp::ProcessCatalog.definitions + Mcp::AdministrationCatalog.definitions + Mcp::IntegrationCatalog.definitions + Mcp::ParityCatalog.definitions
+      tools += Mcp::ReportingCatalog.definitions + Mcp::PlanningCatalog.definitions + Mcp::InvestmentCatalog.definitions + Mcp::ProcessCatalog.definitions + Mcp::AdministrationCatalog.definitions + Mcp::IntegrationCatalog.definitions + Mcp::ParityCatalog.definitions + Mcp::HouseholdCatalog.definitions
       tools.index_by { |tool| tool[:name] }.freeze
     end
   end

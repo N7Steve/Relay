@@ -178,8 +178,9 @@ modelos, SQL o métodos.
 | Inversión y procesos | 24 operaciones de inversión y 54 de reglas, importaciones, archivos y backups; [contrato y límites](investment-processes.md) |
 | Integraciones y administración | 60 operaciones de perfil, familia, seguridad, banco, Drive, acceso externo y trabajos; [autoridad y presencia humana](integrations-administration.md) |
 | Cierre de cobertura | 8 consultas/operaciones adicionales de contexto, movimientos, transferencias, valores locales e insights; [auditoría y release](mcp-release.md) |
+| Cuentas del hogar | `get_household`, `set_household_members`, `get_household_report`, `list_household_contributions`, `list_household_contribution_candidates`, `record_household_contribution`, `delete_household_contribution`, `set_transaction_household_split`; [reglas financieras](../llm-guides/financial-effects.md#cuentas-del-hogar) |
 
-El catálogo de dominio contiene 249 herramientas. El transporte MCP añade
+El catálogo de dominio contiene 257 herramientas. El transporte MCP añade
 `get_pending_changes` para seguimiento, sin ruta REST de aprobación.
 Los informes reutilizan los
 motores financieros de la web; la planificación conserva propiedad, permisos,
@@ -235,6 +236,13 @@ familiares ni cambios de seguridad, que siguen fuera de esta fase.
 La sugerencia de categorías usa únicamente el modelo Bayes local y exige
 visibilidad completa para no inferir actividad de cuentas ajenas; no modifica
 movimientos. La aplicación de cambios usa el lote explícito de anotaciones.
+
+Las herramientas del hogar requieren lectura de la cuenta para consultar y
+escritura (owner/full_control) para configurar miembros, registrar aportaciones
+o elegir el reparto de un movimiento. Los miembros deben ser propietarios de la
+cuenta o tenerla compartida; ser miembro no concede permisos. Registrar una
+aportación renombra también el extremo de origen de la transferencia, como
+clasificación nativa, y añade la etiqueta personal de aportación de cada titular.
 
 ## Diseño y verificación
 

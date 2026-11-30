@@ -1,0 +1,22 @@
+<%# locals: (entry:, account:, can_write:) %>
+<% suggestion = HouseholdContribution.suggested_contributor(entry) %>
+<div class="rounded-xl bg-container-inset p-3 space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="min-w-0">
+      <p class="text-sm font-medium text-primary truncate"><%= entry.name %></p>
+      <p class="text-xs text-secondary"><%= l(entry.date, format: :long) %></p>
+    </div>
+    <span class="text-sm font-medium text-primary privacy-sensitive"><%= format_money(-entry.amount_money) %></span>
+  </div>
+  <% if can_write %>
+    <%= styled_form_with url: account_household_contributions_path(account), scope: :household_contribution,
+          class: "grid grid-cols-1 sm:grid-cols-[1fr_1fr_2fr_auto] gap-3 sm:items-end" do |form| %>
+      <%= form.hidden_field :inflow_transaction_id, value: entry.entryable_id %>
+      <%= form.select :contributor_id, household_member_options(account),
+            { label: t("account_households.contribution.contributor"), selected: suggestion&.id, include_blank: suggestion.nil? }, { required: true } %>
+      <%= form.select :purpose, household_purpose_options, { label: t("account_households.contribution.purpose") } %>
+      <%= form.text_field :notes, label: t("account_households.contribution.notes") %>
+      <%= render DS::Button.new(text: t("account_households.candidate.record"), type: :submit) %>
+    <% end %>
+  <% end %>
+</div>

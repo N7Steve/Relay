@@ -220,6 +220,7 @@ class Mcp::ChangeSet < ApplicationRecord
 
   def self.domain_for(name)
     case name
+    when /household/ then "accounts"
     when /profile|preferences/ then "settings"
     when /import|statement|attachment|backup|file/ then "files"
     when /goal|pledge/ then "goals"

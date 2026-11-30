@@ -324,6 +324,7 @@ module Api::ReportingOperations
         pending_count: agenda.pending_count
       },
       recent_insights: recent_insights,
+      households: household_overview(current_period),
       freshness: report_freshness(finance_accounts)
     }
   end
@@ -392,6 +393,19 @@ module Api::ReportingOperations
   end
 
   private
+    # The actor's part of each household account this month; details come
+    # from get_household_report.
+    def household_overview(period)
+      access.accounts.visible.households.where(id: HouseholdMember.where(user_id: user.id).select(:account_id))
+        .order(:name, :id).filter_map do |record|
+          mine = record.household_report(period: period).member_for(user)
+          next unless mine
+          { account_id: record.id, account_name: record.name, currency: record.currency,
+            my_share: mine.share.round(2).to_s("F"), contributed: mine.contributed.round(2).to_s("F"),
+            withdrawn: mine.withdrawn.round(2).to_s("F"), balance: mine.balance.round(2).to_s("F") }
+        end
+    end
+
     def report_period(args, max_days: 3660)
       first, last = date(args.fetch("start_date")), date(args.fetch("end_date"))
       invalid!("Period must be ordered and contain at most #{max_days} days") unless first <= last && (last - first).to_i < max_days

@@ -283,7 +283,7 @@ class Family::Backup::Restorer
     end
 
     def reference_hint(field)
-      explicit = { "pledge_id" => "GoalPledge", "owner_id" => "User", "viewer_id" => "User", "target_account_id" => "Account", "default_account_id" => "Account" }
+      explicit = { "pledge_id" => "GoalPledge", "owner_id" => "User", "viewer_id" => "User", "target_account_id" => "Account", "default_account_id" => "Account", "household_user_ids" => "User" }
       explicit[field] || field.to_s.delete_suffix("_ids").delete_suffix("_id").camelize.presence_in(Family::Backup::MODEL_NAMES)
     end
 

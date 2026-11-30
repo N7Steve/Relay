@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -729,6 +729,34 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_120000) do
     t.index ["account_provider_id"], name: "index_holdings_on_account_provider_id"
     t.index ["provider_security_id"], name: "index_holdings_on_provider_security_id"
     t.index ["security_id"], name: "index_holdings_on_security_id"
+  end
+
+  create_table "household_contributions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "account_id", null: false
+    t.uuid "contributor_id", null: false
+    t.datetime "created_at", null: false
+    t.uuid "funded_transaction_id"
+    t.uuid "inflow_transaction_id", null: false
+    t.text "notes"
+    t.string "purpose", default: "common", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_household_contributions_on_account_id"
+    t.index ["contributor_id"], name: "index_household_contributions_on_contributor_id"
+    t.index ["funded_transaction_id"], name: "index_household_contributions_on_funded_transaction_id"
+    t.index ["inflow_transaction_id"], name: "index_household_contributions_on_inflow_transaction_id", unique: true
+    t.check_constraint "purpose::text = ANY (ARRAY['common'::character varying::text, 'specific'::character varying::text])", name: "household_contributions_purpose"
+  end
+
+  create_table "household_members", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "account_id", null: false
+    t.datetime "created_at", null: false
+    t.integer "share_weight", default: 1, null: false
+    t.datetime "updated_at", null: false
+    t.uuid "user_id", null: false
+    t.index ["account_id", "user_id"], name: "index_household_members_on_account_id_and_user_id", unique: true
+    t.index ["account_id"], name: "index_household_members_on_account_id"
+    t.index ["user_id"], name: "index_household_members_on_user_id"
+    t.check_constraint "share_weight > 0", name: "household_members_share_weight_positive"
   end
 
   create_table "impersonation_session_logs", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1514,6 +1542,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_120000) do
     t.string "external_id"
     t.jsonb "extra", default: {}, null: false
     t.string "forecast_behavior", default: "normal", null: false
+    t.uuid "household_user_ids", array: true
     t.string "investment_activity_label"
     t.string "kind", default: "standard", null: false
     t.jsonb "locked_attributes", default: {}
@@ -1681,6 +1710,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_120000) do
   add_foreign_key "holdings", "accounts", on_delete: :cascade
   add_foreign_key "holdings", "securities"
   add_foreign_key "holdings", "securities", column: "provider_security_id"
+  add_foreign_key "household_contributions", "accounts", on_delete: :cascade
+  add_foreign_key "household_contributions", "transactions", column: "funded_transaction_id", on_delete: :nullify
+  add_foreign_key "household_contributions", "transactions", column: "inflow_transaction_id", on_delete: :cascade
+  add_foreign_key "household_contributions", "users", column: "contributor_id", on_delete: :cascade
+  add_foreign_key "household_members", "accounts", on_delete: :cascade
+  add_foreign_key "household_members", "users", on_delete: :cascade
   add_foreign_key "impersonation_session_logs", "impersonation_sessions"
   add_foreign_key "impersonation_sessions", "users", column: "impersonated_id"
   add_foreign_key "impersonation_sessions", "users", column: "impersonator_id"

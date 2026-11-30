@@ -1,0 +1,31 @@
+<%# locals: (account:, eligible_users:) %>
+<% weights = account.household_weights %>
+<%= styled_form_with url: account_household_path(account), method: :patch, scope: :household, class: "space-y-3" do |form| %>
+  <div class="bg-container-inset rounded-xl p-1 space-y-1">
+    <% eligible_users.each_with_index do |user, index| %>
+      <div class="flex items-center justify-between gap-3 bg-container p-3 shadow-border-xs rounded-lg">
+        <input type="hidden" name="household[members][<%= index %>][user_id]" value="<%= user.id %>">
+        <span id="household-member-<%= index %>" class="text-sm text-primary"><%= user.display_name %></span>
+        <div class="flex items-center gap-3">
+          <label class="text-xs text-secondary flex items-center gap-2">
+            <%= t("account_households.members_form.weight") %>
+            <input type="number" autocomplete="off" min="1" max="<%= HouseholdMember::MAX_WEIGHT %>" step="1"
+                   name="household[members][<%= index %>][share_weight]" value="<%= weights.fetch(user.id, 1) %>"
+                   aria-labelledby="household-member-<%= index %>"
+                   class="w-16 text-sm border border-primary rounded-lg px-2 py-1 bg-container text-primary">
+          </label>
+          <%= render DS::Toggle.new(
+                id: "household_members_#{index}_selected",
+                name: "household[members][#{index}][selected]",
+                checked: weights.key?(user.id),
+                "aria-labelledby": "household-member-#{index}"
+              ) %>
+        </div>
+      </div>
+    <% end %>
+  </div>
+  <p class="text-xs text-secondary"><%= t("account_households.members_form.hint") %></p>
+  <div class="flex justify-end">
+    <%= render DS::Button.new(text: t("account_households.members_form.save"), type: :submit) %>
+  </div>
+<% end %>

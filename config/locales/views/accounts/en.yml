@@ -137,6 +137,7 @@ en:
         confirm_title: Delete account?
         delete_account: Delete account
         edit: Edit
+        household: Household
         import: Import transactions
         import_trades: Import trades
         import_transactions: Import transactions

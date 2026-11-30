@@ -385,6 +385,10 @@ Rails.application.routes.draw do
     end
 
     resource :sharing, only: [ :show, :update ], controller: "account_sharings"
+    resource :household, only: [ :show, :update ], controller: "account_households"
+    resources :household_contributions, only: [ :create, :update, :destroy ], controller: "account_household_contributions" do
+      post :record_suggested, on: :collection
+    end
   end
 
   resources :account_statements, only: %i[index show create update destroy] do

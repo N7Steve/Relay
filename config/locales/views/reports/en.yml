@@ -1,6 +1,17 @@
 ---
 en:
   reports:
+    household:
+      balance: My balance
+      categories: "My part of %{account} by category"
+      category: Category
+      description: Your part of each shared household account this period. Your personal totals above still count your contribution as money going out.
+      household_total: Household total
+      my_contributions: I contributed
+      my_share: My part
+      title: My household share
+      total_expenses: "Household spending: %{amount}"
+      uncategorized: Uncategorized
     index:
       title: Reports
       subtitle: Comprehensive insights into your financial health

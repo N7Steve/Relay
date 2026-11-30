@@ -1,6 +1,9 @@
 ---
 en:
   transactions:
+    household_split_field:
+      hint: Who shares this movement. Leave all unchecked to divide it among every member.
+      title: Household split
     shared_expense_field:
       label: Shared expenses
     filters:

@@ -1,0 +1,25 @@
+<%# locals: (form:, account:) %>
+<%# Who shares this movement of a household account. None checked means every member. %>
+<% selected = Array(form.object.household_user_ids) %>
+<div class="space-y-2 pt-3">
+  <div>
+    <h4 class="text-sm text-primary"><%= t("transactions.household_split_field.title") %></h4>
+    <p class="text-xs text-secondary"><%= t("transactions.household_split_field.hint") %></p>
+  </div>
+  <%= form.hidden_field :household_user_ids, value: "", multiple: true, id: nil %>
+  <div class="flex flex-wrap gap-4">
+    <% account.household_members.includes(:user).each do |member| %>
+      <%= render DS::Checkbox.new(
+            form: form,
+            method: :household_user_ids,
+            label: member.user.display_name,
+            checked_value: member.user_id,
+            unchecked_value: nil,
+            multiple: true,
+            checked: selected.include?(member.user_id),
+            id: "household_split_#{member.user_id}",
+            data: { auto_submit_form_target: "auto" }
+          ) %>
+    <% end %>
+  </div>
+</div>
