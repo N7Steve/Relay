@@ -27,7 +27,7 @@ class UpdateRelayTest < Minitest::Test
     services = %w[init web worker].to_h { |name| [ name, { "image" => "127.0.0.1:30008/n7steve/relay:stable", "pull_policy" => "missing" } ] }
     services["db"] = { "image" => "postgres:16-bookworm", "environment" => { "POSTGRES_DB" => "relay_production", "POSTGRES_USER" => "relay_user" } }
     services["redis"] = { "image" => "redis:7.4-bookworm" }
-    services["web"]["ports"] = [ "3002:3000" ]
+    services["web"]["ports"] = [ "3002:3000", "3003:3000" ]
     services["init"]["volumes"] = [ "#{@root}:/relay" ]
     services["db"]["volumes"] = [ "#{@root}/postgres:/var/lib/postgresql/data", "#{@root}/config:/config:ro" ]
     services["redis"]["volumes"] = [ "#{@root}/redis:/data" ]
@@ -270,7 +270,7 @@ class UpdateRelayTest < Minitest::Test
     refute updated.key?("volumes")
     assert_equal @config["services"]["db"], updated["services"]["db"]
     assert_equal @config["services"]["redis"], updated["services"]["redis"]
-    assert_equal [ "3002:3000" ], updated["services"]["web"]["ports"]
+    assert_equal [ "3002:3000", "3003:3000" ], updated["services"]["web"]["ports"]
     %w[init web worker].each do |name|
       assert_equal DIGEST, updated["services"][name]["image"]
       assert_equal "missing", updated["services"][name]["pull_policy"]
@@ -333,6 +333,26 @@ class UpdateRelayTest < Minitest::Test
     refute calls.any? { |c| c[0] == "docker" && c[1] == "stop" }
     assert_empty Dir.glob("#{@root}/backups/relay-*")
     assert_equal 1, Dir.glob("#{@root}/logs/*.log").length
+  end
+
+  def test_earlier_installation_gains_the_relay_web_port
+    @config["services"]["web"]["ports"] = [ "3002:3000" ]
+    write_config
+    output, status = run_script
+    assert status.success?, output
+    updated = JSON.parse(File.read("#{@dir}/payload.json")).fetch("custom_compose_config")
+    assert_equal [ "3002:3000", "3003:3000" ], updated["services"]["web"]["ports"]
+  end
+
+  def test_running_image_still_publishes_a_missing_relay_web_port
+    @config["services"]["web"]["ports"] = [ { "published" => 3002, "target" => 3000 } ]
+    write_config
+    output, status = run_script(fail_at: "already_current")
+    assert status.success?, output
+    refute_includes output, "ya ejecuta la imagen publicada"
+    updated = JSON.parse(File.read("#{@dir}/payload.json")).fetch("custom_compose_config")
+    assert_equal [ { "published" => 3002, "target" => 3000 }, "3003:3000" ], updated["services"]["web"]["ports"]
+    assert_equal 1, Dir.glob("#{@root}/backups/*/UPDATE_COMPLETE").length
   end
 
   def test_cron_run_without_changes_leaves_no_log

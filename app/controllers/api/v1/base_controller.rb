@@ -54,13 +54,37 @@ class Api::V1::BaseController < ApplicationController
       response.headers["Cache-Control"] = "private, no-store"
     end
 
-    # Authenticate using either OAuth or API key
+    # Authenticate using OAuth, an API key or the Relay web session cookie
     def authenticate_request!
       Current.session = nil
       return if authenticate_oauth
       return if performed?
       return if authenticate_api_key
+      return if performed?
+      return if authenticate_web_session
       render_unauthorized unless performed?
+    end
+
+    # The Relay web app (web/) calls the API from the browser with the same
+    # signed session cookie as the classic interface. Explicit credentials
+    # always win, and writes need the session's CSRF token.
+    def authenticate_web_session
+      return false if request.headers["Authorization"].present? || request.headers["X-Api-Key"].present?
+
+      session_record = find_session_by_cookie
+      return false unless session_record
+
+      unless verified_request?
+        render_json({ error: "invalid_csrf_token", message: "The request is missing a valid CSRF token" }, status: :forbidden)
+        return false
+      end
+
+      Current.session = session_record
+      end_impersonation_if_target_inactive!
+      @web_session = session_record
+      @current_user = web_session_user(session_record)
+      @authentication_method = :web_session
+      true
     end
 
     # Try OAuth authentication first
@@ -192,6 +216,8 @@ class Api::V1::BaseController < ApplicationController
         doorkeeper_token&.scopes&.to_a || []
       when :api_key
         @api_key&.scopes || []
+      when :web_session
+        Api::Access::WEB_SESSION_SCOPES
       else
         []
       end
@@ -226,8 +252,17 @@ class Api::V1::BaseController < ApplicationController
       authorize_scope!(:read)
     end
 
+    def web_session_credential
+      @web_session if @authentication_method == :web_session
+    end
+
+    # Mirrors the Current model: an impersonation acts as its target.
+    def web_session_user(session_record)
+      session_record.active_impersonator_session&.impersonated || session_record.user
+    end
+
     def api_access
-      @api_access ||= Api::Access.new(user: current_resource_owner, scopes: current_scopes, credential: @api_key || doorkeeper_token)
+      @api_access ||= Api::Access.new(user: current_resource_owner, scopes: current_scopes, credential: @api_key || doorkeeper_token || web_session_credential)
     end
     helper_method :api_access
 
@@ -341,6 +376,8 @@ class Api::V1::BaseController < ApplicationController
         "OAuth Token"
       when :api_key
         "API Key: #{@api_key.name}"
+      when :web_session
+        "Web session"
       else
         "Unknown"
       end

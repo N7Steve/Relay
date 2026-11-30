@@ -4,6 +4,8 @@
 # Token scopes restrict the actor; they never grant access to another account.
 class Api::Access
   Forbidden = Class.new(StandardError)
+  # The signed-in Relay web app acts with the user's full web permissions.
+  WEB_SESSION_SCOPES = %w[read_write].freeze
 
   attr_reader :user, :scopes
 
@@ -23,7 +25,10 @@ class Api::Access
   end
 
   def credential_label
-    @credential.is_a?(ApiKey) ? @credential.name : @credential&.application&.name || "MCP"
+    return @credential.name if @credential.is_a?(ApiKey)
+    return "Relay web" if @credential.is_a?(Session)
+
+    @credential&.application&.name || "MCP"
   end
 
   def self.from_delegation!(authority, family:)
@@ -42,12 +47,17 @@ class Api::Access
         nil
       end
     when "ApiKey" then actor.api_keys.active.find_by(id: authority["credential_id"])
+    when "Session"
+      session = Session.find_by(id: authority["credential_id"])
+      # Same resolution as Current.user: an impersonation acts as its target.
+      session if session && (session.active_impersonator_session&.impersonated || session.user) == actor
     when "Doorkeeper::AccessToken"
       token = Doorkeeper::AccessToken.find_by(id: authority["credential_id"], resource_owner_id: actor.id)
       token if token&.accessible? && (token.mcp_resource.blank? || (Mcp::Configuration.enabled? && token.mcp_resource == Mcp::Configuration.resource && Mcp::Configuration.client_allowed?(token.application&.uid)))
     end
     raise Forbidden, "Delegated credential was revoked or expired" unless credential
-    access = new(user: actor, scopes: credential.scopes.to_a, credential: credential)
+    scopes = credential.is_a?(Session) ? WEB_SESSION_SCOPES : credential.scopes.to_a
+    access = new(user: actor, scopes: scopes, credential: credential)
     raise Forbidden, "Delegated authority changed: write scope or actor activity" unless access.writable?
     access
   end

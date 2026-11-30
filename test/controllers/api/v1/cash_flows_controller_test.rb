@@ -86,10 +86,10 @@ class Api::V1::CashFlowsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "a browser session cannot authenticate the API" do
+  test "a browser session authenticates the API but never overrides explicit credentials" do
     sign_in @user
     get "/api/v1/cash_flow", params: { view: "sankey" }
-    assert_response :unauthorized
+    assert_response :success
     get "/api/v1/cash_flow", headers: { "X-Api-Key" => "invalid" }
     assert_response :unauthorized
   end

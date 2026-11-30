@@ -14,6 +14,7 @@ being changed. These guides hold the detailed conventions and procedures.
 | Prepare the final installation cut and choose its scope | [Migration runbook](../migration/final-runbook.md) and [decision form](../migration/final-decisions.md) |
 | Know the maintained product scope and retired modules | [Relay product scope](../product-scope.md) |
 | Install/update Relay as a TrueNAS YAML Custom App | [TrueNAS deployment](../hosting/truenas.md) |
+| Work on the Angular interface (`web/`) or its port and session | [Relay web](../hosting/relay-web.md) |
 | Start the app locally in Windows and test it in Chrome | [Local Docker app](docker-local-app.md) |
 | Write behavioral tests and fixtures | [Testing](testing.md) |
 | Change design tokens or `DS::*` primitives | [Design system](design-system.md) |

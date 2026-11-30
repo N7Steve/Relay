@@ -28,6 +28,7 @@ REGISTRY = "100.81.25.109:30008"
 REPOSITORY = "n7steve/relay"
 IMAGE = f"{REGISTRY}/{REPOSITORY}"
 CHANNEL = "stable"
+WEB_PORT = 3003
 APPLICATION_ID = "app.relay.android"
 ANDROID = ROOT / "android"
 SIGNING_DIR = Path.home() / ".android" / "relay"
@@ -211,6 +212,17 @@ def verify_image(image, folder, commit, release):
         status, _ = http(base + "/up")
         if status != 200:
             raise RuntimeError(f"/up respondio {status}")
+        # Relay web answers on its own published port (WebFrontend keys on the Host port).
+        web_host = {"Host": f"127.0.0.1:{WEB_PORT}"}
+        status, page = http(base + "/accounts", web_host)
+        if status != 200 or b"<relay-root" not in page:
+            raise RuntimeError(f"Relay web no se sirve en el puerto {WEB_PORT} ({status})")
+        status, body = http(base + "/api/v1/web_session", web_host)
+        if status != 200 or json.loads(body).get("authenticated") is not False:
+            raise RuntimeError("Relay web no puede consultar su sesion")
+        status, page = http(base + "/accounts")
+        if b"<relay-root" in page:
+            raise RuntimeError("Relay web sustituye a Relay clasico en su puerto")
         status, _ = http(base + "/api/v1/android/updates/latest")
         if status != 401:
             raise RuntimeError("El canal Android no exige autenticacion")
@@ -234,7 +246,7 @@ def verify_image(image, folder, commit, release):
             ports = json.loads(run("docker", "inspect", container("web"), capture=True))[0]["NetworkSettings"]["Ports"]
             return http(f"http://127.0.0.1:{ports['3000/tcp'][0]['HostPort']}/up")[0] == 200
         wait_until(restarted, message="Relay no vuelve a arrancar tras reiniciar")
-        print("Imagen verificada: migraciones, salud, worker, canal Android autenticado y descarga de la APK.", flush=True)
+        print("Imagen verificada: migraciones, salud, Relay web, worker, canal Android autenticado y descarga de la APK.", flush=True)
     finally:
         try:
             compose("down", "--volumes", "--remove-orphans")
@@ -286,6 +298,9 @@ def prepare(preview, skip_rails_tests=False):
     else:
         run(powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "bin/test-docker.ps1", "unit")
         run(powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "bin/test-docker.ps1", "checks")
+    # Relay web (Angular): the image build compiles it; its unit tests run here.
+    run("npm", "ci", "--no-audit", "--no-fund", cwd=ROOT / "web")
+    run("npm", "test", cwd=ROOT / "web")
 
     gradle = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
     run(gradle, "--console=plain", "--no-daemon", "assembleDebug", "testDebugUnitTest", "lintDebug", "assembleRelease", env=env, cwd=ANDROID)

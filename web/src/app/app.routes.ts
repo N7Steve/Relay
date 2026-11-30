@@ -1,0 +1,45 @@
+import type { Routes } from '@angular/router';
+import { authGuard, guestGuard } from './core/session';
+import { NAV, SETTINGS_ITEM } from './layout/nav';
+import { Shell } from './layout/shell';
+
+const comingSoon: Routes = [...NAV, SETTINGS_ITEM]
+  .filter((item) => !item.ready)
+  .map((item) => ({
+    path: item.path.slice(1),
+    title: `${item.label} · Relay`,
+    data: { section: item.path },
+    loadComponent: () => import('./pages/coming-soon').then((m) => m.ComingSoonPage),
+  }));
+
+export const routes: Routes = [
+  {
+    path: 'login',
+    canActivate: [guestGuard],
+    title: 'Entrar · Relay',
+    loadComponent: () => import('./pages/login').then((m) => m.LoginPage),
+  },
+  {
+    path: '',
+    component: Shell,
+    canActivate: [authGuard],
+    children: [
+      {
+        path: '',
+        title: 'Inicio · Relay',
+        loadComponent: () => import('./pages/home').then((m) => m.HomePage),
+      },
+      {
+        path: 'accounts',
+        title: 'Cuentas · Relay',
+        loadComponent: () => import('./pages/accounts').then((m) => m.AccountsPage),
+      },
+      ...comingSoon,
+      {
+        path: '**',
+        title: 'No encontrado · Relay',
+        loadComponent: () => import('./pages/not-found').then((m) => m.NotFoundPage),
+      },
+    ],
+  },
+];

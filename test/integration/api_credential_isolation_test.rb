@@ -27,10 +27,12 @@ class ApiCredentialIsolationTest < ActionDispatch::IntegrationTest
     assert_response :unauthorized
   end
 
-  test "browser sign in does not supply or replace the API identity" do
+  test "browser sign in never replaces an explicit API identity" do
     sign_in users(:family_admin)
     get api_v1_context_url
-    assert_response :unauthorized
+    assert_response :success
+    assert_equal users(:family_admin).id, response.parsed_body.dig("user", "id")
+    assert_equal "web_session", response.parsed_body.dig("authentication", "method")
     get api_v1_context_url, headers: api_headers(@key)
     assert_response :success
     assert_equal @user.id, response.parsed_body.dig("user", "id")

@@ -1,0 +1,6 @@
+/node_modules/
+/dist/
+/.angular/
+# Copied from the Rails app by tools/sync-assets.mjs
+/public/
+/src/styles/theme-relay.css

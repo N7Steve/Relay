@@ -46,6 +46,20 @@ RUN bundle exec bootsnap precompile -j 0 app/ lib/
 # Precompiling assets for production without requiring secret RAILS_MASTER_KEY
 RUN SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile
 
+# Relay web (web/, Angular). WebFrontend serves this build on its own port
+# (RELAY_WEB_PORT, 3003) next to the classic interface.
+FROM node:24.22.0-alpine3.24 AS web-build
+WORKDIR /relay/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+WORKDIR /relay
+COPY design/tokens design/tokens
+COPY app/assets/fonts app/assets/fonts
+COPY app/assets/tailwind/relay-design-system/theme-relay.css app/assets/tailwind/relay-design-system/
+COPY public/relay-logo.png public/favicon.ico public/favicon-32x32.png public/apple-touch-icon.png public/
+COPY web web
+RUN cd web && npm run build
+
 # Optional signed Android build served by /api/v1/android/updates. The local
 # release replaces this empty stage with
 # --build-context android-release=<folder containing relay-android/>.
@@ -64,6 +78,7 @@ USER 1000:1000
 COPY --chown=rails:rails --from=build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
 COPY --chown=rails:rails --from=build /rails /rails
 COPY --chown=rails:rails --from=android-release /relay-android/ /rails/android-release/
+COPY --chown=rails:rails --from=web-build /relay/web/dist/browser/ /rails/web/dist/browser/
 
 # Entrypoint prepares the database.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]

@@ -457,6 +457,11 @@ Rails.application.routes.draw do
       post "auth/sso_create_account", to: "auth#sso_create_account"
       post "auth/logout", to: "auth#logout"
 
+      # Cookie session for the Relay web app (web/), shared with the classic UI
+      resource :web_session, only: %i[show create destroy] do
+        post :mfa, action: :verify_mfa
+      end
+
       # Android build bundled with this server image
       get "android/updates/latest", to: "android_updates#latest"
       get "android/updates/:version_code/apk", to: "android_updates#apk", constraints: { version_code: /\d{1,10}/ }

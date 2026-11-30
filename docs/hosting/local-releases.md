@@ -55,10 +55,12 @@ be published. `--skip-rails-tests` (preview only) skips the long Rails suites.
   `checks`: RuboCop, ERB lint, Brakeman, bundler-audit, Biome).
 - Android debug build, JVM tests, lint and the signed release with the stable
   signing fingerprint.
+- Relay web (`web/`) unit tests; the image build compiles it.
 - A `linux/amd64` image with the APK bundled through the `android-release`
   build context, booted with disposable PostgreSQL and Redis: migrations, health,
-  user, worker, restart, the authenticated Android channel and an APK download
-  whose size and SHA-256 match.
+  Relay web on its port (3003) without replacing classic Relay, user, worker,
+  restart, the authenticated Android channel and an APK download whose size and
+  SHA-256 match.
 
 ## Versions and order
 

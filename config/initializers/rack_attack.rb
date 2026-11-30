@@ -131,6 +131,22 @@ class Rack::Attack
     credential_guess_email.call(request) if request.post? && credential_guess_path.call(request, "/api/v1/auth/login")
   end
 
+  throttle("web_session/ip", limit: 10, period: 1.minute) do |request|
+    request.ip if request.post? && credential_guess_path.call(request, "/api/v1/web_session")
+  end
+
+  throttle("web_session/email", limit: 10, period: 1.minute) do |request|
+    credential_guess_email.call(request) if request.post? && credential_guess_path.call(request, "/api/v1/web_session")
+  end
+
+  throttle("web_session_mfa/ip", limit: 10, period: 1.minute) do |request|
+    request.ip if request.post? && credential_guess_path.call(request, "/api/v1/web_session/mfa")
+  end
+
+  throttle("web_session_mfa/user", limit: 10, period: 1.minute) do |request|
+    request.session[:mfa_user_id] if request.post? && credential_guess_path.call(request, "/api/v1/web_session/mfa")
+  end
+
   throttle("api_sso_link/ip", limit: 10, period: 1.minute) do |request|
     request.ip if request.post? && credential_guess_path.call(request, "/api/v1/auth/sso_link")
   end

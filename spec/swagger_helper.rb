@@ -149,6 +149,45 @@ RSpec.configure do |config|
               meta: { '$ref' => '#/components/schemas/Pagination' }
             }
           },
+          WebSession: {
+            type: :object,
+            required: %w[authenticated csrf_token],
+            description: 'Cookie session shared by the Relay web app and the classic interface. '                          'Send csrf_token as X-CSRF-Token on every write made with the session cookie.',
+            properties: {
+              authenticated: { type: :boolean },
+              csrf_token: { type: :string },
+              mfa_required: { type: :boolean },
+              user: {
+                type: :object,
+                properties: {
+                  id: { type: :string, format: :uuid },
+                  email: { type: :string, format: :email },
+                  first_name: { type: :string, nullable: true },
+                  last_name: { type: :string, nullable: true },
+                  display_name: { type: :string },
+                  initials: { type: :string },
+                  role: { type: :string, enum: %w[guest member admin super_admin] },
+                  admin: { type: :boolean },
+                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'system', 'relay', nil ] },
+                  locale: { type: :string, nullable: true },
+                  preview_features: { type: :boolean },
+                  impersonated: { type: :boolean }
+                }
+              },
+              family: {
+                type: :object,
+                properties: {
+                  id: { type: :string, format: :uuid },
+                  name: { type: :string, nullable: true },
+                  currency: { type: :string },
+                  locale: { type: :string, nullable: true },
+                  country: { type: :string, nullable: true },
+                  timezone: { type: :string, nullable: true },
+                  date_format: { type: :string, nullable: true }
+                }
+              }
+            }
+          },
           ErrorResponse: {
             type: :object,
             required: %w[error],

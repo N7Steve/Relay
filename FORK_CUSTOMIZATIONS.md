@@ -4,6 +4,16 @@ Este documento identifica la funcionalidad propia de este fork frente al reposit
 
 > Este inventario describe diferencias funcionales, no implica que debamos conservar ciegamente cada línea. Si `upstream` incorpora una solución equivalente, se debe comparar el comportamiento y retirar la duplicación de forma consciente.
 
+## Relay web (Angular) — 30 de noviembre de 2026
+
+Steve aprueba migrar el frontend a Angular en paralelo, manteniendo el backend
+Rails. Fase 0: [`web/`](web/), servido por `app/middleware/web_frontend.rb` en el
+puerto 3003 del mismo contenedor ([guía](docs/hosting/relay-web.md)). La API v1
+acepta la cookie de sesión clásica con CSRF (`Api::V1::BaseController`,
+`Api::V1::WebSessionsController`, `Api::Access::WEB_SESSION_SCOPES`). Preservar:
+sesión compartida entre ambos puertos, prioridad de credenciales explícitas,
+CSRF en escrituras y el actualizador que publica `3003:3000`.
+
 ## Nuevo proyecto API/MCP — 21 de octubre de 2026
 
 Steve autoriza una API completa y un MCP propio, empezando por las fases 0–1 del

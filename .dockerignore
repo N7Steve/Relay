@@ -49,6 +49,13 @@
 /android/
 /android-release/
 
+# Relay web dependencies and build output; the image builds web/ itself.
+/web/node_modules/
+/web/dist/
+/web/.angular/
+/web/public/
+/web/src/styles/theme-relay.css
+
 # Ignore CI service files.
 /.github
 

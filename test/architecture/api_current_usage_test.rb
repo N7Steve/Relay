@@ -23,6 +23,15 @@ class ApiCurrentUsageTest < ActiveSupport::TestCase
     "Current.session.active_impersonator_session = nil"
   ].freeze
 
+  # The Relay web app authenticates with the browser session cookie: the base
+  # controller and the web session endpoints install the real session record
+  # (write-only) so classic helpers such as Localize see it. Identity still
+  # comes from current_resource_owner or the session record itself.
+  ALLOWED_WEB_SESSION_REFERENCES = {
+    BASE_CONTROLLER => [ "Current.session = session_record" ],
+    Rails.root.join("app/controllers/api/v1/web_sessions_controller.rb").to_s => [ "Current.session = session_record" ]
+  }.freeze
+
   test "api controllers scope through current_resource_owner instead of Current" do
     violations = []
 
@@ -48,6 +57,8 @@ class ApiCurrentUsageTest < ActiveSupport::TestCase
 
   private
     def allowed_base_controller_reference?(path, line)
+      return true if ALLOWED_WEB_SESSION_REFERENCES.fetch(path, []).any? { |reference| line.include?(reference) }
+
       path == BASE_CONTROLLER && ALLOWED_BASE_CONTROLLER_REFERENCES.any? { |reference| line.include?(reference) }
     end
 end

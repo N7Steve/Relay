@@ -60,5 +60,9 @@ module Relay
     # Handle OmniAuth/OIDC errors gracefully (must be before OmniAuth middleware)
     require_relative "../app/middleware/omniauth_error_handler"
     config.middleware.use OmniauthErrorHandler
+
+    # The Relay web app (web/) on its own port; see docs/hosting/relay-web.md.
+    require_relative "../app/middleware/web_frontend"
+    config.middleware.insert_before ActionDispatch::Executor, WebFrontend
   end
 end

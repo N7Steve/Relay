@@ -1,0 +1,110 @@
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { classicUrl } from './classic';
+import { type Account, groupAccounts } from './finance';
+import { Session, csrfInterceptor } from './session';
+import { applyTheme } from './theme';
+
+function account(name: string, type: string, classification: 'asset' | 'liability'): Account {
+  return {
+    id: name,
+    name,
+    balance: '0 €',
+    balance_cents: 0,
+    currency: 'EUR',
+    classification,
+    account_type: type,
+    subtype: null,
+    status: 'active',
+    institution_name: null,
+    logo_url: null,
+  };
+}
+
+describe('groupAccounts', () => {
+  it('orders groups like classic Relay: cash, investments, then debts', () => {
+    const groups = groupAccounts([
+      account('Hipoteca', 'loan', 'liability'),
+      account('Broker', 'investment', 'asset'),
+      account('Nómina', 'depository', 'asset'),
+      account('Ahorro', 'depository', 'asset'),
+    ]);
+
+    expect(groups.map((g) => g.type)).toEqual(['depository', 'investment', 'loan']);
+    expect(groups[0].label).toBe('Efectivo y bancos');
+    expect(groups[0].accounts.map((a) => a.name)).toEqual(['Nómina', 'Ahorro']);
+    expect(groups[2].classification).toBe('liability');
+  });
+});
+
+describe('classicUrl', () => {
+  it('points to the classic port on the same host', () => {
+    expect(classicUrl('/accounts', { protocol: 'http:', hostname: '192.168.1.200', port: '3003' })).toBe(
+      'http://192.168.1.200:3002/accounts',
+    );
+  });
+
+  it('uses the Rails dev server while running ng serve', () => {
+    expect(classicUrl('/', { protocol: 'http:', hostname: 'localhost', port: '4200' })).toBe(
+      'http://localhost:3000/',
+    );
+  });
+});
+
+describe('applyTheme', () => {
+  it('maps the Relay palette onto the dark theme like the classic controller', () => {
+    const root = document.createElement('html');
+    applyTheme(root, 'relay', false);
+    expect(root.dataset['theme']).toBe('dark');
+    expect(root.dataset['palette']).toBe('relay');
+
+    applyTheme(root, 'system', false);
+    expect(root.dataset['theme']).toBe('light');
+    expect(root.dataset['palette']).toBeUndefined();
+
+    applyTheme(root, 'system', true);
+    expect(root.dataset['theme']).toBe('dark');
+  });
+});
+
+describe('csrfInterceptor', () => {
+  let http: HttpClient;
+  let backend: HttpTestingController;
+  let session: Session;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([csrfInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    });
+    http = TestBed.inject(HttpClient);
+    backend = TestBed.inject(HttpTestingController);
+    session = TestBed.inject(Session);
+  });
+
+  afterEach(() => backend.verify());
+
+  it('sends the session CSRF token on API writes only', async () => {
+    const load = session.refresh();
+    backend.expectOne('/api/v1/web_session').flush({ authenticated: false, csrf_token: 'token-1' });
+    await load;
+
+    const write = firstValueFrom(http.post('/api/v1/tags', {}));
+    const post = backend.expectOne('/api/v1/tags');
+    expect(post.request.headers.get('X-CSRF-Token')).toBe('token-1');
+    post.flush({});
+    await write;
+
+    const read = firstValueFrom(http.get('/api/v1/accounts'));
+    const get = backend.expectOne('/api/v1/accounts');
+    expect(get.request.headers.has('X-CSRF-Token')).toBe(false);
+    get.flush({});
+    await read;
+  });
+});

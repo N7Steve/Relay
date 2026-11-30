@@ -162,6 +162,18 @@ require(services["db"].get("environment", {}).get("POSTGRES_DB") == "relay_produ
 require(services["db"].get("environment", {}).get("POSTGRES_USER") == "relay_user", "Usuario PostgreSQL inesperado")
 if "x-relay-image" in config:
     config["x-relay-image"] = {"image": image, "pull_policy": "missing"}
+# Relay web shares the web container on its own host port (see
+# compose.truenas.folder.yml); installations from earlier YAML gain it here.
+WEB_PORT = "3003:3000"
+def published_port(item):
+    if isinstance(item, dict):
+        return str(item.get("published", ""))
+    parts = str(item).split(":")
+    return parts[-2] if len(parts) >= 2 else ""
+ports = services["web"].setdefault("ports", [])
+if not any(published_port(item) == "3003" for item in ports):
+    ports.append(WEB_PORT)
+    (work / "config-changed").write_text("web port")
 (work / "after.json").write_text(json.dumps(config))
 (work / "payload.json").write_text(json.dumps({"custom_compose_config": config}))
 PY
@@ -186,7 +198,8 @@ if [[ $MODE == check ]]; then
   exit 0
 fi
 
-if [[ $(docker inspect --format '{{.Image}}' "$WEB") == "$IMAGE_ID" && $(docker inspect --format '{{.Image}}' "$WORKER") == "$IMAGE_ID" ]] &&
+if [[ ! -e $WORK/config-changed ]] &&
+   [[ $(docker inspect --format '{{.Image}}' "$WEB") == "$IMAGE_ID" && $(docker inspect --format '{{.Image}}' "$WORKER") == "$IMAGE_ID" ]] &&
    [[ $(docker inspect --format '{{.State.Health.Status}}' "$WEB") == healthy ]]; then
   echo "Relay ya ejecuta la imagen publicada: $SHA."
   [[ $MODE == cron ]] && KEEP_LOG=false
