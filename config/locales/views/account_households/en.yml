@@ -28,9 +28,9 @@ en:
       period: From the first recorded movement through today.
       member: Member
       contributed: Contributed
-      withdrawn: Withdrawn
-      status: Status
-      owed: "%{amount} to deposit"
+      withdrawn: Withdrawals and reimbursements
+      status: Common fund
+      owed: "%{amount} to contribute"
       up_to_date: Up to date
   account_household_contributions:
     create:

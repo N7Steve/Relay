@@ -28,9 +28,9 @@ es:
       period: Desde el primer movimiento registrado hasta hoy.
       member: Integrante
       contributed: Aportado
-      withdrawn: Retirado
-      status: Estado
-      owed: "Faltan %{amount} por ingresar"
+      withdrawn: Retiradas y compensaciones
+      status: Fondo común
+      owed: "Faltan %{amount} por aportar"
       up_to_date: Al día
   account_household_contributions:
     create:

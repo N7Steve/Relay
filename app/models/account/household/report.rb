@@ -41,6 +41,15 @@ class Account::Household::Report
     @members[user&.id]
   end
 
+  def common_fund_shortfalls
+    # Round down so paying a fractional-cent shortfall cannot raise the target.
+    target_per_share = members.map { |member| member.contributed_common.to_r / member.weight }.max
+    members.to_h do |member|
+      target_units = (target_per_share * member.weight * @units_per_currency).floor
+      [ member.user.id, target_units.to_d / @units_per_currency - member.contributed_common ]
+    end
+  end
+
   def categories
     compute
     @categories.values.sort_by { |row| -row.amount }

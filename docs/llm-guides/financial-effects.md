@@ -321,9 +321,11 @@ por peso y asigna las unidades mínimas restantes según los mayores restos. Las
 partes de las categorías suman exactamente el reparto total por persona.
 Hogar muestra las fracciones cuando una categoría tiene un reparto uniforme.
 La tabla de aportaciones y retiradas por persona acumula los movimientos desde
-el inicio de la cuenta hasta hoy. Si el balance de un integrante es negativo,
-muestra el importe que le falta por ingresar. El detalle editable de aportaciones
-se consulta por mes.
+el inicio de la cuenta hasta hoy. El estado del fondo común indica lo que falta
+para alcanzar la mayor aportación acumulada por unidad de peso. Solo compara
+aportaciones de tipo `common`: los gastos, las aportaciones específicas y las
+retiradas o compensaciones quedan fuera de ese cálculo. El detalle editable de
+aportaciones se consulta por mes.
 
 Nada de esto cambia saldos, kinds, `budget_reportable`, patrimonio ni los totales
 de `IncomeStatement`: en los informes personales la aportación sigue siendo la

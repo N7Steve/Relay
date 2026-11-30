@@ -49,6 +49,21 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     assert_nil entry.transaction.reload.household_user_ids
   end
 
+  test "common fund shortfalls compare contributions in proportion to member weights" do
+    @account.replace_household_members!([ { user_id: @admin.id, share_weight: 2 }, { user_id: @member.id } ])
+    admin_deposit = expense!(-200.03)
+    member_deposit = expense!(-75)
+    @account.household_contributions.create!(inflow_transaction: admin_deposit.transaction, contributor: @admin)
+    @account.household_contributions.create!(inflow_transaction: member_deposit.transaction, contributor: @member)
+
+    report = @account.household_report(period: @period)
+    assert_equal({ @admin.id => 0.to_d, @member.id => 25.01.to_d }, report.common_fund_shortfalls)
+
+    catch_up = expense!(-25.01)
+    @account.household_contributions.create!(inflow_transaction: catch_up.transaction, contributor: @member)
+    assert_equal({ @admin.id => 0.to_d, @member.id => 0.to_d }, @account.household_report(period: @period).common_fund_shortfalls)
+  end
+
   test "net category shares and member balances reconcile in currency minor units" do
     groceries = categories(:food_and_drink)
     expense!(10.01, category: groceries)

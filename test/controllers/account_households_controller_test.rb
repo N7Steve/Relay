@@ -44,19 +44,19 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "[aria-label='Contributions and withdrawals by member'] table" do
       assert_select "thead th" do |headers|
-        assert_equal [ "Member", "Contributed", "Withdrawn", "Status" ], headers.map { |header| header.text.strip }
+        assert_equal [ "Member", "Contributed", "Withdrawals and reimbursements", "Common fund" ], headers.map { |header| header.text.strip }
       end
       assert_select "tbody tr", text: /#{Regexp.escape(@member.display_name)}/ do |rows|
         assert_equal [ "$90.00", "$25.00", "Up to date" ], rows.sole.css("td").map { |cell| cell.text.strip }
       end
-      assert_select "tbody td", text: "$10.00 to deposit"
+      assert_select "tbody td", text: "Up to date", count: 2
     end
     assert_select "[aria-label='Expenses by category'] tbody td", text: "1/3"
     assert_select "[aria-label='Expenses by category'] tbody td", text: "2/3"
 
     get household_url(month: last_month.iso8601)
     assert_select "[aria-label='Contributions and withdrawals by member'] tbody td", text: "$90.00"
-    assert_select "[aria-label='Contributions and withdrawals by member'] tbody td", text: "$10.00 to deposit"
+    assert_select "[aria-label='Contributions and withdrawals by member'] tbody td", text: "Up to date", count: 2
     assert_select "[aria-label='Expenses by category']", count: 0
 
     get reports_url
@@ -67,6 +67,34 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
 
     delete household_contribution_url(contribution)
     assert_not HouseholdContribution.exists?(contribution.id)
+  end
+
+  test "only missing common fund contributions prompt a member to pay" do
+    third_member = @admin.family.users.create!(email: "third@example.com", password: "Password123!", role: "member", first_name: "Third", last_name: "Member")
+    @account.share_with!(third_member, permission: "read_only")
+    @account.replace_household_members!([ @admin, @member, third_member ].map { |user| { user_id: user.id } })
+
+    [ @admin, @member ].each do |contributor|
+      entry = @account.entries.create!(name: "Common fund", date: Date.current, amount: -200, currency: "USD", entryable: Transaction.new)
+      @account.household_contributions.create!(inflow_transaction: entry.transaction, contributor: contributor)
+    end
+    @account.entries.create!(name: "Electricity", date: Date.current, amount: 38.47, currency: "USD", entryable: Transaction.new)
+    personal = @admin.family.accounts.create!(name: "Bob checking", owner: @admin, balance: 500, currency: "USD", accountable: Depository.new)
+    reimbursement = Transfer::Creator.new(family: @admin.family, source_account_id: @account.id, destination_account_id: personal.id,
+      date: Date.current, amount: 250).create
+    reimbursement.outflow_transaction.update!(household_adjustment: true)
+
+    get household_url
+    assert_response :success
+    assert_select "[aria-label='Contributions and withdrawals by member'] table" do
+      assert_select "tbody td", text: "Up to date", count: 2
+      assert_select "tbody tr", text: /Third Member/ do |rows|
+        assert_equal [ "$0.00", "$0.00", "$200.00 to contribute" ], rows.sole.css("td").map { |cell| cell.text.strip }
+      end
+      assert_select "tbody tr", text: /#{Regexp.escape(@admin.display_name)}/ do |rows|
+        assert_equal [ "$200.00", "$250.00", "Up to date" ], rows.sole.css("td").map { |cell| cell.text.strip }
+      end
+    end
   end
 
   test "suggested contributions are recorded in one step" do
