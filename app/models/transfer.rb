@@ -155,7 +155,7 @@ class Transfer < ApplicationRecord
   end
 
   def categorizable?
-    managed_operation.nil? && !inflow_transaction&.household_contribution?
+    managed_operation.nil? && inflow_transaction&.recorded_household_contribution.nil?
   end
 
   def household_movement

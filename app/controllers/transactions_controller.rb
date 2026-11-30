@@ -54,7 +54,7 @@ class TransactionsController < ApplicationController
                          },
                          {
                            transfer_as_inflow: {
-                             inflow_transaction: { entry: :account },
+                             inflow_transaction: [ { entry: :account }, :recorded_household_contribution ],
                              outflow_transaction: { entry: { account: { owner: { profile_image_attachment: :blob } } } }
                            }
                          }

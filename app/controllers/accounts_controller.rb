@@ -98,7 +98,10 @@ class AccountsController < ApplicationController
           entry: { account: { owner: { profile_image_attachment: :blob } } },
           recorded_household_contribution: { contributor: { profile_image_attachment: :blob } }
         } },
-        transfer_as_inflow: { outflow_transaction: { entry: { account: { owner: { profile_image_attachment: :blob } } } } }
+        transfer_as_inflow: {
+          inflow_transaction: :recorded_household_contribution,
+          outflow_transaction: { entry: { account: { owner: { profile_image_attachment: :blob } } } }
+        }
       }
     ).call
 
