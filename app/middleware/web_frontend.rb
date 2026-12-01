@@ -2,17 +2,21 @@
 
 # Serves Relay web, the official interface (the Angular build of web/), on
 # the main port. The deprecated classic interface (Rails views) stays reachable
-# on any other published port (3003 on TrueNAS) until it is retired. Both ports
-# reach the same Rails process, so the web app talks to /api/v1 on its own
-# origin with the shared session cookie. Requests on other ports pass through
-# untouched.
+# on its own port (3003 on TrueNAS) until it is retired. Both ports reach the
+# same Rails process, so the web app talks to /api/v1 on its own origin with the
+# shared session cookie.
+#
+# In production Relay web also answers on every other port, so a reverse proxy
+# or tunnel (Host port 80/443) shows it too; only the classic port reaches the
+# Rails views. Elsewhere (development, tests) other ports pass through untouched.
 class WebFrontend
   DEFAULT_PORT = 3002
+  CLASSIC_PORT = 3003
   # Rails endpoints the web app uses or must not shadow on its port: the APK
   # download linked from settings, the CSV feed Google Sheets reads, the
   # emailed address confirmation and the bank and Google Drive authorization
   # callbacks registered with providers on this (main) port.
-  PASSTHROUGH = %r{\A/(?:api|rails|oauth|auth|cable|\.well-known)(?:/|\z)|
+  PASSTHROUGH = %r{\A/(?:api|rails|oauth|auth|cable|mcp|sidekiq|\.well-known)(?:/|\z)|
     \A/(?:up|android/relay\.apk|reports/export_transactions\.csv|email_confirmation/new|
     enable_banking_items/callback|google_drive_connection/callback)\z}x
   # Angular's content-hashed bundles (main-O52WBEKX.js, chunk-lhM-Nvii.js).
@@ -27,10 +31,12 @@ class WebFrontend
   }.freeze
 
   def initialize(app, root: ENV.fetch("RELAY_WEB_ROOT") { File.expand_path("../../web/dist/browser", __dir__) },
-    port: self.class.port)
+    port: self.class.port, classic_port: self.class.classic_port, every_port: Rails.env.production?)
     @app = app
     @root = File.expand_path(root)
     @port = Integer(port)
+    @classic_port = Integer(classic_port)
+    @every_port = every_port
     @files = Rack::Files.new(@root)
   end
 
@@ -41,9 +47,16 @@ class WebFrontend
     DEFAULT_PORT
   end
 
+  # The host port kept for deprecated classic Relay (RELAY_CLASSIC_PORT, 3003).
+  def self.classic_port
+    Integer(ENV.fetch("RELAY_CLASSIC_PORT", CLASSIC_PORT))
+  rescue ArgumentError, TypeError
+    CLASSIC_PORT
+  end
+
   def call(env)
     request = Rack::Request.new(env)
-    return @app.call(env) unless request.port == @port && File.file?(index_path)
+    return @app.call(env) unless web_port?(request.port) && File.file?(index_path)
     return @app.call(env) if request.path_info.match?(PASSTHROUGH)
     return [ 405, { "content-type" => "text/plain", "allow" => "GET, HEAD" }, [ "Method Not Allowed" ] ] unless request.get? || request.head?
 
@@ -59,6 +72,10 @@ class WebFrontend
   end
 
   private
+    def web_port?(port)
+      port == @port || (@every_port && port != @classic_port)
+    end
+
     def index_path
       File.join(@root, "index.html")
     end

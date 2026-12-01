@@ -228,6 +228,10 @@ def verify_image(image, folder, commit, release):
         status, body = http(base + "/api/v1/web_session", web_host)
         if status != 200 or json.loads(body).get("authenticated") is not False:
             raise RuntimeError("Relay web no puede consultar su sesion")
+        # Behind a reverse proxy or tunnel (no port in Host) production serves Relay web too.
+        status, page = http(base + "/accounts", {"Host": "relay.example.test"}, follow=False)
+        if status != 200 or b"<relay-root" not in page:
+            raise RuntimeError(f"Relay web no se sirve tras un proxy ({status})")
         # Without following redirects: they would point at the classic port on this machine.
         status, page = http(base + "/accounts", {"Host": f"127.0.0.1:{CLASSIC_PORT}"}, follow=False)
         if status not in (200, 302) or b"<relay-root" in page:

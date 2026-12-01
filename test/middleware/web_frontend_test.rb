@@ -59,10 +59,28 @@ class WebFrontendTest < ActiveSupport::TestCase
     assert_equal "<app-root></app-root>", body(get("/enable_banking_items", port: 3002))
   end
 
+  test "in production Relay web answers on every port but the classic one" do
+    middleware = WebFrontend.new(->(_env) { [ 200, {}, [ "rails" ] ] }, root: @root, port: 3002, classic_port: 3003, every_port: true)
+    serve = ->(url) { body(middleware.call(Rack::MockRequest.env_for(url))) }
+
+    assert_equal "<app-root></app-root>", serve.("https://relay.example.com/accounts")
+    assert_equal "<app-root></app-root>", serve.("http://relay.test:3002/")
+    assert_equal "rails", serve.("http://relay.test:3003/accounts")
+    assert_equal "rails", serve.("https://relay.example.com/api/v1/accounts")
+  end
+
+  test "MCP and Sidekiq reach Rails on the web port" do
+    %w[/mcp /mcp/files/download /sidekiq].each do |path|
+      assert_equal "rails", body(get(path, port: 3002)), path
+    end
+  end
+
   test "Relay web takes the main port unless RELAY_WEB_PORT says otherwise" do
     with_env_overrides(RELAY_WEB_PORT: nil) { assert_equal 3002, WebFrontend.port }
     with_env_overrides(RELAY_WEB_PORT: "8080") { assert_equal 8080, WebFrontend.port }
     with_env_overrides(RELAY_WEB_PORT: "web") { assert_equal 3002, WebFrontend.port }
+    with_env_overrides(RELAY_CLASSIC_PORT: nil) { assert_equal 3003, WebFrontend.classic_port }
+    with_env_overrides(RELAY_CLASSIC_PORT: "8443") { assert_equal 8443, WebFrontend.classic_port }
   end
 
   test "paths cannot escape the build folder" do

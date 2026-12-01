@@ -20,14 +20,17 @@ Both run on the **same server, database and session**:
   [`WebFrontend`](../../app/middleware/web_frontend.rb) recognises requests whose
   `Host` port is `RELAY_WEB_PORT` (default 3002) and serves the Angular build:
   hashed bundles are cached permanently, every client route gets `index.html`.
-  `/api`, `/up`, `/rails`, `/oauth`, `/auth`, `/cable`, `/.well-known`,
+  `/api`, `/up`, `/rails`, `/oauth`, `/auth`, `/cable`, `/mcp`, `/sidekiq`, `/.well-known`,
   `/android/relay.apk`, `/reports/export_transactions.csv` (the Google
   Sheets feed), `/email_confirmation/new` and the Enable Banking and Google
   Drive authorization callbacks still reach Rails on that port, so the Android
   app, sheets and provider redirects registered with port 3002 keep working.
-  Other ports (classic) never see the web app.
-- Behind a reverse proxy the `Host` port is the proxy's (80/443): set
-  `RELAY_WEB_PORT` to that port so Relay web is served there.
+  The classic port (`RELAY_CLASSIC_PORT`, 3003) never sees the web app.
+- In production every other port serves Relay web too, so a reverse proxy or
+  tunnel whose `Host` port is 80/443 (the Cloudflare tunnel of
+  `relay.n7core.com` → `192.168.1.200:3002`) shows Relay web. Classic Relay is
+  only reachable on the LAN port 3003. In development and tests other ports
+  reach Rails unchanged.
 - Relay web links to classic pages through `web/src/app/core/classic.ts`
   (`CLASSIC_PORT`, 3003).
 - `RELAY_WEB_ROOT` overrides the build folder. Without an `index.html` the
