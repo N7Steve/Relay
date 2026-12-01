@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Api } from './api';
-import { isoDate } from './format';
-import { monthEnd } from './planning';
+import { formatMoney, isoDate, minorUnits, parseDate } from './format';
+import { monthEnd, toCents } from './planning';
 
 export type ContributionPurpose = 'common' | 'specific';
 
@@ -35,10 +35,34 @@ export interface HouseholdOverview {
     start_date: string;
     end_date: string;
     currency: string;
-    members: { user_id: string; name: string; contributed: string; withdrawn: string; shortfall: string }[];
+    members: LifetimeMember[];
   } | null;
+  /** Each member's common contributions per month (account currency); null when an exchange rate is missing. */
+  contribution_months?: ContributionMonth[] | null;
   adjustments: { id: string; transaction_id: string; name: string; date: string; amount: string; currency: string }[];
   expenses: HouseholdExpense[];
+}
+
+/** A member's global position in the common fund, since the account's first movement. */
+export interface LifetimeMember {
+  user_id: string;
+  name: string;
+  share_weight?: number;
+  contributed: string;
+  contributed_common?: string;
+  contributed_specific?: string;
+  withdrawn: string;
+  /** Common contributions still missing to match the member who put in most (by weight). */
+  shortfall: string;
+  /** How far the member who put in most leads the next one (0 for everyone else). */
+  ahead?: string;
+}
+
+export interface ContributionMonth {
+  /** First day of the month, "2026-11-01". */
+  month: string;
+  /** Common contributions by user id, as decimal strings. */
+  members: Record<string, string>;
 }
 
 export interface HouseholdExpense {
@@ -55,7 +79,7 @@ export interface HouseholdSetup {
   account_name: string;
   currency: string;
   household: boolean;
-  members: { user_id: string; name: string; share_weight: number; monthly_contribution?: string | null }[];
+  members: { user_id: string; name: string; share_weight: number }[];
   eligible_users: { user_id: string; name: string }[];
   capabilities: { read: boolean; annotate: boolean; write: boolean };
 }
@@ -98,8 +122,6 @@ export interface MemberRow {
   name: string;
   selected: boolean;
   weight: number;
-  /** Agreed monthly common fund amount as typed ("" = none). */
-  monthly: string;
 }
 
 /** The members form: every eligible user, selected when already a member. */
@@ -110,7 +132,6 @@ export function memberRows(setup: HouseholdSetup): MemberRow[] {
     name: user.name,
     selected: members.has(user.user_id),
     weight: members.get(user.user_id)?.share_weight ?? 1,
-    monthly: members.get(user.user_id)?.monthly_contribution ? String(Number(members.get(user.user_id)!.monthly_contribution)).replace('.', ',') : '',
   }));
 }
 
@@ -130,14 +151,111 @@ export function membersError(rows: readonly MemberRow[]): string | null {
   if (selected.some((row) => !Number.isInteger(row.weight) || row.weight < 1 || row.weight > MAX_SHARE_WEIGHT)) {
     return `Los pesos deben ser números enteros entre 1 y ${MAX_SHARE_WEIGHT}.`;
   }
-  if (selected.some((row) => row.monthly.trim() && monthlyAmount(row.monthly) === null)) return 'La aportación mensual debe ser un importe positivo.';
   return null;
 }
 
-/** A typed monthly amount as the API expects it ("200,5" → "200.5"); null when it is not a positive number or zero. */
-export function monthlyAmount(value: string): string | null {
-  const text = value.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
-  return /^\d+(\.\d{1,4})?$/.test(text) ? String(Number(text)) : null;
+/** Series colours for members, in fixed order (validated for colour-blind separation in light and dark). */
+export const MEMBER_COLORS = ['var(--color-blue-500)', 'var(--color-orange-500)', 'var(--color-violet-500)', 'var(--color-pink-500)'] as const;
+
+/** A member's colour by their position; members beyond the palette share a neutral grey (names stay in the legend and tooltip). */
+export function memberColor(index: number): string {
+  return MEMBER_COLORS[index] ?? 'var(--text-subdued)';
+}
+
+export interface FundPosition {
+  user_id: string;
+  name: string;
+  initial: string;
+  color: string;
+  contributed: string;
+  pending: string;
+  ahead: string;
+  /** 0–100: common contributions against what matches the member who put in most. */
+  progress: number;
+  state: 'done' | 'pending' | 'ahead';
+  status: string;
+  icon: string;
+  tone: string;
+}
+
+/** Each member's global common fund position: «Faltan X», «Al día» or «+X adelantado». */
+export function fundPositions(members: readonly LifetimeMember[], currency: string): FundPosition[] {
+  const money = (value: string) => formatMoney(toCents(value, minorUnits(currency)), currency);
+  return members.map((member, index) => {
+    const contributed = member.contributed_common ?? member.contributed;
+    const pending = Number(member.shortfall);
+    const ahead = member.ahead ?? '0';
+    const target = Number(contributed) + Math.max(pending, 0);
+    const state: FundPosition['state'] = pending > 0 ? 'pending' : Number(ahead) > 0 ? 'ahead' : 'done';
+    return {
+      user_id: member.user_id,
+      name: member.name,
+      initial: member.name.trim().charAt(0).toUpperCase(),
+      color: memberColor(index),
+      contributed,
+      pending: member.shortfall,
+      ahead,
+      progress: target > 0 ? Math.min(100, (Number(contributed) / target) * 100) : 0,
+      state,
+      status: state === 'pending' ? `Faltan ${money(member.shortfall)}` : state === 'ahead' ? `+${money(ahead)} adelantado` : 'Al día',
+      icon: state === 'pending' ? 'hourglass' : state === 'ahead' ? 'trending-up' : 'circle-check',
+      tone: state === 'pending' ? 'var(--color-warning)' : state === 'ahead' ? 'var(--color-blue-500)' : 'var(--color-success)',
+    };
+  });
+}
+
+export interface ChartColumn {
+  month: string;
+  /** "nov", or "ene 26" at the first column and every January. */
+  label: string;
+  /** "noviembre de 2026". */
+  title: string;
+  total: number;
+  bars: { user_id: string; name: string; color: string; amount: number; percent: number }[];
+}
+
+export interface ContributionChart {
+  columns: ChartColumn[];
+  /** Gridline values, bottom to top, with their height in percent. */
+  ticks: { value: number; percent: number }[];
+}
+
+const shortMonth = new Intl.DateTimeFormat('es-ES', { month: 'short' });
+const longMonth = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' });
+
+/** Grouped bars per month, one per member (in member order, so colours follow the member), on a scale with round gridlines. */
+export function contributionChart(
+  months: readonly ContributionMonth[],
+  members: readonly { user_id: string; name: string }[],
+): ContributionChart {
+  const largest = Math.max(0, ...months.flatMap((row) => members.map((member) => Number(row.members[member.user_id] ?? 0))));
+  const step = niceStep(largest / 4);
+  const top = step > 0 ? Math.ceil(largest / step) * step : 0;
+  const ticks = top > 0 ? Array.from({ length: Math.round(top / step) + 1 }, (_, index) => ({ value: index * step, percent: ((index * step) / top) * 100 })) : [];
+  const columns = months.map((row, index) => {
+    const date = parseDate(row.month);
+    const month = shortMonth.format(date).replace('.', '');
+    const bars = members.map((member, position) => {
+      const amount = Number(row.members[member.user_id] ?? 0);
+      return { user_id: member.user_id, name: member.name, color: memberColor(position), amount, percent: top > 0 ? (Math.max(amount, 0) / top) * 100 : 0 };
+    });
+    return {
+      month: row.month,
+      label: index === 0 || date.getMonth() === 0 ? `${month} ${String(date.getFullYear()).slice(2)}` : month,
+      title: longMonth.format(date),
+      total: bars.reduce((sum, bar) => sum + bar.amount, 0),
+      bars,
+    };
+  });
+  return { columns, ticks };
+}
+
+/** 1, 2 or 5 times a power of ten, at least `raw`. */
+function niceStep(raw: number): number {
+  if (!(raw > 0)) return 0;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const fraction = raw / power;
+  return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * power;
 }
 
 /** Outflows a specific contribution can fund, keeping the current link even when it is from another month. */
@@ -160,9 +278,7 @@ export class Households {
   }
 
   setMembers(accountId: string, rows: readonly MemberRow[]): Promise<HouseholdSetup> {
-    const members = rows
-      .filter((row) => row.selected)
-      .map((row) => ({ user_id: row.user_id, share_weight: row.weight, monthly_contribution: row.monthly.trim() ? monthlyAmount(row.monthly) : null }));
+    const members = rows.filter((row) => row.selected).map((row) => ({ user_id: row.user_id, share_weight: row.weight }));
     return this.api.write('set_household_members', { account_id: accountId, members });
   }
 

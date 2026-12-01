@@ -7,7 +7,7 @@ import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPE_STYLE, Finance } from '../core/financ
 import { formatMoney, isoDate, minorUnits, parseDate } from '../core/format';
 import { type HouseholdReport, Phase3 } from '../core/phase3';
 import type { ReportMonth } from '../core/planning';
-import { Disclosures, storedSignal } from '../core/prefs';
+import { Disclosures } from '../core/prefs';
 import {
   type ActivityReport,
   type CashFlow,
@@ -98,14 +98,6 @@ interface MyHousehold {
       </div>
     </header>
 
-    @if (householdAccounts().length) {
-      <label class="household-toggle" title="Suma a tus gastos tu parte de los gastos de las cuentas del hogar; los ingresos de los demás miembros nunca cuentan como tuyos">
-        <input type="checkbox" class="txd-switch" [checked]="includeHousehold()" (change)="includeHousehold.set($any($event.target).checked)" />
-        <span><strong>Incluir mi parte del hogar</strong>
-          <small>{{ includeHousehold() ? 'Tus gastos suman tu parte de los gastos comunes' : 'Solo tus gastos personales; el hogar se ve en su sección' }}</small></span>
-      </label>
-    }
-
     <div class="period-bar">
       <div class="segmented segmented--scroll" role="radiogroup" aria-label="Periodo del informe">
         @for (option of periodTypes; track option.value) {
@@ -155,9 +147,6 @@ interface MyHousehold {
             }
             <span class="muted privacy-sensitive">Anterior {{ amount(data.previous.expenses.amount, data.currency) }}</span>
           </p>
-          @if (data.includes_household_share && data.household_share && Number(data.household_share.amount) !== 0) {
-            <p class="report-kpi-foot"><span class="muted privacy-sensitive">Incluye {{ money(data.household_share) }} de tu parte del hogar</span></p>
-          }
         </section>
         <section class="report-kpi" style="--tone: var(--color-indigo-500)">
           <p class="report-kpi-label"><span class="report-kpi-icon"><relay-icon name="piggy-bank" /></span>Ahorro neto</p>
@@ -224,11 +213,8 @@ interface MyHousehold {
     <!-- ── Flujo de caja ───────────────────────────────────── -->
     <ng-template #flowSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'flow', icon: 'waves', tone: 'var(--color-blue-500)', title: 'Flujo de caja', subtitle: 'De dónde viene el dinero y a dónde va · ' + cashFlowMonth() }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'flow', icon: 'waves', tone: 'var(--color-blue-500)', title: 'Flujo de caja', subtitle: cashFlowMonth() }" />
       @if (sections.isOpen('flow')) {
-        @if (period().type !== 'monthly') {
-          <p class="hint"><relay-icon name="info" />El diagrama muestra el último mes del periodo.</p>
-        }
         @if (cashFlow(); as flow) {
           <div class="mini-totals">
             <div><span>Entradas</span><strong class="amount--income privacy-sensitive">{{ amount(flow.income, flow.currency) }}</strong></div>
@@ -253,7 +239,7 @@ interface MyHousehold {
     <!-- ── Gasto acumulado ─────────────────────────────────── -->
     <ng-template #trendSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'trend', icon: 'chart-area', tone: 'var(--amount-out)', title: 'Gasto acumulado', subtitle: 'Día a día frente al periodo anterior' }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'trend', icon: 'chart-area', tone: 'var(--amount-out)', title: 'Gasto acumulado' }" />
       @if (sections.isOpen('trend')) {
         @if (!trendAvailable()) {
           <p class="chart-empty muted">La comparación diaria está disponible para periodos de hasta 92 días.</p>
@@ -280,7 +266,7 @@ interface MyHousehold {
     <!-- ── Tendencias ──────────────────────────────────────── -->
     <ng-template #monthsSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'months', icon: 'chart-column', tone: 'var(--color-violet-500)', title: 'Tendencias', subtitle: 'Últimos 12 meses hasta ' + cashFlowMonth() }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'months', icon: 'chart-column', tone: 'var(--color-violet-500)', title: 'Tendencias', subtitle: '12 meses hasta ' + cashFlowMonth() }" />
       @if (sections.isOpen('months')) {
         @if (summary(); as data) {
           <div class="mini-totals">
@@ -292,7 +278,6 @@ interface MyHousehold {
           <div class="bars-legend">
             <span class="legend-item legend-item--income">Ingresos</span>
             <span class="legend-item legend-item--expense">Gastos</span>
-            <span class="muted small">Pulsa un mes para resaltarlo en la tabla</span>
           </div>
           <div class="bars" role="list">
             @for (month of data.months; track month.month; let i = $index) {
@@ -339,7 +324,7 @@ interface MyHousehold {
     <!-- ── Desglose de movimientos ─────────────────────────── -->
     <ng-template #breakdownSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'breakdown', icon: 'shapes', tone: 'var(--color-orange-500)', title: 'Desglose de movimientos', subtitle: 'Ingresos, gastos y transferencias por categoría, con sus movimientos' }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'breakdown', icon: 'shapes', tone: 'var(--color-orange-500)', title: 'Desglose de movimientos' }" />
       @if (sections.isOpen('breakdown')) {
         @if (startDay() !== null) {
           <relay-report-breakdown [period]="period()" />
@@ -351,7 +336,7 @@ interface MyHousehold {
     <!-- ── Comercios ───────────────────────────────────────── -->
     <ng-template #merchantsSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'merchants', icon: 'store', tone: 'var(--color-green-500)', title: 'Comercios', subtitle: 'Dónde se concentran tus ' + flowLabel().toLowerCase(), flowToggle: true }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'merchants', icon: 'store', tone: 'var(--color-green-500)', title: 'Comercios', flowToggle: true }" />
       @if (sections.isOpen('merchants')) {
         @if (merchants(); as report) {
           <ng-container *ngTemplateOutlet="countTable; context: { rows: report[flow()], currency: report.currency, kind: 'merchant' }" />
@@ -365,7 +350,7 @@ interface MyHousehold {
     <!-- ── Etiquetas ───────────────────────────────────────── -->
     <ng-template #tagsSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'tags', icon: 'tags', tone: 'var(--color-yellow-500)', title: 'Etiquetas', subtitle: 'Las transacciones con varias etiquetas cuentan en cada una', flowToggle: true }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'tags', icon: 'tags', tone: 'var(--color-yellow-500)', title: 'Etiquetas', flowToggle: true }" />
       @if (sections.isOpen('tags')) {
         @if (tags(); as report) {
           <ng-container *ngTemplateOutlet="countTable; context: { rows: report[flow()], currency: report.currency, kind: 'tag' }" />
@@ -379,7 +364,7 @@ interface MyHousehold {
     <!-- ── Patrimonio neto ─────────────────────────────────── -->
     <ng-template #networthSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'networth', icon: 'scale', tone: 'var(--color-indigo-500)', title: 'Patrimonio neto', subtitle: 'Activos menos deudas, hoy y en el periodo' }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'networth', icon: 'scale', tone: 'var(--color-indigo-500)', title: 'Patrimonio neto' }" />
       @if (sections.isOpen('networth')) {
         <div class="mini-totals mini-totals--big">
           @if (snapshot(); as now) {
@@ -436,19 +421,16 @@ interface MyHousehold {
     <ng-template #investmentsSection>
     @if (showInvestments()) {
       <section class="card report">
-        <ng-container *ngTemplateOutlet="head; context: { key: 'investments', icon: 'chart-line', tone: 'var(--color-blue-500)', title: 'Inversiones', subtitle: 'Cartera, aportaciones y rentabilidad del periodo' }" />
+        <ng-container *ngTemplateOutlet="head; context: { key: 'investments', icon: 'chart-line', tone: 'var(--color-blue-500)', title: 'Inversiones' }" />
         @if (sections.isOpen('investments')) {
           @if (investments(); as data) {
             <div class="mini-totals mini-totals--big">
               <div><span>Valor de la cartera</span><strong class="privacy-sensitive">{{ money(data.portfolio_value) }}</strong></div>
-              <div><span>Posiciones</span><strong class="privacy-sensitive">{{ money(data.holdings) }}</strong></div>
               <div><span>Efectivo</span><strong class="privacy-sensitive">{{ money(data.cash) }}</strong></div>
-              <div><span>Plusvalías latentes</span><strong class="privacy-sensitive" [class.amount--income]="Number(data.unrealized_gains.amount) > 0"
-                [class.amount--debt]="Number(data.unrealized_gains.amount) < 0">{{ signedMoney(data.unrealized_gains) }}</strong></div>
-              @if (data.return_trend; as ret) {
-                <div><span>Rentabilidad del periodo</span><strong class="privacy-sensitive" [class.amount--income]="Number(ret.value.amount) > 0"
-                  [class.amount--debt]="Number(ret.value.amount) < 0">{{ signedMoney(ret.value) }}
-                  <small>{{ ret.percent_formatted }}</small></strong></div>
+              @if (periodReturn(data); as value) {
+                <div><span>Rentabilidad del periodo</span><strong class="privacy-sensitive" [class.amount--income]="Number(value.amount) > 0"
+                  [class.amount--debt]="Number(value.amount) < 0">{{ signedMoney(value) }}
+                  @if (data.return_trend; as ret) {<small>{{ trendPercent(ret) }}</small>}</strong></div>
               }
             </div>
 
@@ -456,20 +438,11 @@ interface MyHousehold {
             <div class="flow-tiles">
               <div class="flow-tile" style="--tone: var(--color-green-500)">
                 <span class="flow-icon"><relay-icon name="trending-up" /></span>
-                <div><span>Aportaciones</span><strong class="privacy-sensitive">{{ money(data.totals.contributions) }}</strong><small>Dinero que entra en tus inversiones</small></div>
+                <div><span>Aportaciones</span><strong class="privacy-sensitive">{{ money(data.totals.contributions) }}</strong></div>
               </div>
               <div class="flow-tile" style="--tone: var(--color-orange-500)">
                 <span class="flow-icon"><relay-icon name="trending-down" /></span>
-                <div><span>Retiradas</span><strong class="privacy-sensitive">{{ money(data.totals.withdrawals) }}</strong><small>Dinero que sale de tus inversiones</small></div>
-              </div>
-              <div class="flow-tile" style="--tone: var(--color-indigo-500)">
-                <span class="flow-icon"><relay-icon name="arrow-right-left" /></span>
-                <div><span>Flujo neto</span><strong class="privacy-sensitive">{{ netFlow(data) }}</strong><small>Aportaciones menos retiradas</small></div>
-              </div>
-              <div class="flow-tile" style="--tone: var(--color-violet-500)">
-                <span class="flow-icon"><relay-icon name="coins" /></span>
-                <div><span>Dividendos e intereses</span><strong class="privacy-sensitive">{{ dividendsAndInterest(data) }}</strong>
-                  <small>{{ data.totals.trades_count }} {{ data.totals.trades_count === 1 ? 'operación' : 'operaciones' }}</small></div>
+                <div><span>Retiradas</span><strong class="privacy-sensitive">{{ money(data.totals.withdrawals) }}</strong></div>
               </div>
             </div>
 
@@ -488,7 +461,6 @@ interface MyHousehold {
                       <strong class="muted">—</strong>
                     }
                   </div>
-                  <div><span>Aportado / retirado</span><strong class="privacy-sensitive">{{ money(managed.period_contributions) }} / {{ money(managed.period_withdrawals) }}</strong></div>
                 </div>
               }
               <div class="table-wrap">
@@ -523,7 +495,7 @@ interface MyHousehold {
     <ng-template #householdSection>
     @if (showHousehold()) {
       <section class="card report">
-        <ng-container *ngTemplateOutlet="head; context: { key: 'household', icon: 'users', tone: 'var(--color-orange-500)', title: 'Hogar y gastos compartidos', subtitle: 'Tus aportaciones al fondo común, tu parte de los gastos comunes y lo que te deben' }" />
+        <ng-container *ngTemplateOutlet="head; context: { key: 'household', icon: 'users', tone: 'var(--color-orange-500)', title: 'Hogar y gastos compartidos' }" />
         @if (sections.isOpen('household')) {
           @if (shared(); as data) {
             @if (data.debt.has_data || Number(data.adjusted_expenses.amount) !== 0) {
@@ -550,8 +522,6 @@ interface MyHousehold {
                     home.pending > 0.005 ? amount(String(home.pending), home.report.currency) : home.ahead > 0.005 ? '+' + amount(String(home.ahead), home.report.currency) : 'Al día' }}</strong></div>
                 <div><span>Tu parte del gasto común</span><strong class="privacy-sensitive">{{ amount(String(home.share), home.report.currency) }}</strong></div>
               </div>
-              <p class="muted small">Las aportaciones son transferencias a una cuenta de la que eres parte: {{ includeHousehold()
-                ? 'en Gastos cuenta tu parte del gasto común, no lo que aportas.' : 'no cuentan como gasto; activa «Incluir mi parte del hogar» para sumar tu parte del gasto común.' }}</p>
               @if (home.categories.length) {
                 <div class="table-wrap">
                   <table class="table report-table">
@@ -584,7 +554,7 @@ interface MyHousehold {
         <button type="button" class="report-toggle" [attr.aria-expanded]="sections.isOpen(key)" (click)="sections.toggle(key)"
           [title]="sections.isOpen(key) ? 'Plegar sección' : 'Desplegar sección'">
           <span class="report-icon" aria-hidden="true"><relay-icon [name]="icon" /></span>
-          <span class="report-title"><h2>{{ title }}</h2><small>{{ subtitle }}</small></span>
+          <span class="report-title"><h2>{{ title }}</h2>@if (subtitle) {<small>{{ subtitle }}</small>}</span>
           <relay-icon name="chevron-down" class="report-caret" />
         </button>
         @if (flowToggle && sections.isOpen(key)) {
@@ -691,8 +661,6 @@ interface MyHousehold {
     .report-toggle[aria-expanded='false'] .report-caret { transform: rotate(-90deg); }
     .report-toggle:hover .report-caret { color: var(--text-primary); }
 
-    .hint { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary); }
-
     .legend-cell { justify-content: center; gap: 6px !important; }
     .legend-line { font-size: 12px; color: var(--text-secondary); }
     .legend-line::before { content: ''; display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid; }
@@ -701,7 +669,6 @@ interface MyHousehold {
     .sankey-skeleton { height: 400px; }
 
     .bars-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: -6px; }
-    .bars-legend .small { margin-left: auto; }
     .bar-group.partial .bar { opacity: 0.55; }
 
     .report-table { width: 100%; font-size: 13.5px; }
@@ -768,16 +735,10 @@ interface MyHousehold {
     .flow-tile > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .flow-tile span { font-size: 12px; color: var(--text-secondary); }
     .flow-tile strong { font-size: 18px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
-    .flow-tile small { font-size: 11.5px; color: var(--text-subdued); }
     .flow-icon { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; font-size: 16px;
       color: var(--tone) !important; background-color: color-mix(in oklab, var(--tone) 16%, transparent); }
 
     /* Household */
-    .household-toggle { display: flex; align-items: center; gap: 10px; align-self: flex-start; padding: 8px 12px; border-radius: 12px;
-      background-color: var(--color-surface-inset); cursor: pointer; }
-    .household-toggle span { display: flex; flex-direction: column; font-size: 13px; }
-    .household-toggle strong { font-weight: var(--font-weight-medium); }
-    .household-toggle small { font-size: 12px; color: var(--text-secondary); }
     .home-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background-color: var(--color-surface-inset); }
     .home-card .mini-totals > div { background-color: var(--color-container); }
     .home-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
@@ -790,7 +751,6 @@ interface MyHousehold {
       .nw-row .breakdown-bar { display: none; }
       .hide-sm { display: none; }
       .period-nav { margin-left: 0; }
-      .bars-legend .small { display: none; }
     }
 
     @media print {
@@ -841,7 +801,6 @@ export class ReportsPage {
   protected readonly endInput = computed(() => isoDate(this.period().end));
   protected readonly trendAvailable = computed(() => periodDays(this.period()) <= 92);
   protected readonly canGoForward = computed(() => this.period().end < this.todayStart());
-  protected readonly flowLabel = computed(() => (this.flow() === 'expenses' ? 'Gastos' : 'Ingresos'));
   /** Month shown in the Sankey: the period's last month, never after the current one. */
   private readonly flowMonth = computed(() => {
     const end = this.cappedEnd(this.period());
@@ -855,8 +814,6 @@ export class ReportsPage {
   protected readonly showInvestments = computed(() =>
     this.finance.allAccounts().some((account) => account.account_type === 'investment' || account.account_type === 'crypto'),
   );
-  /** Reports add the user's share of household expenses (a per-browser choice). */
-  protected readonly includeHousehold = storedSignal('reports-include-household', false);
   protected readonly householdAccounts = computed(() => this.finance.allAccounts().filter((account) => account.household));
   protected readonly showHousehold = computed(() => this.householdAccounts().length > 0 || !!this.shared()?.debt.has_data);
 
@@ -929,7 +886,6 @@ export class ReportsPage {
       .catch(() => this.useStartDay(1));
     effect(() => {
       const period = this.period();
-      this.includeHousehold();
       if (this.startDay() === null) return;
       untracked(() => this.load(period));
     });
@@ -1062,13 +1018,9 @@ export class ReportsPage {
     return trend.percent === null || !Number.isFinite(Number(trend.percent)) ? '—' : trend.percent_formatted;
   }
 
-  protected netFlow(data: InvestmentSummary): string {
-    const value = Number(data.totals.contributions.amount) - Number(data.totals.withdrawals.amount);
-    return this.signedAmount(String(value), data.totals.contributions.currency);
-  }
-
-  protected dividendsAndInterest(data: InvestmentSummary): string {
-    return this.amount(String(Number(data.totals.dividends.amount) + Number(data.totals.interest.amount)), data.totals.dividends.currency);
+  /** Return of the period, managed portfolios included (older servers only sent the trend). */
+  protected periodReturn(data: InvestmentSummary): { amount: string; currency: string } | null {
+    return data.period_return ?? data.return_trend?.value ?? null;
   }
 
   protected taxLabel(value: string): string {
@@ -1207,7 +1159,7 @@ export class ReportsPage {
         });
     };
 
-    run(this.activity, () => this.reports.activity(period, this.includeHousehold()));
+    run(this.activity, () => this.reports.activity(period));
     run(this.cashFlow, () => this.reports.cashFlow(this.flowMonth()));
     if (periodDays(period) <= 92) run(this.trend, () => this.reports.spendingTrend(period));
     run(this.merchants, () => this.reports.merchants(period));

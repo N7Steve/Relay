@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { customMonthEnd, customMonthStart, periodFor, periodLabel, shiftPeriod } from '../../core/reports';
 import { CSV_TEMPLATE_TYPES, presetType } from '../imports/api';
 import { BreakdownApi, shareOf, sheetsFeedUrl } from './breakdown-api';
+import { householdCategoryParams } from './breakdown-household';
 import { barWidth, movementsLabel, sortGroups } from './report-breakdown';
 import { budgetUsed, periodMonths, savingsRate } from './report-print';
 
@@ -143,5 +144,22 @@ describe('budget used in the printable report', () => {
     expect(budgetUsed(rows, '2026-11-25', 'me')).toBe(30);
     expect(budgetUsed(rows, '2026-11-25', 'other')).toBe(25);
     expect(budgetUsed(rows, '2026-09-25', 'me')).toBeNull();
+  });
+});
+
+describe('household expenses in the breakdown', () => {
+  const period = { start: new Date(2026, 10, 1), end: new Date(2026, 10, 30) };
+
+  it('links a category to its movements on the household accounts in the period', () => {
+    expect(householdCategoryParams({ category_id: 'cat-1', account_ids: ['home-1', 'home-2'] }, period)).toEqual({
+      category: 'cat-1',
+      account: 'home-1,home-2',
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+  });
+
+  it('links movements without category to the uncategorized filter', () => {
+    expect(householdCategoryParams({ category_id: null, account_ids: ['home-1'] }, period)['category']).toBe('uncategorized');
   });
 });

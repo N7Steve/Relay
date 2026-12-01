@@ -205,7 +205,7 @@
             <%= render DS::TagSelect.new(
                 form: f,
                 tags: @tags,
-                selected_ids: @transfer.outflow_transaction.tag_ids,
+                selected_ids: @transfer.outflow_transaction.visible_tag_ids,
                 auto_submit: true,
                 update_url: tags_transfer_path(@transfer)
               ) %>

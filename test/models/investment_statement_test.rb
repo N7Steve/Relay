@@ -561,6 +561,46 @@ class InvestmentStatementTest < ActiveSupport::TestCase
     assert_equal 50, @statement.roboadvisor_total_return
   end
 
+  test "totals and period return add managed portfolios to traded accounts" do
+    period = Period.custom(start_date: Date.current.beginning_of_month, end_date: Date.current.end_of_month)
+    traded = create_investment_account(balance: 10_500)
+    create_trade(account: traded, qty: 2, amount: 120, date: period.start_date)
+    traded.balances.create!(date: period.start_date - 1.day, balance: 10_000, currency: "USD", start_non_cash_balance: 10_000, net_market_flows: 0)
+    traded.balances.create!(date: period.start_date, balance: 10_500, currency: "USD", start_non_cash_balance: 10_000, net_market_flows: 500)
+
+    managed = create_investment_account(balance: 1_450, subtype: "roboadvisor")
+    managed.entries.create!(name: "Contribution", date: period.start_date, amount: -500, currency: "USD",
+      entryable: Transaction.new(kind: "investment_contribution"))
+    managed.entries.create!(name: "Withdrawal", date: period.start_date, amount: 30, currency: "USD",
+      entryable: Transaction.new(kind: "funds_movement"))
+    managed.balances.create!(date: period.start_date - 1.day, balance: 1_000, currency: "USD", start_non_cash_balance: 1_000, net_market_flows: 0)
+    # Managed portfolios count their own P&L, never the market flows of their balances.
+    managed.balances.create!(date: period.start_date, balance: 1_450, currency: "USD", start_non_cash_balance: 1_000, net_market_flows: 999)
+    Investment::RoboadvisorPerformance.any_instance.stubs(:profit_loss_for).returns(-50.to_d)
+
+    totals = @statement.totals(period: period)
+    assert_equal Money.new(620, "USD"), totals.contributions
+    assert_equal Money.new(30, "USD"), totals.withdrawals
+    assert_equal 1, totals.trades_count
+
+    assert_equal Money.new(450, "USD"), @statement.period_return(period: period)
+    trend = @statement.period_return_trend(period: period)
+    assert_in_delta 450, trend.value.amount, 0.001
+    assert_in_delta 11_000, trend.previous.amount, 0.001
+  end
+
+  test "period return of managed portfolios alone matches their own report" do
+    period = Period.custom(start_date: Date.current.beginning_of_month, end_date: Date.current.end_of_month)
+    managed = create_investment_account(balance: 9_000, subtype: "roboadvisor")
+    managed.entries.create!(name: "Contribution", date: period.start_date, amount: -500, currency: "USD",
+      entryable: Transaction.new(kind: "investment_contribution"))
+    Investment::RoboadvisorPerformance.any_instance.stubs(:profit_loss_for).returns(BigDecimal("-1046.63"))
+
+    assert_equal Money.new(BigDecimal("-1046.63"), "USD"), @statement.period_return(period: period)
+    assert_equal @statement.roboadvisor_period_return(period: period), @statement.period_return(period: period)
+    assert_equal @statement.roboadvisor_period_contributions(period: period), @statement.totals(period: period).contributions
+  end
+
   private
     def create_investment_account(balance:, cash_balance: 0, currency: "USD", subtype: nil)
       @family.accounts.create!(

@@ -13,15 +13,16 @@ class InvestmentStatement
     @accounts = accounts
   end
 
-  # Get totals for a specific period
+  # Totals for a period. Traded accounts contribute and withdraw through their
+  # buys and sells; managed portfolios have no trades of their own, so their
+  # transfers in and out are what counts. Each account counts one way only.
   def totals(period: Period.current_month)
-    account_ids = investment_account_ids
-
-    result = totals_query(account_ids: account_ids, date_range: period.date_range)
+    result = totals_query(account_ids: traditional_investment_accounts.map(&:id), date_range: period.date_range)
+    managed = roboadvisor_transfer_flows(period: period)
 
     PeriodTotals.new(
-      contributions: Money.new(result[:contributions], family.currency),
-      withdrawals: Money.new(result[:withdrawals], family.currency),
+      contributions: Money.new(result[:contributions] + managed[:contributions], family.currency),
+      withdrawals: Money.new(result[:withdrawals] + managed[:withdrawals], family.currency),
       dividends: Money.new(result[:dividends], family.currency),
       interest: Money.new(result[:interest], family.currency),
       trades_count: result[:trades_count],
@@ -168,38 +169,29 @@ class InvestmentStatement
     )
   end
 
+  # Market return of the period over every investment account. Traded
+  # accounts read their balances' market flows; managed portfolios use their
+  # provider or valuation P&L (roboadvisor_period_return), as their own report
+  # does, so they are left out of the market-flow sum to count only once.
+  def period_return(period: Period.current_month)
+    @period_returns ||= {}
+    @period_returns[[ period.start_date, period.end_date ]] ||= begin
+      managed_ids = roboadvisor_accounts.map(&:id)
+      market_ids = investment_account_ids - managed_ids
+      amount = market_ids.empty? ? 0.to_d : market_flows_return(market_ids, period)
+      amount += roboadvisor_period_return(period: period).amount if managed_ids.any?
+      Money.new(amount, family.currency)
+    end
+  end
+
+  # period_return against the portfolio value before the period; nil without
+  # an opening value to compare with.
   def period_return_trend(period: Period.current_month)
     currency = family.currency
     account_ids = investment_account_ids
     return nil if account_ids.empty?
 
-    absolute_return = converted_aggregate(
-      ActiveRecord::Base.sanitize_sql_array([
-        <<~SQL.squish,
-          SELECT COALESCE(SUM(b.net_market_flows * (#{FinancialConversion.rate_sql(currency: 'b.currency', target: ':currency')})), 0) AS total,
-            #{FinancialConversion.missing_sql(currency: 'b.currency', date: 'b.date', target: ':currency')} AS missing_rate
-          FROM balances b
-          JOIN accounts a ON a.id = b.account_id
-          LEFT JOIN exchange_rates er ON (
-            er.date = b.date
-            AND er.from_currency = b.currency
-            AND er.to_currency = :currency
-          )
-          WHERE a.id IN (:account_ids)
-            AND a.family_id = :family_id
-            AND a.status IN ('draft', 'active')
-            AND b.date BETWEEN :start_date AND :end_date
-        SQL
-        {
-          currency: currency,
-          account_ids: account_ids,
-          family_id: family.id,
-          start_date: period.date_range.begin,
-          end_date: period.date_range.end
-        }
-      ])
-    ).to_d
-
+    absolute_return = period_return(period: period).amount
     period_start = period.date_range.begin
 
     # Single query for all accounts' most recent pre-period balance (strict < to avoid
@@ -406,6 +398,37 @@ class InvestmentStatement
   end
 
   private
+    # Market gains and losses recorded on the accounts' balances in the period,
+    # in the family currency.
+    def market_flows_return(account_ids, period)
+      converted_aggregate(
+        ActiveRecord::Base.sanitize_sql_array([
+          <<~SQL.squish,
+            SELECT COALESCE(SUM(b.net_market_flows * (#{FinancialConversion.rate_sql(currency: 'b.currency', target: ':currency')})), 0) AS total,
+              #{FinancialConversion.missing_sql(currency: 'b.currency', date: 'b.date', target: ':currency')} AS missing_rate
+            FROM balances b
+            JOIN accounts a ON a.id = b.account_id
+            LEFT JOIN exchange_rates er ON (
+              er.date = b.date
+              AND er.from_currency = b.currency
+              AND er.to_currency = :currency
+            )
+            WHERE a.id IN (:account_ids)
+              AND a.family_id = :family_id
+              AND a.status IN ('draft', 'active')
+              AND b.date BETWEEN :start_date AND :end_date
+          SQL
+          {
+            currency: family.currency,
+            account_ids: account_ids,
+            family_id: family.id,
+            start_date: period.date_range.begin,
+            end_date: period.date_range.end
+          }
+        ])
+      ).to_d
+    end
+
     def roboadvisor_performance(account)
       @roboadvisor_performances ||= {}
       @roboadvisor_performances[account.id] ||= Investment::RoboadvisorPerformance.new(account)

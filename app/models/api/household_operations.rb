@@ -10,11 +10,7 @@ module Api::HouseholdOperations
   def set_household_members(args)
     record = account(args.fetch("account_id"), :write)
     eligible = household_eligible_users(record).map(&:id)
-    rows = args.fetch("members").map do |row|
-      member = { user_id: row.fetch("user_id"), share_weight: row.fetch("share_weight", 1) }
-      member[:monthly_contribution] = row["monthly_contribution"] && decimal(row["monthly_contribution"]) if row.key?("monthly_contribution")
-      member
-    end
+    rows = args.fetch("members").map { |row| { user_id: row.fetch("user_id"), share_weight: row.fetch("share_weight", 1) } }
     invalid!("members contains unavailable users") unless rows.all? { |row| eligible.include?(row[:user_id]) }
     record.replace_household_members!(rows)
     household_json(record.reload)
@@ -22,8 +18,9 @@ module Api::HouseholdOperations
     invalid!(error.message)
   end
 
-  # The household page: wealth of the members, the lifetime balance of each
-  # member in the selected account, and the month's adjustments and expenses.
+  # The household page: wealth of the members, each member's lifetime position
+  # in the selected account's common fund, the common contributions month by
+  # month, and the month's adjustments and expenses.
   def get_household_overview(args)
     period = report_period(args)
     dashboard = Account::Household::Dashboard.new(user, period: period, account_id: args["account_id"])
@@ -36,6 +33,7 @@ module Api::HouseholdOperations
       portfolio: household_converted { dashboard.portfolio&.transform_values { |money| money.amount.to_d.to_s("F") } },
       history: household_converted { household_history_json(dashboard.history) },
       lifetime: selected && household_converted { household_lifetime_json(dashboard.lifetime_report) },
+      contribution_months: selected ? household_converted { household_contribution_months_json(dashboard.contribution_months) } : [],
       adjustments: selected ? dashboard.adjustments.includes(:account, entryable: :tags).map { |entry| entry_json(entry) } : [],
       expenses: selected ? household_expense_options(selected, period) : [] }
   end
@@ -147,8 +145,7 @@ module Api::HouseholdOperations
       sample = HouseholdContribution.new(account: record)
       { account_id: record.id, account_name: record.name, currency: record.currency, household: record.household?,
         members: record.household_members.includes(:user).map do |member|
-          { user_id: member.user_id, name: member.user.display_name, share_weight: member.share_weight,
-            monthly_contribution: member.monthly_contribution&.to_d&.to_s("F") }
+          { user_id: member.user_id, name: member.user.display_name, share_weight: member.share_weight }
         end,
         eligible_users: household_eligible_users(record).map { |candidate| { user_id: candidate.id, name: candidate.display_name } },
         contribution_name: sample.normalized_name, contribution_marker: I18n.t("households.contribution_marker", locale: record.family.locale),
@@ -172,13 +169,25 @@ module Api::HouseholdOperations
           percent: trend.percent.to_f.finite? ? trend.percent.to_f.round(1) : nil, favorable_direction: trend.favorable_direction } }
     end
 
+    # Each member's global position in the common fund: shortfall is what they
+    # still owe to match the member who put in most (by weight), ahead how far
+    # that member leads the next one.
     def household_lifetime_json(report)
-      shortfalls = report.common_fund_shortfalls
+      amount = ->(value) { value.to_d.to_s("F") }
       { start_date: report.period.start_date.iso8601, end_date: report.period.end_date.iso8601, currency: report.currency,
         members: report.members.map do |member|
-          { user_id: member.user.id, name: member.user.display_name, contributed: member.contributed.to_d.to_s("F"),
-            withdrawn: member.withdrawn.to_d.to_s("F"), shortfall: shortfalls.fetch(member.user.id).to_d.to_s("F") }
+          status = report.common_fund_status(member)
+          { user_id: member.user.id, name: member.user.display_name, share_weight: member.weight,
+            contributed: amount.call(member.contributed), contributed_common: amount.call(member.contributed_common),
+            contributed_specific: amount.call(member.contributed_specific), withdrawn: amount.call(member.withdrawn),
+            shortfall: amount.call(status[:pending]), ahead: amount.call(status[:ahead]) }
         end }
+    end
+
+    def household_contribution_months_json(months)
+      months.map do |row|
+        { month: row[:month].iso8601, members: row[:members].transform_values { |value| value.to_d.to_s("F") } }
+      end
     end
 
     # Outflows of the period a specific contribution can fund (newest first).

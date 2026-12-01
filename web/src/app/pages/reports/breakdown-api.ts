@@ -48,6 +48,28 @@ export interface TransactionsBreakdown {
   groups: BreakdownGroup[];
   totals: Record<BreakdownType, string>;
   valuations: { account_id: string; name: string; amount: { amount: string; currency: string } }[];
+  /** The user's share of their household accounts' expenses, never part of groups or totals (null outside households). */
+  household_expenses?: HouseholdExpenses | null;
+}
+
+/** A top-level category of household expenses: the user's share and the whole household's amount. */
+export interface HouseholdExpenseCategory {
+  key: string;
+  category_id: string | null;
+  name: string;
+  color: string | null;
+  icon: string | null;
+  total: string;
+  household_total: string;
+  /** Household accounts the category's expenses come from. */
+  account_ids: string[];
+}
+
+export interface HouseholdExpenses {
+  total: string;
+  household_total: string;
+  accounts: { account_id: string; name: string }[];
+  categories: HouseholdExpenseCategory[];
 }
 
 /** One movement behind a breakdown row (get_transactions_breakdown_entries). */

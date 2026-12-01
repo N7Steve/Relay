@@ -83,7 +83,7 @@ else
 end
 
 # Tags
-json.tags transaction.tags do |tag|
+json.tags transaction.visible_tags do |tag|
   json.id tag.id
   json.name tag.name
   json.color tag.color

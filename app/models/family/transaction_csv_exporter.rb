@@ -138,7 +138,7 @@ class Family::TransactionCsvExporter
     end
 
     def exclude_tags(scope)
-      tag_ids = family.tags.where(id: family_export.excluded_tag_ids).pluck(:id)
+      tag_ids = (user ? family.personal_tags_for(user) : family.tags).where(id: family_export.excluded_tag_ids).pluck(:id)
       return scope if tag_ids.empty?
 
       excluded_ids = Transaction.joins(:taggings)
@@ -163,7 +163,7 @@ class Family::TransactionCsvExporter
         entry.currency,
         entry.date&.iso8601,
         spreadsheet_safe(category_name(transaction.category)),
-        spreadsheet_safe(transaction.tags.map(&:name).sort.join(", "))
+        spreadsheet_safe(transaction.visible_tags(user).map(&:name).sort.join(", "))
       ]
     end
 
@@ -186,7 +186,7 @@ class Family::TransactionCsvExporter
         "currency" => entry.currency,
         "date" => entry.date&.iso8601,
         "category" => spreadsheet_safe(category_name(transaction.category)),
-        "tags" => spreadsheet_safe(transaction.tags.map(&:name).sort.join(", ")),
+        "tags" => spreadsheet_safe(transaction.visible_tags(user).map(&:name).sort.join(", ")),
         "updated_at" => entry.updated_at&.iso8601
       }
 
@@ -201,7 +201,7 @@ class Family::TransactionCsvExporter
         source_account = entry.account
         destination_account = inflow_transaction.entry.account
         category = outflow_transaction.category || inflow_transaction.category
-        tag_names = (outflow_transaction.tags.to_a + inflow_transaction.tags.to_a).map(&:name).uniq.sort
+        tag_names = (outflow_transaction.visible_tags(user) + inflow_transaction.visible_tags(user)).map(&:name).uniq.sort
         merchant = outflow_transaction.merchant || inflow_transaction.merchant
         transaction_id = transfer.id
         title = entry.name.presence || transfer.name
@@ -209,7 +209,7 @@ class Family::TransactionCsvExporter
         source_account = entry.amount.negative? ? nil : entry.account
         destination_account = entry.amount.negative? ? entry.account : nil
         category = transaction.category
-        tag_names = transaction.tags.map(&:name).sort
+        tag_names = transaction.visible_tags(user).map(&:name).sort
         merchant = transaction.merchant
         transaction_id = transaction.id
         title = entry.name

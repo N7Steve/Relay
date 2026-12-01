@@ -14,11 +14,13 @@
 #   refunds and reduce their category. Inflows whose contribution was
 #   declined are other inflows. Any other inflow stays pending review.
 #
-# Amounts are in the account currency. The common fund status compares each
-# member's common contributions with their target for the period: the agreed
-# monthly amount, or otherwise what matches the member who put in most.
+# Amounts are in the account currency. There is no agreed monthly amount: the
+# common fund status compares each member's common contributions of the period
+# with what matches the member who put in most (by weight). Over the lifetime
+# period (Account::Household::Dashboard#lifetime_report) that is the member's
+# global position in the common fund.
 class Account::Household::Report
-  Member = Struct.new(:user, :weight, :monthly_contribution, :contributed_common, :contributed_specific, :withdrawn, :compensated, :share,
+  Member = Struct.new(:user, :weight, :contributed_common, :contributed_specific, :withdrawn, :compensated, :share,
     keyword_init: true) do
     def contributed = contributed_common + contributed_specific
     def balance = contributed - withdrawn - share
@@ -56,22 +58,30 @@ class Account::Household::Report
     end
   end
 
-  # Each member's common fund target for the period, by user id.
+  # How far the member who put in most (by weight) is ahead of the next one,
+  # by user id; 0 for everyone else and when the top is shared.
+  def common_fund_leads
+    @common_fund_leads ||= begin
+      levels = members.to_h { |member| [ member.user.id, member.contributed_common.to_r / member.weight ] }
+      leader = members.max_by { |member| levels.fetch(member.user.id) }
+      runner_up = levels.except(leader.user.id).values.max || levels.fetch(leader.user.id)
+      lead_units = ((levels.fetch(leader.user.id) - runner_up) * leader.weight * @units_per_currency).floor
+      members.to_h { |member| [ member.user.id, member.equal?(leader) ? lead_units.to_d / @units_per_currency : 0.to_d ] }
+    end
+  end
+
+  # Each member's common fund target for the period, by user id: what matches
+  # the member who put in most.
   def common_fund_targets
     @common_fund_targets ||= begin
-      months = months_in_period
-      fallback = common_fund_shortfalls
-      members.to_h do |member|
-        target = member.monthly_contribution ? member.monthly_contribution * months : member.contributed_common + fallback.fetch(member.user.id)
-        [ member.user.id, target.to_d ]
-      end
+      shortfalls = common_fund_shortfalls
+      members.to_h { |member| [ member.user.id, (member.contributed_common + shortfalls.fetch(member.user.id)).to_d ] }
     end
   end
 
   def common_fund_status(member)
     target = common_fund_targets.fetch(member.user.id)
-    contributed = member.contributed_common
-    { target: target, pending: [ target - contributed, 0.to_d ].max, ahead: [ contributed - target, 0.to_d ].max }
+    { target: target, pending: [ target - member.contributed_common, 0.to_d ].max, ahead: common_fund_leads.fetch(member.user.id) }
   end
 
   def categories
@@ -108,7 +118,6 @@ class Account::Household::Report
       members: members.map do |member|
         status = common_fund_status(member)
         { user_id: member.user.id, name: member.user.display_name, share_weight: member.weight,
-          monthly_contribution: member.monthly_contribution && decimal(member.monthly_contribution),
           contributed: decimal(member.contributed), contributed_common: decimal(member.contributed_common),
           contributed_specific: decimal(member.contributed_specific), withdrawn: decimal(member.withdrawn),
           compensated: decimal(member.compensated), share: decimal(member.share), balance: decimal(member.balance),
@@ -126,9 +135,8 @@ class Account::Household::Report
       return true if @computed
       weights = household_weights
       users = User.where(id: weights.keys).index_by(&:id)
-      agreed = account.household_members.to_h { |member| [ member.user_id, member.monthly_contribution ] }
       @members = weights.to_h do |user_id, weight|
-        [ user_id, Member.new(user: users.fetch(user_id), weight: weight, monthly_contribution: agreed[user_id], contributed_common: 0.to_d,
+        [ user_id, Member.new(user: users.fetch(user_id), weight: weight, contributed_common: 0.to_d,
           contributed_specific: 0.to_d, withdrawn: 0.to_d, compensated: 0.to_d, share: 0.to_d) ]
       end
       @categories = {}
@@ -246,11 +254,6 @@ class Account::Household::Report
 
     def household_weights
       @household_weights ||= account.household_weights
-    end
-
-    def months_in_period
-      first, last = period.start_date, period.end_date
-      (last.year * 12 + last.month) - (first.year * 12 + first.month) + 1
     end
 
     def top_level(category)

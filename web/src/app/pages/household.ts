@@ -2,103 +2,102 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../core/api';
 import { Finance } from '../core/finance';
-import { formatMoney, minorUnits } from '../core/format';
-import { type HouseholdCandidate, type HouseholdContribution, type HouseholdOverview, type HouseholdSetup, Households } from '../core/household';
+import { formatMoney, minorUnits, shortDate } from '../core/format';
+import {
+  type HouseholdCandidate,
+  type HouseholdContribution,
+  type HouseholdOverview,
+  type HouseholdSetup,
+  Households,
+  fundPositions,
+} from '../core/household';
 import { type HouseholdReport, Phase3 } from '../core/phase3';
 import { monthEnd, monthStart, toCents } from '../core/planning';
+import { Transactions } from '../core/transactions';
 import { Icon } from '../shared/icon';
 import { MonthSwitcher } from '../shared/month-switcher';
+import { TabIndicator } from '../shared/tab-indicator';
 import { HouseholdActivity } from './household/household-activity';
+import { HouseholdContributionsChart } from './household/household-contributions-chart';
 import { HouseholdPortfolio } from './household/household-portfolio';
 import { LoanHouseholdCard } from './loans/loan-household-card';
-import { TabIndicator } from '../shared/tab-indicator';
 
-export interface FundStatus {
-  user_id: string;
+/** Same look as an uncategorized pill (shared/pills.ts). */
+const UNCATEGORIZED = { color: 'var(--text-secondary)', icon: 'circle-dashed' };
+
+export interface CategoryLine {
+  id: string;
   name: string;
-  initial: string;
-  contributed: string;
-  target: string;
-  hasTarget: boolean;
-  share: string;
-  specific: string;
-  compensated: string;
-  /** 0–100 of the target. */
-  progress: number;
-  state: 'done' | 'pending' | 'ahead';
-  status: string;
+  color: string;
   icon: string;
-  tone: string;
+  amount: string;
+  /** 0–100 of the largest category. */
+  weight: number;
+  /** Each member's part, compact ("Ana 30 € · Bea 30 €"). */
+  split: string;
 }
 
-/** A member's common fund contribution of the month against their target. */
-export function fundStatus(member: HouseholdReport['members'][number], currency: string): FundStatus {
-  const fund = member.common_fund ?? { target: '0', pending: '0', ahead: '0' };
-  const contributed = member.contributed_common ?? member.contributed;
-  const target = Number(fund.target);
-  const pending = Number(fund.pending);
-  const ahead = Number(fund.ahead);
-  const money = (value: string) => formatMoney(toCents(value, minorUnits(currency)), currency);
-  const state: FundStatus['state'] = pending > 0 ? 'pending' : ahead > 0 && target > 0 ? 'ahead' : 'done';
-  return {
-    user_id: member.user_id,
-    name: member.name,
-    initial: member.name.trim().charAt(0).toUpperCase(),
-    contributed,
-    target: fund.target,
-    hasTarget: target > 0,
-    share: member.share,
-    specific: member.contributed_specific ?? '0',
-    compensated: member.compensated ?? '0',
-    progress: target > 0 ? Math.min(100, (Number(contributed) / target) * 100) : Number(contributed) > 0 ? 100 : 0,
-    state,
-    status: state === 'pending' ? `Faltan ${money(fund.pending)}` : state === 'ahead' ? `+${money(fund.ahead)} adelantado` : 'Al día',
-    icon: state === 'pending' ? 'hourglass' : state === 'ahead' ? 'trending-up' : 'circle-check',
-    tone: state === 'pending' ? 'var(--color-warning)' : state === 'ahead' ? 'var(--color-blue-500)' : 'var(--color-success)',
-  };
-}
-
-/** Classic /household: joint wealth, each member's lifetime balance and the selected account's monthly activity. */
+/** Classic /household: joint wealth, each member's place in the common fund and the selected account's monthly activity. */
 @Component({
   selector: 'relay-household',
   host: { class: 'motion-children' },
-  imports: [RouterLink, Icon, MonthSwitcher, LoanHouseholdCard, HouseholdPortfolio, HouseholdActivity, TabIndicator],
+  imports: [RouterLink, Icon, MonthSwitcher, LoanHouseholdCard, HouseholdPortfolio, HouseholdActivity, HouseholdContributionsChart, TabIndicator],
   styles: `
     :host { display: flex; flex-direction: column; gap: 16px; }
     h2.title { font-size: 16px; font-weight: var(--font-weight-medium); }
     .configurable { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 420px; }
     .configurable a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 10px;
       background-color: var(--color-surface-inset); font-size: 14px; }
-    .category-cell { display: flex; flex-direction: column; gap: 4px; min-width: 6rem; }
-    .stat .hint { font-size: 12px; color: var(--text-secondary); }
-    .skeleton-stat { height: 84px; }
+    .skeleton-block { height: 220px; }
+    .skeleton-strip { height: 58px; }
     .month-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
     .month-bar h2 { font-size: 18px; font-weight: var(--font-weight-semibold); }
     .month-bar h2::first-letter { text-transform: uppercase; }
-    /* Common fund of the month: one row per member. */
-    .fund-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .fund-head h3 { font-size: 16px; font-weight: var(--font-weight-semibold); }
-    .fund { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+    .section-head h3 { font-size: 16px; font-weight: var(--font-weight-semibold); }
+    /* Common fund: the global position of each member, then the monthly chart. */
+    .fund { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
     .fund-member { --tone: var(--color-success); display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px;
       background-color: var(--color-surface-inset); }
     .fund-member[data-state='pending'] { --tone: var(--color-warning); }
     .fund-member[data-state='ahead'] { --tone: var(--color-blue-500); }
     .fund-who { display: flex; align-items: center; gap: 10px; }
-    .fund-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; font-size: 13px;
-      font-weight: var(--font-weight-semibold); color: var(--tone); background-color: color-mix(in oklab, var(--tone) 14%, transparent); }
+    .fund-avatar { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 999px; font-size: 13px;
+      font-weight: var(--font-weight-semibold); color: var(--member); background-color: color-mix(in oklab, var(--member) 14%, transparent); }
     .fund-who strong { flex: 1; min-width: 0; font-weight: var(--font-weight-medium); }
-    .fund-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px;
+    .fund-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap;
       font-weight: var(--font-weight-medium); color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
     .fund-pill .icon { width: 13px; height: 13px; }
-    .fund-figures { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+    .fund-figures { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; font-size: 13px;
+      color: var(--text-secondary); }
     .fund-figures strong { font-size: 20px; font-weight: var(--font-weight-semibold); color: var(--text-primary); font-variant-numeric: tabular-nums; }
     .fund-bar { height: 6px; overflow: hidden; border-radius: 999px; background-color: var(--color-container); }
     .fund-bar span { display: block; height: 100%; border-radius: inherit; background-color: var(--tone); }
+    .chart-block { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border-secondary); }
+    .mini-totals small.hint { font-size: 11.5px; color: var(--text-secondary); }
+    .split { align-items: stretch; }
+    /* Members this month */
     .members { display: flex; flex-direction: column; }
-    .member-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--divider); }
+    .member-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 10px 0;
+      border-top: 1px solid var(--divider); }
     .member-row:first-child { border-top: 0; padding-top: 0; }
     .member-row strong { font-weight: var(--font-weight-medium); }
-    .member-row .detail { grid-column: 1 / -1; font-size: 12.5px; color: var(--text-secondary); }
+    .member-dot { width: 10px; height: 10px; border-radius: 3px; background-color: var(--member); }
+    .member-row .detail { grid-column: 2 / -1; font-size: 12.5px; color: var(--text-secondary); }
+    /* Expenses by category, like the reports breakdown. */
+    .categories { display: flex; flex-direction: column; }
+    .category-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 8px 0;
+      border-top: 1px solid var(--divider); }
+    .category-row:first-child { border-top: 0; padding-top: 0; }
+    .cat-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; font-size: 15px;
+      color: var(--tone); background-color: color-mix(in srgb, var(--tone) 14%, transparent); }
+    .category-name { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 14px; }
+    .category-name strong { font-weight: var(--font-weight-medium); }
+    .category-name small { font-size: 12px; color: var(--text-secondary); }
+    .breakdown-bar { height: 4px; overflow: hidden; border-radius: 999px; background-color: var(--color-container-inset); }
+    .breakdown-bar span { display: block; height: 100%; border-radius: inherit; background-color: var(--tone); }
+    .category-amount { align-self: start; padding-top: 2px; font-size: 14px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums;
+      white-space: nowrap; }
   `,
   template: `
     <header class="page-header">
@@ -159,80 +158,101 @@ export function fundStatus(member: HouseholdReport['members'][number], currency:
           <p class="alert alert--error" role="alert">{{ message }}</p>
         }
 
-        @if (report(); as data) {
-          <section class="card">
-            <div class="fund-head">
-              <h3>Fondo común del mes</h3>
-              <span class="muted small">{{ fundHint() }}</span>
+        @if (overview()?.lifetime; as lifetime) {
+          <section class="card" aria-labelledby="household-fund">
+            <div class="section-head">
+              <h3 id="household-fund">Fondo común</h3>
+              <span class="muted small">Acumulado desde el {{ date(lifetime.start_date) }} · se compara con quien más ha aportado</span>
             </div>
             <div class="fund">
               @for (member of fund(); track member.user_id) {
-                <div class="fund-member" [attr.data-state]="member.state">
+                <div class="fund-member" [attr.data-state]="member.state" [style.--member]="member.color">
                   <div class="fund-who">
                     <span class="fund-avatar" aria-hidden="true">{{ member.initial }}</span>
                     <strong class="truncate">{{ member.name }}</strong>
-                    <span class="fund-pill"><relay-icon [name]="member.icon" />{{ member.status }}</span>
+                    <span class="fund-pill privacy-sensitive"><relay-icon [name]="member.icon" />{{ member.status }}</span>
                   </div>
                   <div class="fund-figures">
-                    <span>Aportado <strong class="privacy-sensitive">{{ money(member.contributed, data.currency) }}</strong></span>
-                    @if (member.hasTarget) {
-                      <span class="privacy-sensitive">de {{ money(member.target, data.currency) }}</span>
+                    <span>Aportado <strong class="privacy-sensitive">{{ money(member.contributed, lifetime.currency) }}</strong></span>
+                    @if (monthContribution(member.user_id); as amount) {
+                      <span class="privacy-sensitive">{{ amount }} este mes</span>
                     }
                   </div>
                   <span class="fund-bar" aria-hidden="true"><span [style.width.%]="member.progress"></span></span>
                 </div>
               }
             </div>
-          </section>
-
-          <div class="stats">
-            <section class="card stat"><p class="label">Gastos del hogar</p><p class="figure privacy-sensitive">{{ money(data.totals.expenses, data.currency) }}</p>
-              @if (Number(data.totals.mortgage_paid ?? 0) !== 0) {
-                <span class="hint privacy-sensitive">Incluye {{ money(data.totals.mortgage_paid!, data.currency) }} de hipoteca</span>
+            <div class="chart-block">
+              <div class="section-head">
+                <h3>Aportaciones por mes</h3>
+                <span class="muted small">Fondo común, en {{ lifetime.currency }}</span>
+              </div>
+              @if (overview()?.contribution_months; as months) {
+                @if (months.length) {
+                  <relay-household-contributions-chart [months]="months" [members]="chartMembers()" [currency]="lifetime.currency" [month]="month()" />
+                } @else {
+                  <p class="muted small">Aún no hay aportaciones al fondo común.</p>
+                }
+              } @else {
+                <p class="muted small">No se puede mostrar el gráfico: falta un tipo de cambio.</p>
               }
-            </section>
-            <section class="card stat"><p class="label">Aportado al fondo común</p>
-              <p class="figure figure--positive privacy-sensitive">{{ money(data.totals.contributions_common, data.currency) }}</p></section>
+            </div>
+          </section>
+        } @else if (!overview()) {
+          <p class="card skeleton skeleton-block"></p>
+        }
+
+        @if (report(); as data) {
+          <div class="mini-totals" role="group" aria-label="Resumen del mes">
+            <div><span>Gastos del hogar</span><strong class="privacy-sensitive">{{ money(data.totals.expenses, data.currency) }}</strong>
+              @if (Number(data.totals.mortgage_paid ?? 0) !== 0) {
+                <small class="hint privacy-sensitive">Incluye {{ money(data.totals.mortgage_paid!, data.currency) }} de hipoteca</small>
+              }
+            </div>
+            <div><span>Aportado al fondo común</span>
+              <strong class="amount--income privacy-sensitive">{{ money(data.totals.contributions_common, data.currency) }}</strong></div>
             @if (Number(data.totals.contributions_specific) !== 0) {
-              <section class="card stat"><p class="label">Para gastos concretos</p>
-                <p class="figure figure--positive privacy-sensitive">{{ money(data.totals.contributions_specific, data.currency) }}</p></section>
+              <div><span>Para gastos concretos</span>
+                <strong class="amount--income privacy-sensitive">{{ money(data.totals.contributions_specific, data.currency) }}</strong></div>
             }
             @if (Number(data.totals.compensations ?? 0) !== 0) {
-              <section class="card stat"><p class="label">Compensaciones</p><p class="figure privacy-sensitive">{{ money(data.totals.compensations!, data.currency) }}</p>
-                <span class="hint">Fuera de lo que cada uno aporta</span></section>
+              <div><span>Compensaciones</span><strong class="privacy-sensitive">{{ money(data.totals.compensations!, data.currency) }}</strong>
+                <small class="hint">Fuera de lo que cada uno aporta</small></div>
             }
             @if (Number(data.totals.withdrawals) !== 0) {
-              <section class="card stat"><p class="label">Retirado</p><p class="figure privacy-sensitive">{{ money(data.totals.withdrawals, data.currency) }}</p></section>
+              <div><span>Retirado</span><strong class="privacy-sensitive">{{ money(data.totals.withdrawals, data.currency) }}</strong></div>
             }
             @if (data.totals.pending_count) {
-              <section class="card stat">
-                <p class="label">Pendiente de revisar</p>
-                <p class="figure privacy-sensitive">{{ money(data.totals.pending_amount, data.currency) }}</p>
-                <span class="hint">{{ data.totals.pending_count === 1 ? '1 entrada' : data.totals.pending_count + ' entradas' }}</span>
-              </section>
+              <div><span>Pendiente de revisar</span><strong class="privacy-sensitive">{{ money(data.totals.pending_amount, data.currency) }}</strong>
+                <small class="hint">{{ data.totals.pending_count === 1 ? '1 entrada' : data.totals.pending_count + ' entradas' }}</small></div>
             }
             @if (Number(data.totals.other_outflows ?? 0) !== 0) {
-              <section class="card stat"><p class="label">Otras salidas</p><p class="figure privacy-sensitive">{{ money(data.totals.other_outflows!, data.currency) }}</p></section>
+              <div><span>Otras salidas</span><strong class="privacy-sensitive">{{ money(data.totals.other_outflows!, data.currency) }}</strong></div>
             }
-            <section class="card stat"><p class="label">Movimiento neto</p>
-              <p class="figure privacy-sensitive">{{ signed(data.totals.net_activity, data.currency) }}</p></section>
+            <div><span>Movimiento neto</span><strong class="privacy-sensitive">{{ signed(data.totals.net_activity, data.currency) }}</strong></div>
           </div>
 
-          <div class="grid-2">
+          <div class="grid-2 split">
             <section class="card">
               <header>
                 <h2 class="title">Miembros este mes</h2>
-                <p class="muted small">Su parte de los gastos y cómo va su aportación al fondo común.</p>
+                <p class="muted small">Lo que aportó cada uno, su parte de los gastos y su situación en el fondo común.</p>
               </header>
               <div class="members">
-                @for (member of fund(); track member.user_id) {
-                  <div class="member-row">
+                @for (member of data.members; track member.user_id) {
+                  <div class="member-row" [style.--member]="positionOf(member.user_id)?.color ?? 'var(--text-subdued)'">
+                    <span class="member-dot" aria-hidden="true"></span>
                     <strong class="truncate">{{ member.name }}</strong>
-                    <span class="fund-pill" [attr.data-state]="member.state" [style.--tone]="member.tone"><relay-icon [name]="member.icon" />{{ member.status }}</span>
+                    @if (positionOf(member.user_id); as position) {
+                      <span class="fund-pill privacy-sensitive" [style.--tone]="position.tone"><relay-icon [name]="position.icon" />{{ position.status }}</span>
+                    } @else {
+                      <span></span>
+                    }
                     <span class="detail privacy-sensitive">
-                      Le corresponde {{ money(member.share, data.currency) }} de los gastos
-                      @if (Number(member.specific) > 0) { · {{ money(member.specific, data.currency) }} para gastos concretos }
-                      @if (Number(member.compensated) > 0) { · compensado {{ money(member.compensated, data.currency) }} }
+                      Aportó {{ money(member.contributed_common ?? member.contributed, data.currency) }} al fondo · le corresponde
+                      {{ money(member.share, data.currency) }} de los gastos
+                      @if (Number(member.contributed_specific ?? 0) > 0) { · {{ money(member.contributed_specific!, data.currency) }} para gastos concretos }
+                      @if (Number(member.compensated ?? 0) > 0) { · compensado {{ money(member.compensated!, data.currency) }} }
                     </span>
                   </div>
                 }
@@ -244,35 +264,19 @@ export function fundStatus(member: HouseholdReport['members'][number], currency:
                 <h2 class="title">Gastos por categoría</h2>
                 <p class="muted small">Gasto del mes y la parte de cada miembro.</p>
               </header>
-              @if (data.categories.length) {
-                <div class="table-wrap">
-                  <table class="table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Categoría</th>
-                        <th scope="col">Total</th>
-                        @for (member of data.members; track member.user_id) {
-                          <th scope="col">{{ member.name }}</th>
-                        }
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (row of data.categories; track row.category_id) {
-                        <tr>
-                          <th scope="row">
-                            <span class="category-cell">
-                              {{ row.category_name || 'Sin categoría' }}
-                              <span class="progress progress--thin privacy-sensitive" aria-hidden="true"><span [style.width.%]="weight(row.amount, largest())"></span></span>
-                            </span>
-                          </th>
-                          <td class="privacy-sensitive">{{ money(row.amount, data.currency) }}</td>
-                          @for (member of data.members; track member.user_id) {
-                            <td class="privacy-sensitive">{{ row.shares?.[member.user_id] ? money(row.shares![member.user_id], data.currency) : 'Sin parte' }}</td>
-                          }
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
+              @if (categoryLines().length) {
+                <div class="categories">
+                  @for (row of categoryLines(); track row.id) {
+                    <div class="category-row" [style.--tone]="row.color" [attr.title]="row.split">
+                      <span class="cat-icon" aria-hidden="true"><relay-icon [name]="row.icon" /></span>
+                      <span class="category-name">
+                        <strong class="truncate">{{ row.name }}</strong>
+                        <span class="breakdown-bar" aria-hidden="true"><span [style.width.%]="row.weight"></span></span>
+                        <small class="truncate privacy-sensitive">{{ row.split }}</small>
+                      </span>
+                      <span class="category-amount privacy-sensitive">{{ money(row.amount, data.currency) }}</span>
+                    </div>
+                  }
                 </div>
               } @else {
                 <p class="muted">No hay gastos este mes.</p>
@@ -280,11 +284,10 @@ export function fundStatus(member: HouseholdReport['members'][number], currency:
             </section>
           </div>
         } @else if (!error()) {
-          <p class="card skeleton skeleton-stat"></p>
-          <div class="stats">
-            @for (tile of [1, 2, 3, 4]; track tile) {
-              <p class="card skeleton skeleton-stat"></p>
-            }
+          <p class="card skeleton skeleton-strip"></p>
+          <div class="grid-2">
+            <p class="card skeleton skeleton-block"></p>
+            <p class="card skeleton skeleton-block"></p>
           </div>
         }
 
@@ -299,8 +302,10 @@ export function fundStatus(member: HouseholdReport['members'][number], currency:
 export class HouseholdPage {
   private readonly phase3 = inject(Phase3);
   private readonly households = inject(Households);
+  private readonly tx = inject(Transactions);
   protected readonly finance = inject(Finance);
   protected readonly Number = Number;
+  protected readonly date = shortDate;
   /** ?account=<id>, e.g. after configuring a household. */
   readonly account = input<string | undefined>();
   protected readonly month = signal(monthStart(new Date()));
@@ -332,27 +337,40 @@ export class HouseholdPage {
   });
   protected readonly members = computed(() => this.setup()?.members ?? []);
   protected readonly monthLabel = computed(() => new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(this.month()));
-  /** Each member's common fund status this month (classic «Miembros este mes»). */
+  /** Each member's global position in the common fund (since the account's first movement). */
   protected readonly fund = computed(() => {
+    const lifetime = this.overview()?.lifetime;
+    return lifetime ? fundPositions(lifetime.members, lifetime.currency) : [];
+  });
+  private readonly positions = computed(() => new Map(this.fund().map((member) => [member.user_id, member])));
+  /** Chart series in the same member order as the fund tiles, so colours match. */
+  protected readonly chartMembers = computed(() => this.fund().map((member) => ({ user_id: member.user_id, name: member.name })));
+  protected readonly categoryLines = computed<CategoryLine[]>(() => {
     const data = this.report();
     if (!data) return [];
-    return data.members.map((member) => fundStatus(member, data.currency));
+    const looks = new Map(this.tx.categories().map((category) => [category.id, category]));
+    const largest = Math.max(0, ...data.categories.map((row) => Math.abs(Number(row.amount))));
+    return data.categories.map((row) => {
+      const look = row.category_id ? looks.get(row.category_id) : undefined;
+      const split = data.members
+        .filter((member) => row.shares?.[member.user_id] && Number(row.shares[member.user_id]) !== 0)
+        .map((member) => `${member.name} ${this.money(row.shares![member.user_id], data.currency)}`)
+        .join(' · ');
+      return {
+        id: row.category_id ?? 'none',
+        name: row.category_name || 'Sin categoría',
+        color: row.category_id ? look?.color || 'var(--text-secondary)' : UNCATEGORIZED.color,
+        icon: row.category_id ? look?.icon || 'shapes' : UNCATEGORIZED.icon,
+        amount: row.amount,
+        weight: largest > 0 ? Math.min(100, (Math.abs(Number(row.amount)) / largest) * 100) : 0,
+        split,
+      };
+    });
   });
-  protected readonly fundHint = computed(() => {
-    const members = this.report()?.members ?? [];
-    const agreed = members.map((member) => member.monthly_contribution).filter((value): value is string => value != null);
-    if (!members.length) return '';
-    if (agreed.length === members.length) {
-      const amounts = new Set(agreed.map(Number));
-      const currency = this.report()!.currency;
-      return amounts.size === 1 ? `Aportación pactada: ${this.money(agreed[0], currency)} al mes por persona` : 'Según la aportación pactada de cada uno';
-    }
-    return 'Sin aportación pactada: se compara con quien más ha aportado este mes';
-  });
-  protected readonly largest = computed(() => Math.max(0, ...(this.report()?.categories ?? []).map((row) => Math.abs(Number(row.amount)))));
 
   constructor() {
     if (!this.finance.accounts()) void this.finance.refresh();
+    void this.tx.loadReferences().catch(() => undefined);
     effect(() => {
       const account = this.account();
       if (account) untracked(() => this.selected.set(account));
@@ -364,6 +382,19 @@ export class HouseholdPage {
       this.version();
       if (hasHousehold) untracked(() => void this.load(selected, month));
     });
+  }
+
+  protected positionOf(userId: string) {
+    return this.positions().get(userId) ?? null;
+  }
+
+  /** "350,00 €" contributed to the common fund in the selected month, or null when nothing. */
+  protected monthContribution(userId: string): string | null {
+    const data = this.report();
+    const member = data?.members.find((row) => row.user_id === userId);
+    if (!data || !member) return null;
+    const amount = member.contributed_common ?? member.contributed;
+    return Number(amount) !== 0 ? this.money(amount, data.currency) : null;
   }
 
   protected select(id: string): void {
@@ -382,10 +413,6 @@ export class HouseholdPage {
 
   protected signed(value: string, currency: string): string {
     return formatMoney(toCents(value, minorUnits(currency)), currency, { sign: true });
-  }
-
-  protected weight(amount: string, largest: number): number {
-    return largest > 0 ? Math.min(100, (Math.abs(Number(amount)) / largest) * 100) : 0;
   }
 
   private requested = 0;

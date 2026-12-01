@@ -245,8 +245,7 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     assert_nil contribution.reload.funded_transaction
   end
 
-  test "the monthly common fund status follows the agreed amount and ignores compensations" do
-    @account.replace_household_members!([ { user_id: @admin.id, monthly_contribution: "200" }, { user_id: @member.id, monthly_contribution: "200" } ])
+  test "the common fund status ignores compensations" do
     personal = @family.accounts.create!(name: "Jakob checking", owner: @member, balance: 1000, currency: "USD", accountable: Depository.new)
     Transfer::Creator.new(family: @family, source_account_id: personal.id, destination_account_id: @account.id, date: Date.current, amount: 200).create
     admin_checking = @family.accounts.create!(name: "Bob checking", owner: @admin, balance: 0, currency: "USD", accountable: Depository.new)
@@ -256,24 +255,63 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     report = @account.household_report(period: @period)
     admin, member = report.member_for(@admin), report.member_for(@member)
     assert_equal({ target: 200.to_d, pending: 200.to_d, ahead: 0.to_d }, report.common_fund_status(admin))
-    assert_equal({ target: 200.to_d, pending: 0.to_d, ahead: 0.to_d }, report.common_fund_status(member))
+    assert_equal({ target: 200.to_d, pending: 0.to_d, ahead: 200.to_d }, report.common_fund_status(member))
     assert_equal 53.16.to_d, report.compensations
     assert_equal 53.16.to_d, admin.compensated
     assert_equal 0, report.withdrawals
     assert_equal 146.84.to_d, report.net_activity
-
-    two_months = Period.custom(start_date: Date.current.beginning_of_month.prev_month, end_date: Date.current.end_of_month)
-    assert_equal 400.to_d, @account.household_report(period: two_months).common_fund_targets.fetch(@member.id)
+    assert_not report.as_json[:members].first.key?(:monthly_contribution)
   end
 
-  test "without an agreed amount the target is what the member who put in most contributed" do
-    deposit = expense!(-200)
-    @account.household_contributions.create!(inflow_transaction: deposit.transaction, contributor: @member)
+  test "the common fund status compares accumulated contributions with the member who put in most" do
+    third = @family.users.create!(email: "third-household@example.com", password: "Password123!", role: "member", first_name: "Third", last_name: "Member")
+    @account.share_with!(third, permission: "read_only")
+    @account.replace_household_members!([ @admin, @member, third ].map { |user| { user_id: user.id } })
+    last_month = Date.current.beginning_of_month.prev_month
+    { @member => [ 6000, 4200 ], @admin => [ 5000, 5100 ], third => [ 4000, 6000 ] }.each do |user, (before, now)|
+      [ [ before, last_month ], [ now, Date.current ] ].each do |amount, date|
+        @account.household_contributions.create!(inflow_transaction: expense!(-amount, date: date).transaction, contributor: user)
+      end
+    end
 
-    report = @account.household_report(period: @period)
-    assert_equal 200.to_d, report.common_fund_status(report.member_for(@admin))[:pending]
-    assert_equal 0.to_d, report.common_fund_status(report.member_for(@member))[:pending]
-    assert_equal "200.0", report.as_json[:members].find { |row| row[:user_id] == @admin.id }.dig(:common_fund, :pending)
+    lifetime = @account.household_report(period: Period.custom(start_date: last_month, end_date: Date.current.end_of_month))
+    status = ->(user) { lifetime.common_fund_status(lifetime.member_for(user)) }
+    assert_equal({ target: 10_200.to_d, pending: 0.to_d, ahead: 100.to_d }, status.call(@member))
+    assert_equal({ target: 10_200.to_d, pending: 100.to_d, ahead: 0.to_d }, status.call(@admin))
+    assert_equal({ target: 10_200.to_d, pending: 200.to_d, ahead: 0.to_d }, status.call(third))
+    assert_equal "200.0", lifetime.as_json[:members].find { |row| row[:user_id] == third.id }.dig(:common_fund, :pending)
+
+    # A single month compares only that month's contributions.
+    month = @account.household_report(period: @period)
+    assert_equal 1800.to_d, month.common_fund_status(month.member_for(@member))[:pending]
+    assert_equal 900.to_d, month.common_fund_status(month.member_for(third))[:ahead]
+  end
+
+  test "contribution months chart each member's common contributions month by month" do
+    this_month = Date.current.beginning_of_month
+    contribute = ->(user, amount, date, purpose: "common") do
+      entry = expense!(-amount, date: date)
+      @account.household_contributions.create!(inflow_transaction: entry.transaction, contributor: user, purpose: purpose)
+      entry
+    end
+    contribute.call(@member, 100, Date.current)
+    contribute.call(@admin, 50, Date.current)
+    contribute.call(@member, 30, this_month << 2)
+    contribute.call(@admin, 999, Date.current, purpose: "specific")
+    contribute.call(@admin, 70, Date.current).update!(excluded: true)
+    dashboard = -> { Account::Household::Dashboard.new(@admin, period: @period, account_id: @account.id) }
+
+    months = dashboard.call.contribution_months
+    assert_equal [ this_month << 2, this_month << 1, this_month ], months.map { |row| row[:month] }
+    assert_equal({ @admin.id => 50.to_d, @member.id => 100.to_d }, months.last[:members])
+    assert_equal({ @admin.id => 0.to_d, @member.id => 0.to_d }, months.second[:members])
+    assert_equal 30.to_d, months.first[:members][@member.id]
+
+    contribute.call(@admin, 10, this_month << 14)
+    months = dashboard.call.contribution_months
+    assert_equal 12, months.size
+    assert_equal this_month << 11, months.first[:month]
+    assert_equal 100.to_d, months.last[:members][@member.id]
   end
 
   test "a declined contribution is not recorded or suggested again" do
@@ -319,8 +357,8 @@ class Account::HouseholdTest < ActiveSupport::TestCase
   end
 
   private
-    def expense!(amount, category: nil)
-      @account.entries.create!(name: "Household expense", date: Date.current, amount: amount, currency: "USD",
+    def expense!(amount, category: nil, date: Date.current)
+      @account.entries.create!(name: "Household expense", date: date, amount: amount, currency: "USD",
         entryable: Transaction.new(category: category))
     end
 end

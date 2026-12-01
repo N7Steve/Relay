@@ -187,7 +187,7 @@
               <%= render DS::TagSelect.new(
                     form: ef,
                     tags: Current.family.personal_tags_for(Current.user).alphabetically,
-                    selected_ids: ef.object.tag_ids,
+                    selected_ids: ef.object.visible_tag_ids,
                     disabled: @annotate_locked,
                     auto_submit: true,
                     update_url: tags_transaction_path(@entry)

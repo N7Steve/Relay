@@ -71,17 +71,70 @@ class PersonalFinancePermissionsTest < ActionDispatch::IntegrationTest
     post api_v1_categories_url, params: { category: { name: "Forbidden" } }, headers: headers
     assert_response :forbidden
   end
-  test "shared transaction shows other users tags without including them in the personal picker" do
+  test "shared transaction hides other users tags and keeps them when the member edits tags" do
     entry = transactions(:one).entry
     entry.account.account_shares.find_or_create_by!(user: @member) { |share| share.permission = "read_write" }
     mine = @member.tags.create!(family: @member.family, name: "Member picker tag")
-    theirs = @admin.tags.create!(family: @admin.family, name: "Visible shared tag")
+    theirs = @admin.tags.create!(family: @admin.family, name: "Hidden shared tag")
     entry.transaction.tags = [ theirs ]
     get transaction_url(entry)
     assert_response :success
-    assert_includes response.body, theirs.name
+    assert_not_includes response.body, theirs.name
     assert_select "[data-tag-select-target=option][data-tag-id=?]", mine.id, count: 1
     assert_select "[data-tag-select-target=option][data-tag-id=?]", theirs.id, count: 0
+    get transactions_url
+    assert_response :success
+    assert_not_includes response.body, theirs.name
+
+    patch tags_transaction_url(entry, format: :json), params: { tag_ids: [ mine.id ] }
+    assert_response :success
+    assert_equal [ mine.id ], JSON.parse(response.body).fetch("tag_ids")
+    assert_equal [ mine.id, theirs.id ].sort, entry.transaction.reload.tag_ids.sort
+
+    patch tags_transaction_url(entry, format: :json), params: { tag_ids: [] }
+    assert_response :success
+    assert_equal [ theirs.id ], entry.transaction.reload.tag_ids
+  end
+  test "API and actions only expose and replace the callers own tags on a shared movement" do
+    entry = transactions(:one).entry
+    entry.account.account_shares.find_or_create_by!(user: @member) { |share| share.permission = "read_write" }
+    mine = @member.tags.create!(family: @member.family, name: "Member API tag")
+    theirs = @admin.tags.create!(family: @admin.family, name: "Admin private API tag")
+    entry.transaction.tags = [ theirs ]
+    @member.api_keys.active.destroy_all
+    key = ApiKey.create!(user: @member, name: "Tag privacy", key: ApiKey.generate_secure_key, scopes: [ "read_write" ], source: "web")
+    headers = { "X-Api-Key" => key.plain_key }
+
+    get api_v1_transaction_url(entry.transaction), headers: headers
+    assert_response :success
+    assert_empty JSON.parse(response.body).fetch("tags")
+
+    get api_v1_transactions_url, params: { tag_ids: [ theirs.id ], per_page: 100 }, headers: headers
+    assert_response :success
+    assert_not_includes JSON.parse(response.body).fetch("transactions").map { |row| row.fetch("id") }, entry.transaction.id
+
+    post "/api/v1/actions/search_transactions", params: { arguments: { account_ids: [ entry.account_id ], untagged: true, per_page: 100 } }, headers: headers, as: :json
+    assert_response :success
+    row = JSON.parse(response.body).fetch("data").find { |item| item.fetch("transaction_id") == entry.transaction.id }
+    assert row, "a movement tagged only by another member is untagged for the caller"
+    assert_empty row.dig("transaction", "tag_ids")
+
+    put api_v1_transaction_url(entry.transaction), params: { transaction: { tag_ids: [ mine.id ] } }, headers: headers
+    assert_response :success
+    assert_equal [ mine.id ], JSON.parse(response.body).fetch("tags").map { |tag| tag.fetch("id") }
+    assert_equal [ mine.id, theirs.id ].sort, entry.transaction.reload.tag_ids.sort
+
+    post "/api/v1/actions/update_transaction", params: { arguments: { transaction_id: entry.transaction.id, tag_ids: [], idempotency_key: SecureRandom.uuid } },
+      headers: headers, as: :json
+    assert_response :success
+    result = JSON.parse(response.body).fetch("transaction")
+    assert_empty result.fetch("tag_ids")
+    assert_empty result.fetch("tag_names")
+    assert_equal [ theirs.id ], entry.transaction.reload.tag_ids
+
+    admin_view = Api::DailyOperations.new(access: Api::Access.new(user: @admin, scopes: [ "read" ]))
+      .call("search_transactions", { "account_ids" => [ entry.account_id ], "untagged" => true, "per_page" => 100 })
+    assert_not_includes admin_view.fetch(:data).map { |item| item.fetch("transaction_id") }, entry.transaction.id
   end
   test "bulk personal tagging preserves other participants tags and excludes inaccessible accounts" do
     mine = @member.tags.create!(family: @member.family, name: "My bulk tag")

@@ -28,12 +28,16 @@ class Rule::ActionExecutor::SetTransactionTags < Rule::ActionExecutor
         existing_tag_ids = txn.tag_ids || []
         merged_tag_ids = (existing_tag_ids + selected_tag_ids).uniq
 
-        txn.enrich_attribute(
-          :tag_ids,
-          merged_tag_ids,
-          source: "rule",
-          ignore_locks: ignore_attribute_locks
-        )
+        # The rule's tags were chosen by whoever configured it, so they are
+        # added even when another member applies the rule.
+        Current.set(unrestricted_tagging: true) do
+          txn.enrich_attribute(
+            :tag_ids,
+            merged_tag_ids,
+            source: "rule",
+            ignore_locks: ignore_attribute_locks
+          )
+        end
       end
     end
   end

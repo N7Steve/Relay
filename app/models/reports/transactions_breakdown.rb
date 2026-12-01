@@ -178,7 +178,7 @@ class Reports::TransactionsBreakdown
         .where(entries: { entryable_type: "Transaction", excluded: false, date: @period.date_range })
         .budget_reportable
       transactions = apply_entry_filters(exclude_tax_advantaged_accounts(transactions))
-      transactions = transactions.joins(:taggings).where(taggings: { tag_id: @filters[:filter_tag_id] }) if @filters[:filter_tag_id].present?
+      transactions = transactions.joins(:taggings).where(taggings: { tag_id: (@user ? @family.personal_tags_for(@user) : @family.tags).where(id: @filters[:filter_tag_id]).select(:id) }) if @filters[:filter_tag_id].present?
       transactions.where(id: @activity.cash_transactions.select(:id))
     end
 

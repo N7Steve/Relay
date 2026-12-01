@@ -12,9 +12,15 @@ classifying transactions or mapping CSV columns, but may not create, edit,
 merge, bootstrap or delete them. This also applies through REST and MCP.
 
 Tag catalogs and tag administration are personal, including for administrators.
-Users can reuse the same tag name independently. A shared transaction still shows
-all of its attached tags. Replacing a personal selection preserves tags belonging
-to other users; another user's tag cannot be newly applied via a forged ID.
+Users can reuse the same tag name independently. A movement's tags are only
+visible to the user who owns them, including on shared accounts and both legs of
+a transfer: classic views, REST, MCP actions, CSV exports and tag filters use
+`PersonallyTaggable#visible_tags` / `visible_tag_ids`, and "untagged" means none
+of the viewer's own tags. Replacing a personal selection (`tag_ids=` with an
+acting user) preserves tags belonging to other users; another user's tag cannot
+be newly applied via a forged ID. Rules add the tags they were configured with
+whoever applies them (`Current.unrestricted_tagging`). Without an acting user
+(jobs, family backups) every tag is visible and assignments replace all tags.
 
 Migration 20261026190000 adds tag and import user references, an import actor
 marker that keeps queued work denied after user deletion, and replaces the

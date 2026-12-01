@@ -105,7 +105,10 @@ class Transactions::TagSummaryViewTest < ActionView::TestCase
 
   test "read-only shares get a focusable summary instead of the picker" do
     entry = entries(:transfer_in) # credit card, shared read-only
-    entry.transaction.update!(tag_ids: [ tags(:one).id, tags(:two).id ])
+    member = users(:family_member)
+    # Tags are personal: the member sees only their own on the shared movement.
+    own = %w[Viaje Casa].map { |name| member.family.tags.create!(name: name, user: member) }
+    own.each { |tag| entry.transaction.taggings.create!(tag: tag) }
     sign_in_as_family_member
 
     html = Nokogiri::HTML.fragment(render(partial: "transactions/transaction", locals: { entry: entry.reload, balance_trend: nil, view_ctx: "global" }))

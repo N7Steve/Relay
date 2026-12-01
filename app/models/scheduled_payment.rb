@@ -182,8 +182,8 @@ class ScheduledPayment < ApplicationRecord
               attributes[:shared_expense] = shared_expense?
             end
             transaction.update_columns(attributes)
-            # Sync tags
-            transaction.tags = tags
+            # Sync tags: as a member, only that member's own tags are replaced.
+            transaction.tag_ids = visible_tag_ids
             transaction.save!
           end
         end
@@ -196,7 +196,7 @@ class ScheduledPayment < ApplicationRecord
               category_id: category_id,
               updated_at: Time.current
             )
-            spe.transfer_entry.entryable.tags = tags
+            spe.transfer_entry.entryable.tag_ids = visible_tag_ids
           end
         end
 
@@ -309,7 +309,7 @@ class ScheduledPayment < ApplicationRecord
       tolerance = amount_value * historical_amount_tolerance
       min_amount = amount_value - tolerance
       max_amount = amount_value + tolerance
-      expected_tag_ids = tag_ids.map(&:to_s).sort
+      expected_tag_ids = visible_tag_ids.map(&:to_s).sort
 
       candidates = family.entries
         .where(entryable_type: "Transaction")
@@ -373,7 +373,7 @@ class ScheduledPayment < ApplicationRecord
       return :account_or_currency unless entry.account_id == account_id && entry.currency == currency
       correct_direction = income? ? entry.amount.negative? : entry.amount >= 0
       return :direction unless correct_direction
-      return :tags if entry.entryable.tags.map { |tag| tag.id.to_s }.sort != expected_tag_ids
+      return :tags if entry.entryable.visible_tag_ids.map(&:to_s).sort != expected_tag_ids
 
       transfer = entry.entryable.paired_transfer
       if transfer?

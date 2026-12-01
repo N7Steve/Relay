@@ -133,7 +133,7 @@ RSpec.describe 'API V1 Transactions', type: :request do
                 description: 'Filter by multiple merchant IDs',
                 schema: { type: :array, items: { type: :string } }
       parameter name: :tag_ids, in: :query, required: false,
-                description: 'Filter by tag IDs',
+                description: "Filter by the caller's own tag IDs",
                 schema: { type: :array, items: { type: :string } }
 
       response '200', 'transactions listed' do
@@ -186,7 +186,7 @@ RSpec.describe 'API V1 Transactions', type: :request do
               source: { type: :string, description: 'Optional source namespace for external_id. Requires external_id and defaults to api when external_id is provided' },
               user_modified: { type: :boolean, description: 'Whether provider syncs should preserve user-supplied transaction changes' },
               shared_expense: { type: :boolean, description: 'Shared with a partner: expenses count half in adjusted spending (requires write access)' },
-              tag_ids: { type: :array, items: { type: :string, format: :uuid }, description: 'Array of tag IDs' }
+              tag_ids: { type: :array, items: { type: :string, format: :uuid }, description: "Array of the caller's own tag IDs" }
             },
             required: %w[account_id date amount name]
           }
@@ -332,7 +332,7 @@ RSpec.describe 'API V1 Transactions', type: :request do
               tag_ids: {
                 type: :array,
                 items: { type: :string, format: :uuid },
-                description: 'Array of tag IDs to assign. Omit to preserve existing tags; use [] to clear all tags.'
+                description: "Replaces the caller's own tags; other members' tags are kept. Omit to preserve existing tags; use [] to clear the caller's tags."
               },
               user_modified: { type: :boolean, description: 'Whether provider syncs should preserve user-supplied transaction changes' }
             }

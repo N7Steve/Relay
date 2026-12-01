@@ -241,14 +241,16 @@ class Transaction::Search
       # `.distinct` doesn't work either, since PostgreSQL rejects DISTINCT
       # combined with reverse_chronological's CASE-expression ORDER BY unless
       # that expression is also in the select list (PG::InvalidColumnReference).
-      # `query` is already scoped to the current family, so the subquery
-      # inherits that scoping too.
+      # The taggings subqueries only narrow the family-scoped `query`.
       # See https://github.com/we-promise/sure/issues/3174
-      matching_ids = if include_untagged
-        query.left_joins(:tags).where("tags.id IN (?) OR tags.id IS NULL", matching_tag_ids).distinct.select(:id)
+      # Tags are personal, so "untagged" means none of the user's own tags.
+      taggings = Tagging.where(taggable_type: "Transaction")
+      matching_ids = taggings.where(tag_id: matching_tag_ids).select(:taggable_id)
+      if include_untagged
+        tagged_ids = taggings.where(tag_id: catalog.select(:id)).select(:taggable_id)
+        query.where("transactions.id IN (?) OR transactions.id NOT IN (?)", matching_ids, tagged_ids)
       else
-        query.joins(:tags).where(tags: { id: matching_tag_ids }).distinct.select(:id)
+        query.where(id: matching_ids)
       end
-      query.where(id: matching_ids)
     end
 end

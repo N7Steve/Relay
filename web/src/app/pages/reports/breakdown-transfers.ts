@@ -73,7 +73,6 @@ const ICONS: Record<TransferDirection, string> = { out: 'arrow-up-right', in: 'a
     .head { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: var(--font-weight-medium); }
     .head relay-icon { color: var(--text-secondary); }
     .head strong { font-weight: var(--font-weight-semibold); }
-    .desc { margin: -8px 0 0; font-size: 12.5px; color: var(--text-subdued); }
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 10px; }
     .tile { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
       background-color: color-mix(in oklab, var(--t) 7%, var(--color-container)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--t) 18%, transparent); }
@@ -115,8 +114,6 @@ const ICONS: Record<TransferDirection, string> = { out: 'arrow-up-right', in: 'a
   template: `
     <p class="head"><relay-icon name="arrow-right-left" />Transferencias fuera de tus finanzas
       <strong class="privacy-sensitive" [style.color]="net() < 0 ? tones.out : net() > 0 ? tones.in : null">{{ money(net(), true) }}</strong></p>
-    <p class="desc">Dinero que sale hacia cuentas que no cuentan en tus finanzas (de otras personas o excluidas) o que llega desde ellas.
-      No cuenta como ingreso ni gasto.</p>
     <div class="tiles">
       @for (block of blocks(); track block.direction) {
         <div class="tile" [style.--t]="tones[block.direction]">
@@ -128,7 +125,7 @@ const ICONS: Record<TransferDirection, string> = { out: 'arrow-up-right', in: 'a
       @if (blocks().length > 1) {
         <div class="tile" style="--t: var(--color-indigo-500)">
           <span class="glyph" aria-hidden="true"><relay-icon name="scale" /></span>
-          <div><span>Balance</span><strong class="privacy-sensitive">{{ money(net(), true) }}</strong><small>Recibido menos enviado</small></div>
+          <div><span>Balance</span><strong class="privacy-sensitive">{{ money(net(), true) }}</strong></div>
         </div>
       }
     </div>

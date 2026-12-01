@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, output } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
-import { ACCOUNT_TYPE_STYLE, type Account, type AccountGroup, Finance, groupAccounts, groupTotal } from '../core/finance';
+import { ACCOUNT_TYPE_STYLE, type Account, type AccountGroup, Finance, groupAccounts, groupDisplayTotal } from '../core/finance';
 import { formatMoney } from '../core/format';
 import { Disclosures, storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
@@ -148,7 +148,7 @@ export class AccountsPanel {
 
   protected total(group: AccountGroup): string {
     const currency = this.session.family()?.currency ?? group.accounts[0]?.currency ?? 'EUR';
-    return formatMoney(groupTotal(group, currency), currency);
+    return formatMoney(groupDisplayTotal(group, currency), currency);
   }
 
   protected money(account: Account): string {

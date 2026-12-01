@@ -78,7 +78,7 @@
       <%= render DS::TagSelect.new(
             form: ef,
             tags: tags,
-            selected_ids: ef.object.tag_ids
+            selected_ids: ef.object.visible_tag_ids
           ) %>
     <% end %>
 

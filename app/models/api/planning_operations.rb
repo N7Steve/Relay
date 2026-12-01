@@ -352,7 +352,7 @@ module Api::PlanningOperations
     # Agenda's own check, so clients can hide actions the server would refuse.
     def schedule_json(record)
       financial_json(record.attributes.slice("id", "title", "account_id", "target_account_id", "category_id", "merchant_id", "frequency", "frequency_day", "payment_type", "start_date", "end_date", "next_run_date", "amount", "currency", "status", "auto_confirm", "amount_estimated", "shared_expense"))
-        .merge("tag_ids" => record.tag_ids, "loan_managed" => record.loan_managed?, "loan_account_id" => record.loan&.account&.id,
+        .merge("tag_ids" => record.visible_tag_ids(user), "loan_managed" => record.loan_managed?, "loan_account_id" => record.loan&.account&.id,
           "writable" => schedule_agenda.writable?(record))
     end
 

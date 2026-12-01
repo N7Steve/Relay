@@ -140,10 +140,6 @@ export interface ActivityReport {
   net_savings: MoneyAmount;
   adjusted_expenses: MoneyAmount;
   adjusted_savings: MoneyAmount;
-  /** The user's share of their household accounts' expenses in the period (always reported). */
-  household_share?: MoneyAmount;
-  /** Whether expenses and adjusted expenses include household_share. */
-  includes_household_share?: boolean;
   income_change_percent: string | null;
   expense_change_percent: string | null;
 }
@@ -247,7 +243,10 @@ export interface InvestmentSummary {
   cash: MoneyAmount;
   holdings: MoneyAmount;
   unrealized_gains: MoneyAmount;
+  /** Contributions and withdrawals of the period: buys and sells of traded accounts plus transfers in and out of managed portfolios. */
   totals: { contributions: MoneyAmount; withdrawals: MoneyAmount; dividends: MoneyAmount; interest: MoneyAmount; trades_count: number };
+  /** Market return of the period, managed portfolios included. */
+  period_return?: MoneyAmount;
   return_trend?: ReturnTrend | null;
   /** Managed portfolios (roboadvisors): totals for the period and lifetime. */
   managed_totals?: {
@@ -313,9 +312,9 @@ export class Reports {
     return { start_date: isoDate(period.start), end_date: isoDate(period.end) };
   }
 
-  /** With `includeHouseholdShare`, expenses add the user's share of their household accounts' expenses. */
-  activity(period: ReportPeriod, includeHouseholdShare = false): Promise<ActivityReport> {
-    return this.api.action('get_activity_report', { ...this.range(period), ...(includeHouseholdShare ? { include_household_share: true } : {}) });
+  /** Personal activity: household accounts the user belongs to stay out (their share is in the breakdown). */
+  activity(period: ReportPeriod): Promise<ActivityReport> {
+    return this.api.action('get_activity_report', this.range(period));
   }
 
   cashFlow(month: Date): Promise<CashFlow> {

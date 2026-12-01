@@ -54,7 +54,6 @@ export function marketBars(rows: readonly Valuation[]): { axis: number; bars: Ma
     .head { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: var(--font-weight-medium); }
     .head relay-icon, .head strong { color: var(--t); }
     .head strong { font-weight: var(--font-weight-semibold); }
-    .desc { margin: -8px 0 0; font-size: 12.5px; color: var(--text-subdued); }
     .chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; color: var(--text-secondary);
       background-color: color-mix(in oklab, var(--c) 9%, transparent); }
@@ -82,7 +81,6 @@ export function marketBars(rows: readonly Valuation[]): { axis: number; bars: Ma
       <relay-icon [name]="total() < 0 ? 'trending-down' : 'trending-up'" />Movimientos de mercado
       <strong class="privacy-sensitive">{{ money(total(), true) }}</strong>
     </div>
-    <p class="desc">Revalorización de las carteras gestionadas en el periodo; no cuenta como ingreso ni gasto.</p>
     @let chart = data();
     @if (chart.gains > 0 && chart.losses < 0) {
       <div class="chips">

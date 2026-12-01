@@ -63,11 +63,11 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     assert deposit.reload.transaction.household_contribution_declined?
   end
 
-  test "members carry an agreed monthly contribution and the report shows each member's fund status" do
-    invoke("set_household_members", account_id: @account.id, idempotency_key: "agreed",
-      members: [ { user_id: @admin.id, monthly_contribution: "200" }, { user_id: @member.id, monthly_contribution: "200" } ])
+  test "the report shows each member's fund status against the member who put in most" do
+    invoke("set_household_members", account_id: @account.id, idempotency_key: "members",
+      members: [ { user_id: @admin.id }, { user_id: @member.id } ])
     assert_response :success, response.body
-    assert_equal [ "200.0" ], response.parsed_body["members"].map { |row| row["monthly_contribution"] }.uniq
+    assert response.parsed_body["members"].none? { |row| row.key?("monthly_contribution") }
 
     deposit = @account.entries.create!(name: "Ingreso", date: Date.current, amount: -200, currency: "USD", entryable: Transaction.new)
     @account.household_contributions.create!(inflow_transaction: deposit.transaction, contributor: @member)
@@ -79,7 +79,8 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     assert_response :success, response.body
     members = response.parsed_body["members"].index_by { |row| row["user_id"] }
     assert_equal({ "target" => "200.0", "pending" => "200.0", "ahead" => "0.0" }, members.fetch(@admin.id)["common_fund"])
-    assert_equal "0.0", members.fetch(@member.id).dig("common_fund", "pending")
+    assert_equal({ "target" => "200.0", "pending" => "0.0", "ahead" => "200.0" }, members.fetch(@member.id)["common_fund"])
+    assert_not members.fetch(@admin.id).key?("monthly_contribution")
 
     @account.entries.create!(name: "Groceries", date: Date.current, amount: 90, currency: "USD", entryable: Transaction.new)
     invoke("get_activity_report", @period.merge(include_household_share: true))
@@ -130,8 +131,13 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     assert body["portfolio"].key?("net")
     member = body.dig("lifetime", "members").find { |row| row["user_id"] == @member.id }
     assert_equal "90.0", member["contributed"]
+    assert_equal "90.0", member["contributed_common"]
+    assert_equal "90.0", member["ahead"]
     admin = body.dig("lifetime", "members").find { |row| row["user_id"] == @admin.id }
     assert_equal "90.0", admin["shortfall"]
+    assert_equal "0.0", admin["contributed_common"]
+    assert_equal [ { "month" => Date.current.beginning_of_month.iso8601, "members" => { @admin.id => "0.0", @member.id => "90.0" } } ],
+      body["contribution_months"]
     assert_equal [ adjustment.entryable_id ], body["adjustments"].map { |row| row["transaction_id"] }
     assert_includes body["expenses"].map { |row| row["transaction_id"] }, expense.entryable_id
 

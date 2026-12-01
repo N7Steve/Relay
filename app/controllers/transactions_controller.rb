@@ -271,7 +271,7 @@ class TransactionsController < ApplicationController
 
     respond_to do |format|
       # JSON stays first so Accept: */* callers keep the original response.
-      format.json { render json: { tag_ids: @entry.transaction.tag_ids } }
+      format.json { render json: { tag_ids: @entry.transaction.visible_tag_ids } }
       # Without Turbo the row picker's button_to posts as plain HTML.
       format.html { redirect_back_or_to transaction_path(@entry) }
       format.turbo_stream do
@@ -289,7 +289,7 @@ class TransactionsController < ApplicationController
           streams << turbo_stream.replace(
             "#{dom_id(@entry, :tag_option)}_#{@toggled_tag.id}",
             partial: "tag/dropdowns/row",
-            locals: { tag: @toggled_tag, entry: @entry, selected: transaction.tag_ids.include?(@toggled_tag.id), autofocus: true }
+            locals: { tag: @toggled_tag, entry: @entry, selected: transaction.visible_tag_ids.include?(@toggled_tag.id), autofocus: true }
           )
         end
         render turbo_stream: streams

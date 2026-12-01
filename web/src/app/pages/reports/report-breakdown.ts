@@ -14,6 +14,7 @@ import {
   groupLabel,
   shareOf,
 } from './breakdown-api';
+import { BreakdownHousehold } from './breakdown-household';
 import { BreakdownMarket } from './breakdown-market';
 import { BreakdownMovementsList } from './breakdown-movements';
 import { BreakdownTransfers } from './breakdown-transfers';
@@ -40,12 +41,12 @@ export function barWidth(value: string, max: number): number {
  * The classic "Desglose de actividad": gross income, expenses and transfers
  * to accounts outside your finances by category. Categories fold out into
  * their subcategories and every row's "N movimientos" lists its movements
- * inline; portfolio market movements and the CSV / Google Sheets exports
- * follow.
+ * inline. The user's share of household expenses, portfolio market movements
+ * and the CSV / Google Sheets exports follow.
  */
 @Component({
   selector: 'relay-report-breakdown',
-  imports: [Icon, SheetsDialog, BreakdownMovementsList, BreakdownTransfers, BreakdownMarket],
+  imports: [Icon, SheetsDialog, BreakdownMovementsList, BreakdownTransfers, BreakdownMarket, BreakdownHousehold],
   styles: `
     :host { display: flex; flex-direction: column; gap: 20px; }
     .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -81,7 +82,6 @@ export function barWidth(value: string, max: number): number {
     .share { font-size: 12.5px; color: var(--text-secondary); }
     .total { font-weight: var(--font-weight-semibold); }
     .sub .total { font-weight: var(--font-weight-medium); }
-    .foot { margin: 0; font-size: 12.5px; color: var(--text-subdued); }
     .skeleton-row { margin: 8px 0; }
     @media (max-width: 640px) {
       .row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -188,8 +188,11 @@ export function barWidth(value: string, max: number): number {
       } @empty {
         <p class="muted small">No hay actividad en este periodo.</p>
       }
-      @if (sections().length) {
-        <p class="foot">{{ movements(entriesCount()) }} en el periodo. Pulsa una categoría para ver sus subcategorías y «movimientos» para listarlos.</p>
+
+      @if (d.household_expenses; as household) {
+        @if (household.categories.length) {
+          <relay-breakdown-household [data]="household" [currency]="d.currency" [period]="period()" />
+        }
       }
 
       @if (d.valuations.length) {
@@ -238,7 +241,6 @@ export class ReportBreakdown {
       return { ...section, rows, max: Math.max(0, ...rows.map((row) => Number(row.total))) };
     }).filter((section) => section.rows.length > 0);
   });
-  protected readonly entriesCount = computed(() => (this.data()?.groups ?? []).reduce((sum, group) => sum + group.count, 0));
 
   constructor() {
     effect(() => {

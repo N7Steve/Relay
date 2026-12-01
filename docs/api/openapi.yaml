@@ -3259,6 +3259,8 @@ components:
           nullable: true
         tags:
           type: array
+          description: Only the caller's own tags; other members' tags on the movement
+            stay private.
           items:
             "$ref": "#/components/schemas/Tag"
         transfer:
@@ -11157,13 +11159,6 @@ components:
                 type: integer
                 minimum: 1
                 maximum: 100
-              monthly_contribution:
-                type: string
-                pattern: "^-?[0-9]+(\\.[0-9]+)?$"
-                maxLength: 40
-                description: Amount the member agreed to put into the common fund
-                  each month; null when there is no agreed amount
-                nullable: true
         idempotency_key:
           type: string
           minLength: 1
@@ -16173,9 +16168,11 @@ paths:
   "/api/v1/actions/get_investment_report":
     post:
       summary: 'Investment statement for a period: portfolio value, cash, holdings,
-        unrealized gains, period return trend, managed portfolio totals (value, flows,
-        period and lifetime return), and per-account managed portfolio returns with
-        tax treatment.'
+        unrealized gains, period_return and its trend (market flows of traded accounts
+        plus managed portfolio P&L), totals whose contributions and withdrawals add
+        traded accounts'' buys and sells to managed portfolios'' transfers in and
+        out, managed portfolio totals (value, flows, period and lifetime return),
+        and per-account managed portfolio returns with tax treatment.'
       tags:
       - Daily operations
       security:
@@ -16459,7 +16456,10 @@ paths:
         grouped by top-level category in family currency, with subcategories, their
         largest entries and transaction counts, plus each managed portfolio's market
         movement (neither income nor expense). adjust_shared_expenses counts only
-        the user's part of shared expenses.
+        the user's part of shared expenses. household_expenses (null when the caller
+        belongs to no household account or account_ids is given) lists the caller's
+        share of their household accounts' expenses by top-level category, apart from
+        and never included in the personal groups or totals.
       tags:
       - Daily operations
       security:
@@ -27335,11 +27335,10 @@ paths:
         required: true
   "/api/v1/actions/set_household_members":
     post:
-      summary: Replace the members who share a household account, their share weights
-        (default 1 = equal parts) and, optionally, the amount each agreed to put into
-        the common fund every month. At least two members; an empty list turns it
-        back into an ordinary account. Members must own the account or have it shared
-        with them. Requires write access to the account.
+      summary: Replace the members who share a household account, and their share
+        weights (default 1 = equal parts). At least two members; an empty list turns
+        it back into an ordinary account. Members must own the account or have it
+        shared with them. Requires write access to the account.
       tags:
       - Daily operations
       security:
@@ -27396,10 +27395,16 @@ paths:
     post:
       summary: 'Household page for the caller: the household accounts they belong
         to, the members'' combined wealth (assets, liabilities, net, in the family
-        currency) with its history, the lifetime contributed/withdrawn/shortfall per
-        member of the selected account (default: the first deposit account), and that
-        account''s adjustments and expenses in the period. portfolio, history or lifetime
-        are null when an exchange rate is missing.'
+        currency) with its history, each member''s lifetime position in the selected
+        account''s common fund (default account: the first deposit account; contributed,
+        contributed_common, contributed_specific, withdrawn, shortfall = common contributions
+        still missing to match the member who put in most by weight, ahead = how far
+        that member leads the next one), contribution_months (each member''s common
+        contributions per month in the account currency for the twelve months up to
+        end_date or since the first contribution: [{ month, members: { user_id: amount
+        } }]), and that account''s adjustments and expenses in the period. portfolio,
+        history, lifetime or contribution_months are null when an exchange rate is
+        missing.'
       tags:
       - Daily operations
       security:
@@ -27514,8 +27519,9 @@ paths:
       summary: 'Household report in the account currency: net expenses by top-level
         category, shares, contributions, withdrawals, compensations (outflows marked
         as household adjustments), and each member''s balance and common fund status
-        (target for the period from the agreed monthly amount or, without one, what
-        matches the member who put in most; pending and ahead amounts). The report
+        for the period (target = what matches the member who put in most by weight,
+        pending = what is missing to reach it, ahead = how far the member who put
+        in most leads the next one; there is no agreed monthly amount). The report
         includes pending inflows, other inflows and outflows, and net activity for
         reconciliation. Expenses include mortgage instalments.'
       tags:
@@ -32964,7 +32970,7 @@ paths:
       - name: tag_ids
         in: query
         required: false
-        description: Filter by tag IDs
+        description: Filter by the caller's own tag IDs
         schema:
           type: array
           items:
@@ -33077,7 +33083,7 @@ paths:
                       items:
                         type: string
                         format: uuid
-                      description: Array of tag IDs
+                      description: Array of the caller's own tag IDs
                   required:
                   - account_id
                   - date
@@ -33197,8 +33203,9 @@ paths:
                       items:
                         type: string
                         format: uuid
-                      description: Array of tag IDs to assign. Omit to preserve existing
-                        tags; use [] to clear all tags.
+                      description: Replaces the caller's own tags; other members'
+                        tags are kept. Omit to preserve existing tags; use [] to clear
+                        the caller's tags.
                     user_modified:
                       type: boolean
                       description: Whether provider syncs should preserve user-supplied

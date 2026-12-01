@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { trimLeadingFlat } from '../shared/balance-chart';
+import { niceTicks, trimLeadingFlat } from '../shared/balance-chart';
+import { isRealMovement } from '../pages/home';
+import { groupDisplayTotal, groupTotal } from './finance';
 import { CSV_HEADERS, transactionsCsv } from './transaction-csv';
 import {
   UNCATEGORIZED,
@@ -136,5 +138,31 @@ describe('trimLeadingFlat', () => {
 
   it('keeps the last month of a series that never changes', () => {
     expect(trimLeadingFlat(points(new Array(40).fill(1).slice(0, 28))).length).toBe(28);
+  });
+});
+
+describe('chart axis', () => {
+  it('rounds ticks around the series', () => {
+    expect(niceTicks(0, 1000)).toEqual([0, 250, 500, 750, 1000]);
+    expect(niceTicks(1_234_500, 1_310_000)).toEqual([1_220_000, 1_240_000, 1_260_000, 1_280_000, 1_300_000, 1_320_000]);
+    expect(niceTicks(500, 500).length).toBeGreaterThan(1);
+  });
+});
+
+describe('home activity', () => {
+  it('keeps only real income and expenses', () => {
+    expect(isRealMovement({ kind: 'standard', native_operation: null, transfer: null })).toBe(true);
+    expect(isRealMovement({ kind: 'investment_value_adjustment', native_operation: null, transfer: null })).toBe(false);
+    expect(isRealMovement({ kind: 'standard', native_operation: 'valuation', transfer: null })).toBe(false);
+    expect(isRealMovement({ kind: 'loan_interest', native_operation: null, transfer: null })).toBe(false);
+  });
+});
+
+describe('sidebar group totals', () => {
+  const account = (balance: number, extra: object = {}) => ({ id: String(balance), balance_cents: balance, currency: 'EUR', ...extra }) as never;
+  it('shows debts left out of net worth and the household share', () => {
+    const group = { type: 'loan', label: 'Préstamos', classification: 'liability', accounts: [account(15366510, { excluded_from_net_worth: true }), account(90000, { finance_share: 1 / 3 })] } as never;
+    expect(groupDisplayTotal(group, 'EUR')).toBe(15366510 + 30000);
+    expect(groupTotal(group, 'EUR')).toBe(30000);
   });
 });

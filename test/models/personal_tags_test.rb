@@ -17,6 +17,56 @@ class PersonalTagsTest < ActiveSupport::TestCase
     end
   end
 
+  test "a movement only shows each member the tags they own" do
+    member, admin = users(:family_member), users(:family_admin)
+    mine = member.tags.create!(family: member.family, name: "Member visible tag")
+    theirs = admin.tags.create!(family: admin.family, name: "Admin visible tag")
+    unowned = admin.family.tags.create!(name: "Unowned legacy tag")
+    transaction = transactions(:one)
+    transaction.tags = [ mine, theirs, unowned ]
+
+    assert_equal [ mine.id ], transaction.visible_tag_ids(member)
+    assert_equal [ theirs.id, unowned.id ].sort, transaction.visible_tag_ids(admin).sort
+    assert_equal [ mine.id, theirs.id, unowned.id ].sort, transaction.visible_tag_ids(nil).sort
+    Current.set(session: member.sessions.create!) do
+      assert_equal [ mine ], transaction.visible_tags
+    end
+  end
+
+  test "untagged search treats movements tagged only by another member as untagged" do
+    member, admin = users(:family_member), users(:family_admin)
+    mine = member.tags.create!(family: member.family, name: "Member search tag")
+    theirs = admin.tags.create!(family: admin.family, name: "Admin search tag")
+    account = accounts(:depository)
+    foreign = account.entries.create!(name: "Admin tagged", date: Date.current, amount: 10, currency: "USD", entryable: Transaction.new(tags: [ theirs ]))
+    own = account.entries.create!(name: "Member tagged", date: Date.current, amount: 10, currency: "USD", entryable: Transaction.new(tags: [ mine ]))
+
+    member_scope = Transaction::Search.new(member.family, filters: { tags: [ Tag::UNTAGGED_FILTER_VALUE ] }, user: member).transactions_scope
+    assert_includes member_scope, foreign.transaction
+    assert_not_includes member_scope, own.transaction
+
+    admin_scope = Transaction::Search.new(admin.family, filters: { tags: [ Tag::UNTAGGED_FILTER_VALUE ] }, user: admin).transactions_scope
+    assert_includes admin_scope, own.transaction
+    assert_not_includes admin_scope, foreign.transaction
+  end
+
+  test "a rule applied by one member adds its tags and keeps everyone elses" do
+    member, admin = users(:family_member), users(:family_admin)
+    rule_tag = admin.tags.create!(family: admin.family, name: "Admin rule tag")
+    mine = member.tags.create!(family: member.family, name: "Member existing tag")
+    transaction = transactions(:one)
+    transaction.tags = [ mine ]
+    rule = admin.family.rules.new(resource_type: "transaction")
+    executor = Rule::ActionExecutor::SetTransactionTags.new(rule)
+
+    Current.set(session: member.sessions.create!) do
+      executor.execute(Transaction.where(id: transaction.id), value: [ rule_tag.id ], ignore_attribute_locks: true)
+    end
+
+    assert_equal [ mine.id, rule_tag.id ].sort, transaction.reload.tag_ids.sort
+    assert_nil Current.unrestricted_tagging
+  end
+
   test "member import maps only owned accounts and personal tags and cannot create global categories" do
     member = users(:family_member)
     import = member.family.imports.create!(type: "TransactionImport", user: member)

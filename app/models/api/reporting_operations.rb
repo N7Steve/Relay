@@ -372,6 +372,7 @@ module Api::ReportingOperations
         total_return_trend: financial_json(statement.roboadvisor_total_return_trend&.as_json) }
     end
     report_envelope(period, accounts).merge(totals: financial_json(statement.totals(period: period).to_h), managed_totals: managed_totals,
+      period_return: financial_json(statement.period_return(period: period)),
       portfolio_value: financial_json(statement.portfolio_value_money), cash: financial_json(statement.cash_balance_money),
       holdings: financial_json(statement.holdings_value_money), unrealized_gains: financial_json(statement.unrealized_gains_money),
       return_trend: financial_json(statement.period_return_trend(period: period).as_json), managed_accounts: managed,
@@ -426,7 +427,8 @@ module Api::ReportingOperations
     groups = breakdown.groups(sort_by: args.fetch("sort_by", "amount"), sort_direction: args.fetch("sort_direction", "desc")).map { |row| breakdown_group_json(row) }
     totals = %w[income expense transfer].index_with { |type| groups.select { |row| row[:type] == type }.sum(BigDecimal("0")) { |row| row[:total].to_d }.to_s("F") }
     report_envelope(period, accounts).merge(groups: groups, totals: totals,
-      valuations: breakdown.valuations.map { |row| { account_id: row[:account].id, name: row[:account].name, amount: financial_json(row[:amount]) } })
+      valuations: breakdown.valuations.map { |row| { account_id: row[:account].id, name: row[:account].name, amount: financial_json(row[:amount]) } },
+      household_expenses: (household_expenses_json(period) unless args["account_ids"]))
   end
 
   # Every movement behind one row of the transactions breakdown (a category,
@@ -467,14 +469,33 @@ module Api::ReportingOperations
     # The actor's part of each household account this month; details come
     # from get_household_report.
     def household_overview(period)
-      access.accounts.visible.households.where(id: HouseholdMember.where(user_id: user.id).select(:account_id))
-        .order(:name, :id).filter_map do |record|
-          mine = record.household_report(period: period).member_for(user)
-          next unless mine
-          { account_id: record.id, account_name: record.name, currency: record.currency,
-            my_share: mine.share.round(2).to_s("F"), contributed: mine.contributed.round(2).to_s("F"),
-            withdrawn: mine.withdrawn.round(2).to_s("F"), balance: mine.balance.round(2).to_s("F") }
-        end
+      my_household_accounts.filter_map do |record|
+        mine = record.household_report(period: period).member_for(user)
+        next unless mine
+        { account_id: record.id, account_name: record.name, currency: record.currency,
+          my_share: mine.share.round(2).to_s("F"), contributed: mine.contributed.round(2).to_s("F"),
+          withdrawn: mine.withdrawn.round(2).to_s("F"), balance: mine.balance.round(2).to_s("F") }
+      end
+    end
+
+    def my_household_accounts
+      access.accounts.visible.households.where(id: HouseholdMember.where(user_id: user.id).select(:account_id)).order(:name, :id)
+    end
+
+    # The actor's share of household expenses by category, apart from the
+    # personal breakdown; nil when they belong to no household account.
+    def household_expenses_json(period)
+      expenses = Reports::HouseholdExpenses.new(family, user: user, period: period, accounts: my_household_accounts.to_a)
+      return if expenses.accounts.empty?
+
+      { total: expenses.total.to_s("F"), household_total: expenses.household_total.to_s("F"),
+        accounts: expenses.accounts.map { |record| { account_id: record.id, name: record.name } },
+        categories: expenses.rows.map do |row|
+          category = row.category || Category.uncategorized
+          { key: row.category&.id || "uncategorized", category_id: row.category&.id, name: category.name,
+            color: category.color || Category::UNCATEGORIZED_COLOR, icon: category.lucide_icon,
+            total: row.amount.to_s("F"), household_total: row.household_amount.to_s("F"), account_ids: row.account_ids }
+        end }
     end
 
     def report_period(args, max_days: 3660)

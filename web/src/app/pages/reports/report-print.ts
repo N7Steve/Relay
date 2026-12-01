@@ -216,13 +216,12 @@ const longDate = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long
               <h2>Inversiones</h2>
               <div class="metrics">
                 <div class="metric"><span>Valor de la cartera</span><strong>{{ money(inv.portfolio_value) }}</strong></div>
-                @if (inv.return_trend; as trend) {
-                  <div class="metric"><span>Rentabilidad del periodo</span><strong [class.in]="Number(trend.value.amount) > 0" [class.out]="Number(trend.value.amount) < 0">{{ signed(trend.value) }}</strong>
-                    <small>{{ trend.percent_formatted }}</small></div>
+                @if (inv.period_return ?? inv.return_trend?.value; as value) {
+                  <div class="metric"><span>Rentabilidad del periodo</span><strong [class.in]="Number(value.amount) > 0" [class.out]="Number(value.amount) < 0">{{ signed(value) }}</strong>
+                    @if (inv.return_trend; as trend) {<small>{{ trend.percent_formatted }}</small>}</div>
                 }
-                <div class="metric"><span>Ganancias latentes</span><strong>{{ signed(inv.unrealized_gains) }}</strong></div>
-                <div class="metric"><span>Aportaciones</span><strong class="in">{{ money(inv.totals.contributions) }}</strong><small>en el periodo</small></div>
-                <div class="metric"><span>Retiradas</span><strong class="out">{{ money(inv.totals.withdrawals) }}</strong><small>en el periodo</small></div>
+                <div class="metric"><span>Aportaciones</span><strong class="in">{{ money(inv.totals.contributions) }}</strong></div>
+                <div class="metric"><span>Retiradas</span><strong class="out">{{ money(inv.totals.withdrawals) }}</strong></div>
               </div>
               @if (inv.top_holdings?.length) {
                 <h3>Principales posiciones</h3>

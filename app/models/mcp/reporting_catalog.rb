@@ -35,7 +35,7 @@ class Mcp::ReportingCatalog
       c.definition("get_shared_expenses", filter, required: %w[start_date end_date], read: true,
         description: "Shared-expense balance/debt, adjusted expenses for the period, and rent income computed by Relay's native SharedExpensesCalculator."),
       c.definition("get_investment_report", filter, required: %w[start_date end_date], read: true,
-        description: "Investment statement for a period: portfolio value, cash, holdings, unrealized gains, period return trend, managed portfolio totals (value, flows, period and lifetime return), and per-account managed portfolio returns with tax treatment."),
+        description: "Investment statement for a period: portfolio value, cash, holdings, unrealized gains, period_return and its trend (market flows of traded accounts plus managed portfolio P&L), totals whose contributions and withdrawals add traded accounts' buys and sells to managed portfolios' transfers in and out, managed portfolio totals (value, flows, period and lifetime return), and per-account managed portfolio returns with tax treatment."),
       c.definition("get_net_worth", {}, read: true,
         description: "Current balance sheet snapshot in family currency: net worth, total assets, total liabilities, and their totals per account type across finance-eligible accounts."),
       c.definition("get_net_worth_series", period, required: %w[start_date end_date], read: true,
@@ -49,7 +49,7 @@ class Mcp::ReportingCatalog
         sort_direction: { type: "string", enum: Reports::TransactionsBreakdown::SORT_DIRECTIONS },
         adjust_shared_expenses: c::BOOLEAN
       ), required: %w[start_date end_date], read: true,
-        description: "Gross income, expenses and transfers to excluded accounts of a period grouped by top-level category in family currency, with subcategories, their largest entries and transaction counts, plus each managed portfolio's market movement (neither income nor expense). adjust_shared_expenses counts only the user's part of shared expenses."),
+        description: "Gross income, expenses and transfers to excluded accounts of a period grouped by top-level category in family currency, with subcategories, their largest entries and transaction counts, plus each managed portfolio's market movement (neither income nor expense). adjust_shared_expenses counts only the user's part of shared expenses. household_expenses (null when the caller belongs to no household account or account_ids is given) lists the caller's share of their household accounts' expenses by top-level category, apart from and never included in the personal groups or totals."),
       c.definition("get_transactions_breakdown_entries", filter.merge(
         group_key: { type: "string", minLength: 1, maxLength: 120, description: "The key of a get_transactions_breakdown group (a category id, uncategorized, other_investments, transfer_fallback or a transfer pair key)." },
         type: { type: "string", enum: %w[income expense transfer] },

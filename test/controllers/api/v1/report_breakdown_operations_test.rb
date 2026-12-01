@@ -51,6 +51,45 @@ class Api::V1::ReportBreakdownOperationsTest < ActionDispatch::IntegrationTest
     assert_equal [], response.parsed_body.fetch("groups")
   end
 
+  test "transactions breakdown shows the user's share of household expenses apart from personal totals" do
+    member = users(:family_member)
+    household = @user.family.accounts.create!(name: "Hipoteca", owner: @user, balance: 0, currency: "USD", accountable: Depository.new)
+    household.share_with!(member, permission: "full_control")
+    household.replace_household_members!([ { user_id: @user.id }, { user_id: member.id } ])
+
+    invoke("get_transactions_breakdown", @period)
+    assert_response :success, response.body
+    personal = response.parsed_body
+    assert_equal({ "total" => "0.0", "household_total" => "0.0", "accounts" => [ { "account_id" => household.id, "name" => "Hipoteca" } ], "categories" => [] },
+      personal.fetch("household_expenses"))
+
+    household.entries.create!(name: "Groceries", date: Date.current, amount: "90", currency: "USD", entryable: Transaction.new(category: categories(:food_and_drink)))
+    household.entries.create!(name: "Fee", date: Date.current, amount: "30", currency: "USD", entryable: Transaction.new)
+
+    invoke("get_transactions_breakdown", @period)
+    assert_response :success, response.body
+    body = response.parsed_body
+    assert_equal personal.fetch("totals"), body.fetch("totals")
+    assert_equal personal.fetch("groups"), body.fetch("groups")
+    household_expenses = body.fetch("household_expenses")
+    assert_equal "60.0", household_expenses.fetch("total")
+    assert_equal "120.0", household_expenses.fetch("household_total")
+    food, other = household_expenses.fetch("categories")
+    assert_equal [ categories(:food_and_drink).id, categories(:food_and_drink).name, "45.0", "90.0", [ household.id ] ],
+      food.values_at("category_id", "name", "total", "household_total", "account_ids")
+    assert_equal [ "uncategorized", nil, "15.0" ], other.values_at("key", "category_id", "total")
+
+    invoke("get_transactions_breakdown", @period.merge(account_ids: [ @account.id ]))
+    assert_response :success, response.body
+    assert_nil response.parsed_body["household_expenses"]
+  end
+
+  test "transactions breakdown has no household block outside households" do
+    invoke("get_transactions_breakdown", @period)
+    assert_response :success, response.body
+    assert_nil response.parsed_body.fetch("household_expenses")
+  end
+
   test "transactions breakdown export returns the monthly category CSV" do
     @account.entries.create!(name: "=Groceries", date: Date.current, amount: "45", currency: "USD", entryable: Transaction.new(category: categories(:food_and_drink)))
 

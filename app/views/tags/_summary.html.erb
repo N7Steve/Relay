@@ -1,5 +1,5 @@
 <%# locals: (transaction:, variant: :desktop, editable: true) %>
-<% tags = transaction.tags.sort_by { |tag| [ tag.name.downcase, tag.id ] } %>
+<% tags = transaction.visible_tags.sort_by { |tag| [ tag.name.downcase, tag.id ] } %>
 
 <%# Several tags render both as full pills and as the compact summary;
     the tag-fit controller shows the pills whenever they all fit the

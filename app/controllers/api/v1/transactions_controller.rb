@@ -337,8 +337,9 @@ class Api::V1::TransactionsController < Api::V1::BaseController
       end
 
       # Tag filtering
+      # Only the caller's own tags can filter: other members' tags stay private.
       if params[:tag_ids].present?
-        tag_ids = Array(params[:tag_ids])
+        tag_ids = current_resource_owner.family.personal_tags_for(current_resource_owner).where(id: Array(params[:tag_ids])).select(:id)
         query = query.where(
           id: query.joins(:tags).where(tags: { id: tag_ids }).distinct.select(:id)
         )

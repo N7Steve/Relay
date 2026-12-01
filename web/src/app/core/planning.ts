@@ -23,6 +23,7 @@ export interface ScheduledPayment {
   account_id: string;
   target_account_id: string | null;
   category_id: string | null;
+  merchant_id?: string | null;
   frequency: string;
   payment_type: PaymentType;
   next_run_date: string | null;

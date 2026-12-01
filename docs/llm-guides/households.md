@@ -25,11 +25,21 @@ who shares it and by what weight; permissions stay in `AccountShare`.
 
 ## Common fund status
 
-Each member may have an agreed `monthly_contribution`. The report's
-`common_fund_status` compares the member's common contributions of the period
-with `monthly_contribution × months`; without an agreed amount the target is
-what matches the member who put in most (by weight). The household page shows
-contributed / pending per member for the selected month.
+There is no agreed monthly amount (months vary; `household_members.monthly_contribution`
+is ignored by the model and no longer exposed). The report's
+`common_fund_status` compares each member's common contributions of the
+period with what matches the member who put in most, by weight
+(`common_fund_shortfalls`); `ahead` is how far that member leads the next one
+(`common_fund_leads`).
+
+The household page uses the global position: `get_household_overview`
+returns `lifetime` members (from `Dashboard#lifetime_report`, since the
+account's first movement) with `contributed_common`, `shortfall` and `ahead`.
+If one member has put in 10.200 and the others 10.000, the others are missing
+200 and the first is 200 ahead. `contribution_months`
+(`Dashboard#contribution_months`) charts each member's common contributions
+per month in the account currency, for the twelve months up to the selected
+month or since the first contribution.
 
 ## Net worth and reports
 
@@ -42,5 +52,8 @@ contributed / pending per member for the selected month.
   (`Account.excluding_households_of`): other members' contributions are never
   the user's income, and the user's contributions are transfers between their
   own finances. `get_activity_report` returns `household_share` (the user's
-  share of household expenses) and adds it to expenses with
-  `include_household_share`.
+  share of household expenses) and adds it to expenses only with
+  `include_household_share` (Relay web never does: personal expenses and
+  savings stay personal). `get_transactions_breakdown` returns
+  `household_expenses` (`Reports::HouseholdExpenses`): the user's share of the
+  household expenses by category, shown apart as «Gastos del hogar».

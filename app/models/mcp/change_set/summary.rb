@@ -19,7 +19,7 @@ class Mcp::ChangeSet::Summary
         [ entry.entryable_id, { account_id: entry.account_id, amount: entry.amount, currency: entry.currency,
           snapshot: entry.attributes.slice(*Mcp::Catalog::TRANSACTION.keys.map(&:to_s)).merge(
             entry.transaction.attributes.slice(*Mcp::Catalog::TRANSACTION.keys.map(&:to_s)),
-            "tag_ids" => entry.transaction.tag_ids, "account_id" => entry.account_id) } ]
+            "tag_ids" => entry.transaction.visible_tag_ids(actor), "account_id" => entry.account_id) } ]
       end
     @schedules = load_schedules(actor)
     @labels = {
@@ -165,7 +165,7 @@ class Mcp::ChangeSet::Summary
       occurrences = ScheduledPaymentEntry.where(scheduled_payment_id: schedules.map(&:id), id: occurrence_ids).to_h { |row| [ row.id, row ] }
       schedules.to_h do |record|
         amount = record.amount&.to_d&.to_s("F")
-        [ record.id, { snapshot: record.attributes.slice(*SCHEDULE_FIELDS).merge("amount" => amount, "tag_ids" => record.tag_ids,
+        [ record.id, { snapshot: record.attributes.slice(*SCHEDULE_FIELDS).merge("amount" => amount, "tag_ids" => record.visible_tag_ids(actor),
           "start_date" => record.start_date&.iso8601, "end_date" => record.end_date&.iso8601),
           occurrences: occurrences.values.select { |row| row.scheduled_payment_id == record.id } } ]
       end

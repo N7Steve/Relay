@@ -118,6 +118,22 @@ class Api::V1::ReportingOperationsTest < ActionDispatch::IntegrationTest
     assert_equal 1000, response.parsed_body.dig("managed_totals", "portfolio_value", "amount").to_d
   end
 
+  test "investment report top figures include managed portfolio returns and flows" do
+    user = users(:empty)
+    @key.update!(user: user)
+    portfolio = user.family.accounts.create!(name: "Managed", balance: 9000, currency: "USD", accountable: Investment.new(subtype: "roboadvisor"))
+    portfolio.entries.create!(name: "Contribution", date: Date.current, amount: -500, currency: "USD", entryable: Transaction.new(kind: "investment_contribution"))
+    Investment::RoboadvisorPerformance.any_instance.stubs(:profit_loss_for).returns(BigDecimal("-1046.63"))
+
+    invoke("get_investment_report", @period)
+    assert_response :success, response.body
+    body = response.parsed_body
+    assert_equal "-1046.63", body.dig("period_return", "amount")
+    assert_equal body.dig("managed_totals", "period_return"), body.fetch("period_return")
+    assert_equal "500.0", body.dig("totals", "contributions", "amount")
+    assert_equal body.dig("managed_totals", "period_contributions"), body.dig("totals", "contributions")
+  end
+
   test "CSV is bounded paginated and keeps original signed denominations" do
     entry = accounts(:depository).entries.create!(name: "=unsafe", date: Date.current, amount: "-25.75", currency: "USD", entryable: Transaction.new)
     invoke("export_transactions", @period.merge(search: "=unsafe", per_page: 1))

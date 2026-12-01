@@ -717,6 +717,24 @@ class TransfersControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ tag.id ], transfer.inflow_transaction.tag_ids
   end
 
+  test "updating transfer tags keeps and hides another members tags" do
+    transfer = transfers(:one)
+    member = users(:family_member)
+    theirs = member.tags.create!(family: member.family, name: "Member private transfer tag")
+    legs = [ transfer.outflow_transaction, transfer.inflow_transaction ]
+    legs.each { |transaction| transaction.tags = [ theirs ] }
+
+    get transfer_url(transfer)
+    assert_response :success
+    assert_not_includes response.body, theirs.name
+
+    patch tags_transfer_url(transfer), params: { tag_ids: [ tags(:one).id ] }, as: :json
+
+    assert_response :success
+    assert_equal [ tags(:one).id ], JSON.parse(response.body)["tag_ids"]
+    legs.each { |transaction| assert_equal [ tags(:one).id, theirs.id ].sort, transaction.reload.tag_ids.sort }
+  end
+
   test "can update transfer tags on both sides" do
     transfer = transfers(:one)
     tag = tags(:one)

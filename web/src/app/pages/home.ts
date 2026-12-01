@@ -56,6 +56,8 @@ interface Upcoming {
   frequency: string;
   amount: string;
   overdue: boolean;
+  merchantId: string | null;
+  categoryId: string | null;
 }
 
 /** Upcoming open agenda items from `today`, oldest first (overdue ones included). */
@@ -82,8 +84,15 @@ export function upcomingItems(
         frequency: FREQUENCY_LABELS[payment?.frequency ?? ''] ?? '',
         amount: formatMoney(signed, occurrence.currency, { sign: type !== 'transfer' }),
         overdue: occurrence.scheduled_date < today,
+        merchantId: payment?.merchant_id ?? null,
+        categoryId: payment?.category_id ?? null,
       };
     });
+}
+
+/** A cash income or expense, not a valuation of a portfolio or interest posted by a loan. */
+export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_operation' | 'transfer'>): boolean {
+  return !transaction.transfer && !transaction.native_operation && !['investment_value_adjustment', 'loan_interest'].includes(transaction.kind);
 }
 
 @Component({
@@ -160,11 +169,6 @@ export function upcomingItems(
                 (click)="range.set(option.value)">{{ option.label }}</button>
             }
           </div>
-          @if (finance.balanceSheet(); as sheet) {
-            <dl class="sheet-totals">
-              <div><dt>Activos</dt><dd class="privacy-sensitive">{{ money(sheet.assets) }}</dd></div>
-            </dl>
-          }
         </div>
       </div>
       @if (series(); as data) {
@@ -311,6 +315,13 @@ export function upcomingItems(
                 <span class="home-date" [class.home-date--overdue]="item.overdue">
                   <strong>{{ dayNumber(item.date) }}</strong><small>{{ monthShort(item.date) }}</small>
                 </span>
+                @if (upcomingLook(item); as look) {
+                  @if (look.logo) {
+                    <img class="home-up-avatar home-up-logo" [src]="look.logo" alt="" loading="lazy" />
+                  } @else {
+                    <span class="home-up-avatar" [style.--tone]="look.color" aria-hidden="true"><relay-icon [name]="look.icon" /></span>
+                  }
+                }
                 <span class="home-upcoming-text">
                   <span class="truncate">{{ item.title }}</span>
                   <small class="muted">{{ item.overdue ? 'Vencido' : relative(item.date) }}{{ item.frequency ? ' · ' + item.frequency : '' }}</small>
@@ -529,6 +540,14 @@ export function upcomingItems(
       border-top: 1px solid var(--divider);
     }
     .home-upcoming li:first-child, .home-list li:first-child { border-top: 0; }
+    .home-upcoming li { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+    .home-up-avatar {
+      --tone: var(--text-secondary);
+      display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px;
+      color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent);
+    }
+    .home-up-avatar .icon { width: 15px; height: 15px; }
+    .home-up-logo { object-fit: cover; background-color: var(--color-white); }
     .home-date {
       display: flex; flex-direction: column; align-items: center; justify-content: center; width: 40px; height: 40px;
       border-radius: 10px; line-height: 1; background-color: var(--color-surface-inset);
@@ -762,6 +781,19 @@ export class HomePage {
     return dayLabel(date);
   }
 
+  /** Avatar of an upcoming item, as transaction rows: transfer, merchant logo, then category. */
+  protected upcomingLook(item: Upcoming): { logo: string | null; icon: string; color: string } {
+    if (item.type === 'transfer') return { logo: null, icon: 'arrow-right-left', color: '#444CE7' };
+    const merchant = item.merchantId ? this.tx.merchants().find((row) => row.id === item.merchantId) : undefined;
+    if (merchant?.logo_url) return { logo: merchant.logo_url, icon: 'store', color: '#737373' };
+    const category = item.categoryId ? this.tx.categories().find((row) => row.id === item.categoryId) : undefined;
+    if (category) return { logo: null, icon: category.icon || 'shapes', color: category.color || '#737373' };
+    if (merchant) return { logo: null, icon: 'store', color: '#737373' };
+    return item.type === 'income'
+      ? { logo: null, icon: 'arrow-down-left', color: 'var(--amount-in)' }
+      : { logo: null, icon: 'receipt', color: 'var(--amount-out)' };
+  }
+
   protected dayNumber(date: string): string {
     return String(Number(date.slice(8, 10)));
   }
@@ -816,7 +848,9 @@ export class HomePage {
 
   private async loadRecent(): Promise<void> {
     try {
-      this.recent.set((await this.tx.list({}, 1)).items.slice(0, 8));
+      // Only real income and expenses: no transfers, market valuations or posted loan interest.
+      const page = await this.tx.list({ types: ['expense', 'income'] }, 1, 30);
+      this.recent.set(page.items.filter((item) => isRealMovement(item)).slice(0, 8));
     } catch {
       /* optional widget */
     }

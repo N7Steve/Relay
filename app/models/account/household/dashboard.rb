@@ -52,6 +52,39 @@ class Account::Household::Dashboard
     account.household_report(period: Period.custom(start_date: first_date, end_date: today))
   end
 
+  CHART_MONTHS = 12
+
+  # Each member's common fund contributions per month, in the account
+  # currency, for the twelve months up to the selected one (or since the first
+  # contribution): [{ month: Date, members: { user_id => BigDecimal } }].
+  def contribution_months
+    last = [ period.end_date, Date.current ].min.beginning_of_month
+    scope = account.household_contributions.where(purpose: "common").joins(inflow_transaction: :entry).where(entries: { excluded: false })
+    first = scope.where(entries: { date: ..last.end_of_month }).minimum("entries.date")
+    return [] unless first
+
+    start = [ first.beginning_of_month, last << (CHART_MONTHS - 1) ].max
+    member_ids = account.household_members.map(&:user_id)
+    months = {}
+    month = start
+    while month <= last
+      months[month] = member_ids.index_with { 0.to_d }
+      month = month.next_month
+    end
+
+    scope.where(entries: { date: start..last.end_of_month })
+      .group(Arel.sql("DATE_TRUNC('month', entries.date)::date"), :contributor_id, "entries.currency").sum("entries.amount")
+      .each do |(bucket, contributor_id, entry_currency), amount|
+        totals = months[bucket.to_date]
+        next unless totals&.key?(contributor_id)
+
+        money = Money.new(-amount, entry_currency)
+        money = money.exchange_to(account.currency, date: [ bucket.to_date.end_of_month, Date.current ].min) unless entry_currency == account.currency
+        totals[contributor_id] += money.amount
+      end
+    months.map { |date, totals| { month: date, members: totals } }
+  end
+
   def adjustments
     account.entries.where(entryable_type: "Transaction", date: period.start_date..period.end_date)
       .excluding_split_parents.where(entryable_id: Transaction.where(household_adjustment: true).select(:id))

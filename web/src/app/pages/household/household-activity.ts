@@ -19,9 +19,10 @@ import { Icon } from '../../shared/icon';
 import { ConfirmDialog } from '../settings/confirm-dialog';
 
 /**
- * Classic households/_activity (second half): the month's contributions, the
- * inflows still to classify and the household adjustments, with the classic
- * write actions (record, edit, remove, record all suggested).
+ * Classic households/_activity (second half): the inflows still to classify,
+ * the month's contributions (a collapsed detail; the chart above shows them)
+ * and the household adjustments, with the classic write actions (record,
+ * edit, remove, record all suggested).
  */
 @Component({
   selector: 'relay-household-activity',
@@ -33,8 +34,22 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
     .items { display: flex; flex-direction: column; gap: 8px; }
     .item { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 12px; background-color: var(--color-surface-inset); }
     .summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; }
-    button.summary { cursor: pointer; }
+    button.summary { padding: 0; border: 0; font: inherit; color: inherit; background: none; cursor: pointer; }
     .summary-text { display: flex; flex-direction: column; min-width: 0; font-size: 14px; }
+    /* Detalle de aportaciones: closed by default, compact rows with dividers. */
+    .detail { gap: 0; padding: 0; overflow: hidden; }
+    .detail-toggle { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border: 0; font: inherit; color: inherit;
+      text-align: left; background: none; cursor: pointer; }
+    .detail-toggle:hover { background-color: var(--color-surface-hover); }
+    .detail-toggle .detail-title { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+    .detail-toggle .icon { color: var(--text-secondary); }
+    .detail-toggle[aria-expanded='true'] .detail-caret { transform: rotate(180deg); }
+    .detail-body { display: flex; flex-direction: column; padding: 4px 16px 12px; border-top: 1px solid var(--border-secondary); }
+    .row { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; border-top: 1px solid var(--divider); }
+    .row:first-child { border-top: 0; }
+    .row .summary { padding: 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 8px; }
+    .row button.summary:hover { background-color: var(--color-surface-hover); }
+    .row form { padding: 12px; margin-bottom: 8px; border-radius: 12px; background-color: var(--color-surface-inset); }
     .summary-text strong { font-weight: var(--font-weight-medium); }
     .summary-end { display: flex; align-items: center; gap: 8px; }
     .summary-end .icon { color: var(--text-secondary); transition: transform 150ms ease; }
@@ -50,78 +65,6 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
     @if (error(); as message) {
       <p class="alert alert--error" role="alert">{{ message }}</p>
     }
-
-    <section class="card">
-      <header>
-        <h3>Aportaciones</h3>
-        <p class="muted small">Aportaciones normalizadas de este mes.@if (canWrite()) { Abre una para cambiar su destino o añadir notas.}</p>
-      </header>
-      @if (contributions(); as rows) {
-        <div class="items">
-          @for (row of rows; track row.id) {
-            <div class="item">
-              @if (canWrite()) {
-                <button type="button" class="summary" [attr.aria-expanded]="open() === row.transaction_id" (click)="toggle(row)">
-                  <ng-container *ngTemplateOutlet="summary; context: { $implicit: row }" />
-                </button>
-              } @else {
-                <div class="summary"><ng-container *ngTemplateOutlet="summary; context: { $implicit: row }" /></div>
-              }
-              @if (open() === row.transaction_id && drafts()[row.transaction_id]; as draft) {
-                <form class="motion-expand" animate.leave="motion-collapse" (ngSubmit)="save(row.transaction_id)">
-                  <div class="grid">
-                    <label class="form-field">
-                      <span class="form-field__label">Aportante</span>
-                      <select class="form-field__input" name="contributor" required [ngModel]="draft.contributor_id"
-                        (ngModelChange)="edit(row.transaction_id, { contributor_id: $event })">
-                        @for (member of members(); track member.user_id) {
-                          <option [value]="member.user_id">{{ member.name }}</option>
-                        }
-                      </select>
-                    </label>
-                    <label class="form-field">
-                      <span class="form-field__label">Destino</span>
-                      <select class="form-field__input" name="purpose" [ngModel]="draft.purpose" (ngModelChange)="edit(row.transaction_id, { purpose: $event })">
-                        @for (purpose of purposes; track purpose.value) {
-                          <option [value]="purpose.value">{{ purpose.label }}</option>
-                        }
-                      </select>
-                    </label>
-                  </div>
-                  @if (draft.purpose === 'specific') {
-                    <label class="form-field">
-                      <span class="form-field__label">Gasto financiado</span>
-                      <select class="form-field__input" name="funded" [ngModel]="draft.funded_transaction_id ?? ''"
-                        (ngModelChange)="edit(row.transaction_id, { funded_transaction_id: $event || null })">
-                        <option value="">Ninguno</option>
-                        @for (expense of funding(draft.funded_transaction_id); track expense.transaction_id) {
-                          <option [value]="expense.transaction_id">{{ expenseLabel(expense) }}</option>
-                        }
-                      </select>
-                    </label>
-                  }
-                  <label class="form-field">
-                    <span class="form-field__label">Notas</span>
-                    <input class="form-field__input" name="notes" maxlength="2000" autocomplete="off" [ngModel]="draft.notes"
-                      (ngModelChange)="edit(row.transaction_id, { notes: $event })" />
-                  </label>
-                  <div class="actions">
-                    <button type="button" class="button button--secondary" [disabled]="busy()" (click)="removing.set(row)">
-                      <relay-icon name="undo-2" />Quitar aportación
-                    </button>
-                    <button type="submit" class="button button--primary" [disabled]="busy() || !draft.contributor_id">Guardar</button>
-                  </div>
-                </form>
-              }
-            </div>
-          } @empty {
-            <p class="muted small">No hay aportaciones este mes.</p>
-          }
-        </div>
-      } @else {
-        <div class="items"><p class="skeleton skeleton-item"></p><p class="skeleton skeleton-item"></p></div>
-      }
-    </section>
 
     @if (candidates()?.length) {
       <section class="card">
@@ -179,6 +122,93 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
         </div>
       </section>
     }
+
+    <section class="card detail">
+      <button type="button" class="detail-toggle" [attr.aria-expanded]="detailOpen()" aria-controls="household-contribution-detail"
+        (click)="detailOpen.set(!detailOpen())">
+        <span class="detail-title">
+          <h3>Detalle de aportaciones</h3>
+          <span class="muted small">
+            @if (contributions(); as rows) {
+              {{ rows.length === 1 ? '1 aportación' : rows.length + ' aportaciones' }} este mes@if (canWrite() && rows.length) { · abre una para cambiar su destino o añadir notas}
+            } @else {
+              Cargando…
+            }
+          </span>
+        </span>
+        @if (total(); as amount) {
+          <span class="amount amount--income privacy-sensitive">{{ amount }}</span>
+        }
+        <relay-icon name="chevron-down" class="detail-caret" />
+      </button>
+      @if (detailOpen()) {
+        <div id="household-contribution-detail" class="detail-body motion-expand" animate.leave="motion-collapse">
+          @if (contributions(); as rows) {
+            @for (row of rows; track row.id) {
+              <div class="row">
+                @if (canWrite()) {
+                  <button type="button" class="summary" [attr.aria-expanded]="open() === row.transaction_id" (click)="toggle(row)">
+                    <ng-container *ngTemplateOutlet="summary; context: { $implicit: row }" />
+                  </button>
+                } @else {
+                  <div class="summary"><ng-container *ngTemplateOutlet="summary; context: { $implicit: row }" /></div>
+                }
+                @if (open() === row.transaction_id && drafts()[row.transaction_id]; as draft) {
+                  <form class="motion-expand" animate.leave="motion-collapse" (ngSubmit)="save(row.transaction_id)">
+                    <div class="grid">
+                      <label class="form-field">
+                        <span class="form-field__label">Aportante</span>
+                        <select class="form-field__input" name="contributor" required [ngModel]="draft.contributor_id"
+                          (ngModelChange)="edit(row.transaction_id, { contributor_id: $event })">
+                          @for (member of members(); track member.user_id) {
+                            <option [value]="member.user_id">{{ member.name }}</option>
+                          }
+                        </select>
+                      </label>
+                      <label class="form-field">
+                        <span class="form-field__label">Destino</span>
+                        <select class="form-field__input" name="purpose" [ngModel]="draft.purpose" (ngModelChange)="edit(row.transaction_id, { purpose: $event })">
+                          @for (purpose of purposes; track purpose.value) {
+                            <option [value]="purpose.value">{{ purpose.label }}</option>
+                          }
+                        </select>
+                      </label>
+                    </div>
+                    @if (draft.purpose === 'specific') {
+                      <label class="form-field">
+                        <span class="form-field__label">Gasto financiado</span>
+                        <select class="form-field__input" name="funded" [ngModel]="draft.funded_transaction_id ?? ''"
+                          (ngModelChange)="edit(row.transaction_id, { funded_transaction_id: $event || null })">
+                          <option value="">Ninguno</option>
+                          @for (expense of funding(draft.funded_transaction_id); track expense.transaction_id) {
+                            <option [value]="expense.transaction_id">{{ expenseLabel(expense) }}</option>
+                          }
+                        </select>
+                      </label>
+                    }
+                    <label class="form-field">
+                      <span class="form-field__label">Notas</span>
+                      <input class="form-field__input" name="notes" maxlength="2000" autocomplete="off" [ngModel]="draft.notes"
+                        (ngModelChange)="edit(row.transaction_id, { notes: $event })" />
+                    </label>
+                    <div class="actions">
+                      <button type="button" class="button button--secondary" [disabled]="busy()" (click)="removing.set(row)">
+                        <relay-icon name="undo-2" />Quitar aportación
+                      </button>
+                      <button type="submit" class="button button--primary" [disabled]="busy() || !draft.contributor_id">Guardar</button>
+                    </div>
+                  </form>
+                }
+              </div>
+            } @empty {
+              <p class="muted small">No hay aportaciones este mes.</p>
+            }
+          } @else {
+            <div class="items"><p class="skeleton skeleton-item"></p><p class="skeleton skeleton-item"></p></div>
+          }
+        </div>
+      }
+    </section>
 
     <section class="card">
       <header>
@@ -248,6 +278,17 @@ export class HouseholdActivity {
 
   protected readonly purposes = (Object.keys(PURPOSE_LABELS) as ContributionPurpose[]).map((value) => ({ value, label: PURPOSE_LABELS[value] }));
   protected readonly open = signal<string | null>(null);
+  /** «Detalle de aportaciones» starts closed: the chart above already shows them. */
+  protected readonly detailOpen = signal(false);
+  /** The month's contributions added up, when they share one currency. */
+  protected readonly total = computed(() => {
+    const rows = this.contributions() ?? [];
+    const currencies = new Set(rows.map((row) => row.currency));
+    if (!rows.length || currencies.size !== 1) return null;
+    const currency = rows[0].currency;
+    const units = minorUnits(currency);
+    return formatMoney(rows.reduce((sum, row) => sum + toCents(row.amount, units), 0), currency);
+  });
   protected readonly removing = signal<HouseholdContribution | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);

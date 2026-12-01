@@ -81,11 +81,13 @@ class Api::DailyOperations
     scope = scope.where("entries.amount < 0") if args["type"] == "income"
     scope = scope.where("entries.amount > 0") if args["type"] == "expense"
     scope = scope.where(transactions: { category_id: nil }).where(Transaction::WITHOUT_HOUSEHOLD_CONTRIBUTION_SQL) if args["uncategorized"]
-    scope = scope.where.not(entryable_id: Tagging.where(taggable_type: "Transaction").select(:taggable_id)) if args["untagged"]
+    # Tags are personal: untagged and tag filters only consider the caller's own tags.
+    personal_taggings = Tagging.where(taggable_type: "Transaction", tag_id: family.personal_tags_for(user).select(:id))
+    scope = scope.where.not(entryable_id: personal_taggings.select(:taggable_id)) if args["untagged"]
     %w[category_id merchant_id kind forecast_behavior shared_expense household_adjustment].each do |field|
       scope = scope.where(transactions: { field => args[field] }) if args.key?(field)
     end
-    scope = scope.where(entryable_id: Tagging.where(tag_id: args["tag_ids"], taggable_type: "Transaction").select(:taggable_id)) if args["tag_ids"]
+    scope = scope.where(entryable_id: personal_taggings.where(tag_id: args["tag_ids"]).select(:taggable_id)) if args["tag_ids"]
     paginate(scope.order(date: :desc, id: :desc).includes(:account, entryable: [
       :category, :merchant, :tags, :recorded_household_contribution,
       { transfer_as_outflow: { inflow_transaction: :recorded_household_contribution } }
@@ -301,7 +303,7 @@ class Api::DailyOperations
     create_transaction(source.attributes.slice("name", "currency", "notes").merge(
       "account_id" => source.account_id, "amount" => source.amount.to_s("F"), "date" => args.fetch("date"),
       "category_id" => source.transaction.category_id, "merchant_id" => source.transaction.merchant_id,
-      "tag_ids" => source.transaction.tag_ids, "shared_expense" => source.transaction.shared_expense))
+      "tag_ids" => source.transaction.visible_tag_ids(user), "shared_expense" => source.transaction.shared_expense))
   end
 
   def convert_transaction_to_trade(args)
@@ -618,7 +620,7 @@ class Api::DailyOperations
 
     def entry_json(entry)
       tx = entry.transaction
-      tags = tx.tags.to_a
+      tags = tx.visible_tags(user)
       entry.as_json(only: %w[id name date currency notes excluded import_protected parent_entry_id]).merge(
         "transaction_id" => entry.entryable_id, "account_id" => entry.account_id,
         "account_name" => entry.account&.name,

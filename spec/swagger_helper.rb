@@ -1564,6 +1564,7 @@ RSpec.configure do |config|
               merchant: { '$ref' => '#/components/schemas/Merchant', nullable: true },
               tags: {
                 type: :array,
+                description: "Only the caller's own tags; other members' tags on the movement stay private.",
                 items: { '$ref' => '#/components/schemas/Tag' }
               },
               transfer: { '$ref' => '#/components/schemas/Transfer', nullable: true },

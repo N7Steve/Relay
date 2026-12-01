@@ -113,6 +113,16 @@ export function groupAccounts(accounts: readonly Account[]): AccountGroup[] {
  * (such as a mortgage) do not count. Only the family currency is summed; the
  * server converts other currencies for the balance sheet.
  */
+/**
+ * Sidebar total of a group: every account (debts left out of net worth included, such as a
+ * mortgage), each counting the user's share of a household account.
+ */
+export function groupDisplayTotal(group: AccountGroup, currency: string): number {
+  return group.accounts
+    .filter((account) => account.currency === currency)
+    .reduce((sum, account) => sum + Math.round(account.balance_cents * (account.finance_share ?? 1)), 0);
+}
+
 export function groupTotal(group: AccountGroup, currency: string): number {
   return group.accounts
     .filter((account) => !account.excluded_from_net_worth && account.currency === currency)

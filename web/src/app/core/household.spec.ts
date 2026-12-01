@@ -1,6 +1,15 @@
 import type { Account } from './finance';
 import { type FamilyAccounts, familyGroups } from './family';
-import { type HouseholdSetup, type MemberRow, fundingOptions, memberRows, membersError, monthlyAmount, sharePercents } from './household';
+import {
+  type HouseholdSetup,
+  type MemberRow,
+  contributionChart,
+  fundPositions,
+  fundingOptions,
+  memberRows,
+  membersError,
+  sharePercents,
+} from './household';
 
 function setup(overrides: Partial<HouseholdSetup> = {}): HouseholdSetup {
   return {
@@ -23,15 +32,15 @@ function setup(overrides: Partial<HouseholdSetup> = {}): HouseholdSetup {
 }
 
 function row(user_id: string, selected: boolean, weight = 1): MemberRow {
-  return { user_id, name: user_id, selected, weight, monthly: '' };
+  return { user_id, name: user_id, selected, weight };
 }
 
 describe('memberRows', () => {
   it('lists every eligible user, selected with their weight when already a member', () => {
     expect(memberRows(setup())).toEqual([
-      { user_id: 'ana', name: 'Ana', selected: true, weight: 1, monthly: '' },
-      { user_id: 'bea', name: 'Bea', selected: true, weight: 2, monthly: '' },
-      { user_id: 'carla', name: 'Carla', selected: false, weight: 1, monthly: '' },
+      { user_id: 'ana', name: 'Ana', selected: true, weight: 1 },
+      { user_id: 'bea', name: 'Bea', selected: true, weight: 2 },
+      { user_id: 'carla', name: 'Carla', selected: false, weight: 1 },
     ]);
   });
 });
@@ -98,12 +107,64 @@ describe('familyGroups', () => {
   });
 });
 
-describe('monthlyAmount', () => {
-  it('reads Spanish and plain amounts', () => {
-    expect(monthlyAmount('200')).toBe('200');
-    expect(monthlyAmount('200,50 €')).toBe('200.5');
-    expect(monthlyAmount('1.000')).toBe('1000');
-    expect(monthlyAmount('-5')).toBeNull();
-    expect(monthlyAmount('abc')).toBeNull();
+describe('fundPositions', () => {
+  const lifetime = [
+    { user_id: 'dani', name: 'Daniel', contributed: '10300', contributed_common: '10200', withdrawn: '0', shortfall: '0', ahead: '200' },
+    { user_id: 'ana', name: 'Ana', contributed: '10000', contributed_common: '10000', withdrawn: '0', shortfall: '200', ahead: '0' },
+    { user_id: 'bea', name: 'bea', contributed: '10000', withdrawn: '0', shortfall: '0', ahead: '0' },
+  ];
+
+  it('reads the global position of each member in the common fund', () => {
+    const [dani, ana, bea] = fundPositions(lifetime, 'EUR');
+    expect(dani.state).toBe('ahead');
+    expect(dani.status).toContain('adelantado');
+    expect(dani.status).toContain('200');
+    expect(dani.contributed).toBe('10200');
+    expect(dani.progress).toBe(100);
+    expect(ana.state).toBe('pending');
+    expect(ana.status).toMatch(/^Faltan 200/);
+    expect(ana.progress).toBeCloseTo(98.04, 1);
+    expect(bea.state).toBe('done');
+    expect(bea.status).toBe('Al día');
+    expect(bea.initial).toBe('B');
+  });
+
+  it('gives each member a fixed colour by position', () => {
+    expect(fundPositions(lifetime, 'EUR').map((member) => member.color)).toEqual([
+      'var(--color-blue-500)',
+      'var(--color-orange-500)',
+      'var(--color-violet-500)',
+    ]);
+  });
+});
+
+describe('contributionChart', () => {
+  const members = [
+    { user_id: 'ana', name: 'Ana' },
+    { user_id: 'bea', name: 'Bea' },
+  ];
+
+  it('groups each month by member on round gridlines', () => {
+    const chart = contributionChart(
+      [
+        { month: '2025-12-01', members: { ana: '200.0', bea: '0.0' } },
+        { month: '2026-01-01', members: { ana: '850.0', bea: '425.5' } },
+      ],
+      members,
+    );
+    expect(chart.ticks.map((tick) => tick.value)).toEqual([0, 500, 1000]);
+    expect(chart.ticks.at(-1)?.percent).toBe(100);
+    expect(chart.columns.map((column) => column.label)).toEqual(['dic 25', 'ene 26']);
+    expect(chart.columns[1].total).toBeCloseTo(1275.5);
+    expect(chart.columns[1].bars.map((bar) => bar.user_id)).toEqual(['ana', 'bea']);
+    expect(chart.columns[1].bars[0].percent).toBeCloseTo(85);
+    expect(chart.columns[1].bars[1].percent).toBeCloseTo(42.55);
+    expect(chart.columns[0].bars[1]).toEqual(expect.objectContaining({ amount: 0, percent: 0, color: 'var(--color-orange-500)' }));
+  });
+
+  it('has no scale without contributions', () => {
+    const chart = contributionChart([{ month: '2026-11-01', members: {} }], members);
+    expect(chart.ticks).toEqual([]);
+    expect(chart.columns[0].bars.every((bar) => bar.percent === 0)).toBe(true);
   });
 });

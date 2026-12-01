@@ -3,6 +3,9 @@ class Current < ActiveSupport::CurrentAttributes
 
   attribute :session
   attribute :latest_sync_by_syncable, :latest_completed_sync_by_syncable, :syncing_by_syncable
+  # Lets rules add the tags they were configured with whoever applies them;
+  # see PersonallyTaggable#tag_ids=.
+  attribute :unrestricted_tagging
 
   delegate :family, to: :user, allow_nil: true
 

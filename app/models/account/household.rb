@@ -84,9 +84,7 @@ module Account::Household
       household_members.where(user_id: removed_ids).destroy_all
       rows.each do |row|
         member = household_members.find_or_initialize_by(user_id: row[:user_id])
-        attributes = { share_weight: row[:share_weight] || 1 }
-        attributes[:monthly_contribution] = row[:monthly_contribution].presence if row.key?(:monthly_contribution)
-        member.update!(attributes)
+        member.update!(share_weight: row[:share_weight] || 1)
       end
       household_members.reset
     end

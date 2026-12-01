@@ -149,7 +149,7 @@ class TransfersController < ApplicationController
       end
     end
 
-    render json: { tag_ids: @transfer.outflow_transaction.reload.tag_ids }
+    render json: { tag_ids: @transfer.outflow_transaction.reload.visible_tag_ids }
   end
 
   def destroy
@@ -250,7 +250,7 @@ class TransfersController < ApplicationController
         amount: duplicate_source.outflow_transaction.entry.amount.abs,
         name: duplicate_source.name,
         category_id: duplicate_source.outflow_transaction.category_id,
-        tag_ids: duplicate_source.outflow_transaction.tag_ids
+        tag_ids: duplicate_source.outflow_transaction.visible_tag_ids
       )
     end
 
