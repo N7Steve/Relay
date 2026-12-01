@@ -577,6 +577,11 @@ textarea {
 .side-trend[data-tone='negative'] {
   color: var(--color-destructive);
 }
+.side-share {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-subdued);
+}
 .side-family {
   margin-top: 16px;
   padding-top: 16px;
@@ -3224,6 +3229,11 @@ a.txd-route-account:hover {
   flex-direction: column;
   align-items: stretch;
   cursor: default;
+}
+/* A switch row nested in a stacked option (no second divider). */
+.txd-option--flat {
+  padding: 0;
+  border-top: 0;
 }
 .txd-option-text {
   display: flex;

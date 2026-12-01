@@ -245,6 +245,7 @@
         "create_transfer",
         "delete_transfer",
         "get_transfer",
+        "get_transfer_match_candidates",
         "list_rejected_transfers",
         "list_transfers",
         "match_transfer",

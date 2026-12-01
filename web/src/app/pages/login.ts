@@ -1,13 +1,18 @@
-import { Component, ElementRef, inject, input, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, type OnInit, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../core/api';
 import { classicUrl } from '../core/classic';
 import { Session } from '../core/session';
+import { Icon } from '../shared/icon';
+import { AuthApi, INVITED_ROLE_LABELS, type InvitationSummary } from './auth/auth-api';
+import { AUTH_STYLES } from './auth/auth-ui';
+import { safeReturnPath } from './auth/password-rules';
 
 @Component({
   selector: 'relay-login',
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink, Icon],
+  styles: [AUTH_STYLES],
   template: `
     <main class="auth">
       <section class="auth-card">
@@ -22,6 +27,16 @@ import { Session } from '../core/session';
             }}
           </p>
         </header>
+
+        @if (invite(); as current) {
+          <div class="invite-banner">
+            <relay-icon name="user-plus" />
+            <span>
+              Al entrar con <strong>{{ current.email }}</strong> te unirás a
+              <strong>{{ current.family_name || 'su hogar' }}</strong> como {{ roleLabel(current) }}.
+            </span>
+          </div>
+        }
 
         @if (!mfa()) {
           <form class="stack" (ngSubmit)="signIn()">
@@ -52,6 +67,12 @@ import { Session } from '../core/session';
             <button class="button button--primary button--block" type="submit" [disabled]="busy()">
               {{ busy() ? 'Entrando…' : 'Entrar' }}
             </button>
+            <div class="auth-links">
+              <a routerLink="/password_reset/new">¿Has olvidado la contraseña?</a>
+              @if (signupOpen()) {
+                <a routerLink="/registration/new" [queryParams]="invitation() ? { invitation: invitation() } : {}">Crear una cuenta</a>
+              }
+            </div>
           </form>
         } @else {
           <form class="stack" (ngSubmit)="verify()">
@@ -83,10 +104,13 @@ import { Session } from '../core/session';
     </main>
   `,
 })
-export class LoginPage {
+export class LoginPage implements OnInit {
   private readonly session = inject(Session);
+  private readonly auth = inject(AuthApi);
   private readonly router = inject(Router);
   readonly returnUrl = input<string>();
+  /** Token of an invitation link: joins its family once signed in (?invitation=…). */
+  readonly invitation = input<string>();
   private readonly codeInput = viewChild<ElementRef<HTMLInputElement>>('codeInput');
 
   protected email = '';
@@ -95,11 +119,31 @@ export class LoginPage {
   protected readonly mfa = signal(this.session.mfaRequired());
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly signupOpen = signal(false);
+  protected readonly invite = signal<InvitationSummary | null>(null);
   protected readonly classicLogin = classicUrl('/sessions/new');
+
+  ngOnInit(): void {
+    // Only to show the sign-up link and the invitation; signing in never waits for it.
+    this.auth.signupPolicy(this.invitation()).then(
+      (policy) => {
+        this.signupOpen.set(policy.signup_open);
+        this.invite.set(policy.invitation);
+        if (policy.invitation && !this.email) this.email = policy.invitation.email;
+      },
+      () => undefined,
+    );
+  }
+
+  protected roleLabel(invite: InvitationSummary): string {
+    return INVITED_ROLE_LABELS[invite.role] ?? invite.role;
+  }
 
   protected async signIn(): Promise<void> {
     await this.run(async () => {
-      if (await this.session.signIn(this.email.trim(), this.password)) {
+      // The token is only sent while the link is still valid (the server checks it again).
+      const invitation = this.invite() ? this.invitation() : undefined;
+      if (await this.session.signIn(this.email.trim(), this.password, invitation)) {
         this.password = '';
         this.mfa.set(true);
         setTimeout(() => this.codeInput()?.nativeElement.focus());
@@ -117,8 +161,7 @@ export class LoginPage {
   }
 
   private async enter(): Promise<void> {
-    const target = this.returnUrl();
-    await this.router.navigateByUrl(target?.startsWith('/') && !target.startsWith('//') ? target : '/');
+    await this.router.navigateByUrl(safeReturnPath(this.returnUrl()));
   }
 
   private async run(action: () => Promise<void>): Promise<void> {

@@ -1,6 +1,6 @@
 import type { Account } from './finance';
 import { type FamilyAccounts, familyGroups } from './family';
-import { type HouseholdSetup, type MemberRow, fundingOptions, memberRows, membersError, sharePercents } from './household';
+import { type HouseholdSetup, type MemberRow, fundingOptions, memberRows, membersError, monthlyAmount, sharePercents } from './household';
 
 function setup(overrides: Partial<HouseholdSetup> = {}): HouseholdSetup {
   return {
@@ -23,15 +23,15 @@ function setup(overrides: Partial<HouseholdSetup> = {}): HouseholdSetup {
 }
 
 function row(user_id: string, selected: boolean, weight = 1): MemberRow {
-  return { user_id, name: user_id, selected, weight };
+  return { user_id, name: user_id, selected, weight, monthly: '' };
 }
 
 describe('memberRows', () => {
   it('lists every eligible user, selected with their weight when already a member', () => {
     expect(memberRows(setup())).toEqual([
-      { user_id: 'ana', name: 'Ana', selected: true, weight: 1 },
-      { user_id: 'bea', name: 'Bea', selected: true, weight: 2 },
-      { user_id: 'carla', name: 'Carla', selected: false, weight: 1 },
+      { user_id: 'ana', name: 'Ana', selected: true, weight: 1, monthly: '' },
+      { user_id: 'bea', name: 'Bea', selected: true, weight: 2, monthly: '' },
+      { user_id: 'carla', name: 'Carla', selected: false, weight: 1, monthly: '' },
     ]);
   });
 });
@@ -95,5 +95,15 @@ describe('familyGroups', () => {
 
   it('leaves out the unowned group when every account has an owner', () => {
     expect(familyGroups({ show_family_accounts: true, members: [], unowned_accounts: [] })).toEqual([]);
+  });
+});
+
+describe('monthlyAmount', () => {
+  it('reads Spanish and plain amounts', () => {
+    expect(monthlyAmount('200')).toBe('200');
+    expect(monthlyAmount('200,50 €')).toBe('200.5');
+    expect(monthlyAmount('1.000')).toBe('1000');
+    expect(monthlyAmount('-5')).toBeNull();
+    expect(monthlyAmount('abc')).toBeNull();
   });
 });

@@ -461,6 +461,16 @@ Rails.application.routes.draw do
       resource :web_session, only: %i[show create destroy] do
         post :mfa, action: :verify_mfa
       end
+      # Browser flows of the Relay web app, with the classic policies
+      resource :web_registration, only: %i[show create]
+      resource :web_password_reset, only: %i[show create update]
+      resources :web_invitations, only: :show, param: :token do
+        post :accept, on: :member
+      end
+      resource :email_change, only: %i[show create] do
+        post :resend
+      end
+      resources :family_members, only: :destroy
 
       # Android build bundled with this server image
       get "android/updates/latest", to: "android_updates#latest"

@@ -123,6 +123,32 @@ class Api::V1::AdministrationOperationsTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
+  test "instance administrators switch the automatic transfer matcher, off by default" do
+    @user.update!(role: "super_admin")
+    with_env_overrides("RELAY_AUTO_TRANSFER_MATCH_ENABLED" => nil) do
+      invoke("get_instance_status", {})
+      assert_response :success, response.body
+      assert_equal false, response.parsed_body.dig("settings", "auto_transfer_match_enabled")
+      assert_equal({ "enabled" => false, "environment_override" => false }, response.parsed_body["auto_transfer_match"])
+
+      invoke("preview_instance_settings", auto_transfer_match_enabled: true)
+      token = response.parsed_body.fetch("preview_token")
+      invoke("update_instance_settings", auto_transfer_match_enabled: true, preview_token: token, idempotency_key: "auto-transfer-match")
+      assert_response :success, response.body
+      assert Setting.auto_transfer_match_enabled
+      assert Family::AutoTransferMatchable.enabled?
+      assert_equal true, response.parsed_body.dig("auto_transfer_match", "enabled")
+    end
+
+    with_env_overrides("RELAY_AUTO_TRANSFER_MATCH_ENABLED" => "false") do
+      invoke("get_instance_status", {})
+      assert_equal({ "enabled" => false, "environment_override" => true }, response.parsed_body["auto_transfer_match"])
+      assert_equal true, response.parsed_body.dig("settings", "auto_transfer_match_enabled")
+    end
+  ensure
+    Setting.auto_transfer_match_enabled = false
+  end
+
   test "credentials and sessions are actor scoped and no stored secret is returned" do
     session = @user.sessions.create!
     other = users(:family_member).sessions.create!

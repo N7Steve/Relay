@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -750,12 +750,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_110000) do
   create_table "household_members", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "account_id", null: false
     t.datetime "created_at", null: false
+    t.decimal "monthly_contribution", precision: 19, scale: 4
     t.integer "share_weight", default: 1, null: false
     t.datetime "updated_at", null: false
     t.uuid "user_id", null: false
     t.index ["account_id", "user_id"], name: "index_household_members_on_account_id_and_user_id", unique: true
     t.index ["account_id"], name: "index_household_members_on_account_id"
     t.index ["user_id"], name: "index_household_members_on_user_id"
+    t.check_constraint "monthly_contribution IS NULL OR monthly_contribution >= 0::numeric", name: "household_members_monthly_contribution_not_negative"
     t.check_constraint "share_weight > 0", name: "household_members_share_weight_positive"
   end
 

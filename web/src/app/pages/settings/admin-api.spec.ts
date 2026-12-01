@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sha256Hex } from './admin-api';
+import { androidApkUrl, androidReleaseLabel, sha256Hex } from './admin-api';
 import { allCurrencies } from './family';
 
 const text = (value: string) => new TextEncoder().encode(value);
@@ -16,5 +16,10 @@ describe('settings admin helpers', () => {
     const currencies = allCurrencies();
     expect(currencies.some((currency) => currency.code === 'EUR')).toBe(true);
     expect(currencies.find((currency) => currency.code === 'EUR')?.name).toBeTruthy();
+  });
+
+  it('links the bundled Android APK through the API with its version and size', () => {
+    expect(androidApkUrl({ version_code: 42 })).toBe('/api/v1/android/updates/42/apk');
+    expect(androidReleaseLabel({ version_name: '1.4.0', size: 19_084_288 })).toBe('Versión 1.4.0 · 18,2 MB');
   });
 });

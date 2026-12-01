@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Api::AdministrationOperations
-  INSTANCE_FIELDS = %w[external_bank_sync_enabled external_google_drive_enabled external_logos_enabled external_reference_rates_enabled require_email_confirmation auto_sync_enabled auto_sync_time auto_sync_timezone].freeze
+  INSTANCE_FIELDS = %w[external_bank_sync_enabled external_google_drive_enabled external_logos_enabled external_reference_rates_enabled require_email_confirmation auto_sync_enabled auto_sync_time auto_sync_timezone auto_transfer_match_enabled].freeze
 
   def get_profile(_args)
     user.attributes.slice("id", "first_name", "last_name", "locale", "role", "active")
@@ -50,8 +50,15 @@ module Api::AdministrationOperations
     paginate(family.users.order(:id), args) { |row| row.attributes.slice("id", "first_name", "last_name", "role", "active") }
   end
 
+  # The manual link (classic settings profile shows it to copy) joins the
+  # family, so only the signed-in Relay web app receives it; API keys and
+  # OAuth/MCP clients see the invitation without its token.
   def list_invitations(args)
-    paginate(family.invitations.pending.order(:id), args) { |row| row.attributes.slice("id", "email", "role", "expires_at", "accepted_at") }
+    paginate(family.invitations.pending.order(:id), args) do |row|
+      json = row.attributes.slice("id", "email", "role", "expires_at", "accepted_at")
+      json["accept_path"] = Rails.application.routes.url_helpers.accept_invitation_path(row.token) if web_session_access?
+      json
+    end
   end
 
   def create_invitation(args)
@@ -201,7 +208,8 @@ module Api::AdministrationOperations
 
   def get_instance_status(_args)
     { mcp_enabled: Mcp::Configuration.enabled?, mcp_resource: Mcp::Configuration.enabled? ? Mcp::Configuration.resource : nil,
-      external_access: get_external_access({}), settings: instance_settings, secret_values: "not exposed", host_administration: "outside API scope" }
+      external_access: get_external_access({}), auto_transfer_match: auto_transfer_match_status, settings: instance_settings,
+      secret_values: "not exposed", host_administration: "outside API scope" }
   end
 
   def preview_instance_settings(args)
@@ -217,6 +225,8 @@ module Api::AdministrationOperations
     invalid!("Invalid auto sync timezone") if values["auto_sync_timezone"] && !Setting.valid_auto_sync_timezone?(values["auto_sync_timezone"])
     INSTANCE_FIELDS.each { |key| Setting.public_send("#{key}=", values[key]) if values.key?(key) }
     AutoSyncScheduler.sync! if values.keys.any? { |key| key.start_with?("auto_sync_") }
+    # Settings refresh their cache after commit; read the values just written.
+    Setting.clear_cache
     get_instance_status({})
   end
 
@@ -332,6 +342,10 @@ module Api::AdministrationOperations
       access_change_plan(name, args) if name.in?(%w[update_account_share update_budget_share update_member_role delete_account unlink_account disconnect_bank])
     end
 
+    def web_session_access?
+      access.delegated_authority["credential_type"] == Session.name
+    end
+
     def require_family_admin!
       raise Api::Access::Forbidden, "Family administrator required" unless access.family_admin?
     end
@@ -384,6 +398,11 @@ module Api::AdministrationOperations
 
     def instance_settings
       INSTANCE_FIELDS.to_h { |key| [ key, Setting.public_send(key) ] }
+    end
+
+    # Effective state of the automatic transfer matcher; the environment variable wins over the setting.
+    def auto_transfer_match_status
+      { enabled: Family::AutoTransferMatchable.enabled?, environment_override: Family::AutoTransferMatchable.environment_override? }
     end
 
     def insight_json(row)

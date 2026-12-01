@@ -29,7 +29,9 @@ class ApiCurrentUsageTest < ActiveSupport::TestCase
   # comes from current_resource_owner or the session record itself.
   ALLOWED_WEB_SESSION_REFERENCES = {
     BASE_CONTROLLER => [ "Current.session = session_record" ],
-    Rails.root.join("app/controllers/api/v1/web_sessions_controller.rb").to_s => [ "Current.session = session_record" ]
+    Rails.root.join("app/controllers/api/v1/web_sessions_controller.rb").to_s => [ "Current.session = session_record" ],
+    # Shared by the browser sign-in flows (web session, registration, invitations).
+    Rails.root.join("app/controllers/api/v1/web_session_support.rb").to_s => [ "Current.session = session_record" ]
   }.freeze
 
   test "api controllers scope through current_resource_owner instead of Current" do

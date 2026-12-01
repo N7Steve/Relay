@@ -79,6 +79,9 @@ class Account::Household::Dashboard
       member_ids = (account || accounts.first).household_members.select(:user_id)
       shared_ids = AccountShare.where(user_id: member_ids, include_in_finances: true).select(:account_id)
       scope = @user.family.accounts.visible.included_in_net_worth
-      scope.where(owner_id: member_ids).or(scope.where(id: shared_ids))
+      # The household's own accounts count in full here, even when someone
+      # keeps them outside their finances.
+      member_account_ids = scope.where(owner_id: member_ids).or(scope.where(id: shared_ids)).pluck(:id)
+      @user.family.accounts.visible.where(id: member_account_ids + activity_accounts.map(&:id))
     end
 end

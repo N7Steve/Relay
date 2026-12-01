@@ -32,6 +32,7 @@ const UI_ICONS = [
   'printer', 'calendar-range', 'list', 'layout-grid', 'pause', 'play', 'clock', 'triangle-alert', 'key', 'shield', 'shield-check', 'monitor', 'smartphone', 'mail', 'user-plus', 'database', 'download', 'upload', 'globe', 'palette', 'bell', 'building', 'folder', 'piggy-bank', 'target', 'chart-pie', 'chart-column', 'chart-area', 'trending-down', 'percent', 'banknote', 'copy', 'save', 'circle-alert', 'badge-check', 'hourglass', 'calendar-check', 'calendar-clock', 'arrow-up-right', 'arrow-down-left', 'arrow-down-right', 'layers', 'hash', 'languages', 'list-checks', 'archive', 'activity', 'scale', 'gauge', 'undo-2', 'skip-forward', 'chart-no-axes-combined', 'user-cog', 'key-round', 'log-in', 'circle-x', 'circle-plus', 'square-pen', 'tags', 'corner-down-right', 'ellipsis-vertical',
   'bug', 'server', 'eraser', 'file-text', 'unlink', 'user-x', 'shield-off', 'rotate-ccw', 'heart-pulse', 'book-open', 'megaphone', 'lightbulb', 'box', 'fingerprint', 'ticket',
   'grip-vertical', 'waves',
+  'paperclip', 'image',
 ];
 
 const category = readFileSync(resolve(WEB, '../app/models/category.rb'), 'utf8');

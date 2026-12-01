@@ -17,8 +17,9 @@ Both run on the **same server, database and session**:
   [`WebFrontend`](../../app/middleware/web_frontend.rb) recognises requests whose
   `Host` port is `RELAY_WEB_PORT` (default 3003) and serves the Angular build:
   hashed bundles are cached permanently, every client route gets `index.html`.
-  `/api`, `/up`, `/rails`, `/oauth`, `/auth`, `/cable` and `/.well-known` still
-  reach Rails on that port. Other ports never see the web app.
+  `/api`, `/up`, `/rails`, `/oauth`, `/auth`, `/cable`, `/.well-known`,
+  `/android/relay.apk` and `/reports/export_transactions.csv` (the Google
+  Sheets feed) still reach Rails on that port. Other ports never see the web app.
 - `RELAY_WEB_ROOT` overrides the build folder. Without an `index.html` the
   middleware does nothing.
 - The updater adds the `3003:3000` mapping to installations created from an

@@ -9,26 +9,96 @@ import { monthEnd, monthStart, toCents } from '../core/planning';
 import { Icon } from '../shared/icon';
 import { MonthSwitcher } from '../shared/month-switcher';
 import { HouseholdActivity } from './household/household-activity';
-import { HouseholdLifetime, HouseholdPortfolio } from './household/household-portfolio';
+import { HouseholdPortfolio } from './household/household-portfolio';
 import { LoanHouseholdCard } from './loans/loan-household-card';
 import { TabIndicator } from '../shared/tab-indicator';
+
+export interface FundStatus {
+  user_id: string;
+  name: string;
+  initial: string;
+  contributed: string;
+  target: string;
+  hasTarget: boolean;
+  share: string;
+  specific: string;
+  compensated: string;
+  /** 0–100 of the target. */
+  progress: number;
+  state: 'done' | 'pending' | 'ahead';
+  status: string;
+  icon: string;
+  tone: string;
+}
+
+/** A member's common fund contribution of the month against their target. */
+export function fundStatus(member: HouseholdReport['members'][number], currency: string): FundStatus {
+  const fund = member.common_fund ?? { target: '0', pending: '0', ahead: '0' };
+  const contributed = member.contributed_common ?? member.contributed;
+  const target = Number(fund.target);
+  const pending = Number(fund.pending);
+  const ahead = Number(fund.ahead);
+  const money = (value: string) => formatMoney(toCents(value, minorUnits(currency)), currency);
+  const state: FundStatus['state'] = pending > 0 ? 'pending' : ahead > 0 && target > 0 ? 'ahead' : 'done';
+  return {
+    user_id: member.user_id,
+    name: member.name,
+    initial: member.name.trim().charAt(0).toUpperCase(),
+    contributed,
+    target: fund.target,
+    hasTarget: target > 0,
+    share: member.share,
+    specific: member.contributed_specific ?? '0',
+    compensated: member.compensated ?? '0',
+    progress: target > 0 ? Math.min(100, (Number(contributed) / target) * 100) : Number(contributed) > 0 ? 100 : 0,
+    state,
+    status: state === 'pending' ? `Faltan ${money(fund.pending)}` : state === 'ahead' ? `+${money(fund.ahead)} adelantado` : 'Al día',
+    icon: state === 'pending' ? 'hourglass' : state === 'ahead' ? 'trending-up' : 'circle-check',
+    tone: state === 'pending' ? 'var(--color-warning)' : state === 'ahead' ? 'var(--color-blue-500)' : 'var(--color-success)',
+  };
+}
 
 /** Classic /household: joint wealth, each member's lifetime balance and the selected account's monthly activity. */
 @Component({
   selector: 'relay-household',
   host: { class: 'motion-children' },
-  imports: [RouterLink, Icon, MonthSwitcher, LoanHouseholdCard, HouseholdPortfolio, HouseholdLifetime, HouseholdActivity, TabIndicator],
+  imports: [RouterLink, Icon, MonthSwitcher, LoanHouseholdCard, HouseholdPortfolio, HouseholdActivity, TabIndicator],
   styles: `
     :host { display: flex; flex-direction: column; gap: 16px; }
-    .activity-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
     h2.title { font-size: 16px; font-weight: var(--font-weight-medium); }
-    .activity-head h2 { font-size: 18px; font-weight: var(--font-weight-medium); }
     .configurable { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 420px; }
     .configurable a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 10px;
       background-color: var(--color-surface-inset); font-size: 14px; }
     .category-cell { display: flex; flex-direction: column; gap: 4px; min-width: 6rem; }
     .stat .hint { font-size: 12px; color: var(--text-secondary); }
     .skeleton-stat { height: 84px; }
+    .month-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+    .month-bar h2 { font-size: 18px; font-weight: var(--font-weight-semibold); }
+    .month-bar h2::first-letter { text-transform: uppercase; }
+    /* Common fund of the month: one row per member. */
+    .fund-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .fund-head h3 { font-size: 16px; font-weight: var(--font-weight-semibold); }
+    .fund { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .fund-member { --tone: var(--color-success); display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px;
+      background-color: var(--color-surface-inset); }
+    .fund-member[data-state='pending'] { --tone: var(--color-warning); }
+    .fund-member[data-state='ahead'] { --tone: var(--color-blue-500); }
+    .fund-who { display: flex; align-items: center; gap: 10px; }
+    .fund-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; font-size: 13px;
+      font-weight: var(--font-weight-semibold); color: var(--tone); background-color: color-mix(in oklab, var(--tone) 14%, transparent); }
+    .fund-who strong { flex: 1; min-width: 0; font-weight: var(--font-weight-medium); }
+    .fund-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px;
+      font-weight: var(--font-weight-medium); color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
+    .fund-pill .icon { width: 13px; height: 13px; }
+    .fund-figures { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+    .fund-figures strong { font-size: 20px; font-weight: var(--font-weight-semibold); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+    .fund-bar { height: 6px; overflow: hidden; border-radius: 999px; background-color: var(--color-container); }
+    .fund-bar span { display: block; height: 100%; border-radius: inherit; background-color: var(--tone); }
+    .members { display: flex; flex-direction: column; }
+    .member-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--divider); }
+    .member-row:first-child { border-top: 0; padding-top: 0; }
+    .member-row strong { font-weight: var(--font-weight-medium); }
+    .member-row .detail { grid-column: 1 / -1; font-size: 12.5px; color: var(--text-secondary); }
   `,
   template: `
     <header class="page-header">
@@ -73,14 +143,10 @@ import { TabIndicator } from '../shared/tab-indicator';
         }
       }
 
-      @if (accountId() || !overview()) {
-        <relay-household-lifetime [lifetime]="overview()?.lifetime ?? null" [loading]="!overview()" />
-      }
-
       @if (accountId(); as id) {
-        <section class="activity-head" aria-labelledby="household-activity">
+        <section class="month-bar" aria-labelledby="household-month">
           <div>
-            <h2 id="household-activity">Actividad mensual</h2>
+            <h2 id="household-month">{{ monthLabel() }}</h2>
             <p class="muted small">{{ accountName() }}</p>
           </div>
           <relay-month-switcher [month]="month()" (monthChange)="month.set($event)" />
@@ -94,49 +160,83 @@ import { TabIndicator } from '../shared/tab-indicator';
         }
 
         @if (report(); as data) {
+          <section class="card">
+            <div class="fund-head">
+              <h3>Fondo común del mes</h3>
+              <span class="muted small">{{ fundHint() }}</span>
+            </div>
+            <div class="fund">
+              @for (member of fund(); track member.user_id) {
+                <div class="fund-member" [attr.data-state]="member.state">
+                  <div class="fund-who">
+                    <span class="fund-avatar" aria-hidden="true">{{ member.initial }}</span>
+                    <strong class="truncate">{{ member.name }}</strong>
+                    <span class="fund-pill"><relay-icon [name]="member.icon" />{{ member.status }}</span>
+                  </div>
+                  <div class="fund-figures">
+                    <span>Aportado <strong class="privacy-sensitive">{{ money(member.contributed, data.currency) }}</strong></span>
+                    @if (member.hasTarget) {
+                      <span class="privacy-sensitive">de {{ money(member.target, data.currency) }}</span>
+                    }
+                  </div>
+                  <span class="fund-bar" aria-hidden="true"><span [style.width.%]="member.progress"></span></span>
+                </div>
+              }
+            </div>
+          </section>
+
           <div class="stats">
-            <section class="card stat"><p class="label">Gastos</p><p class="figure privacy-sensitive">{{ money(data.totals.expenses, data.currency) }}</p></section>
-            <section class="card stat"><p class="label">Aportaciones al fondo común</p>
-              <p class="figure figure--positive privacy-sensitive">{{ money(data.totals.contributions_common, data.currency) }}</p></section>
-            <section class="card stat"><p class="label">Aportaciones a gastos concretos</p>
-              <p class="figure figure--positive privacy-sensitive">{{ money(data.totals.contributions_specific, data.currency) }}</p></section>
-            <section class="card stat"><p class="label">Retirado</p><p class="figure privacy-sensitive">{{ money(data.totals.withdrawals, data.currency) }}</p></section>
-            <section class="card stat">
-              <p class="label">Pendiente de revisar</p>
-              <p class="figure privacy-sensitive">{{ money(data.totals.pending_amount, data.currency) }}</p>
-              <span class="hint">{{ data.totals.pending_count === 1 ? '1 entrada' : data.totals.pending_count + ' entradas' }}</span>
+            <section class="card stat"><p class="label">Gastos del hogar</p><p class="figure privacy-sensitive">{{ money(data.totals.expenses, data.currency) }}</p>
+              @if (Number(data.totals.mortgage_paid ?? 0) !== 0) {
+                <span class="hint privacy-sensitive">Incluye {{ money(data.totals.mortgage_paid!, data.currency) }} de hipoteca</span>
+              }
             </section>
-            <section class="card stat"><p class="label">Otras salidas</p><p class="figure privacy-sensitive">{{ money(data.totals.other_outflows ?? '0', data.currency) }}</p></section>
-            <section class="card stat"><p class="label">Movimiento neto del mes</p>
-              <p class="figure privacy-sensitive">{{ signed(data.totals.net_activity, data.currency) }}</p></section>
-            @if (Number(data.totals.mortgage_paid ?? 0) !== 0) {
-              <section class="card stat"><p class="label">Pagos de hipoteca del mes</p>
-                <p class="figure privacy-sensitive">{{ money(data.totals.mortgage_paid!, data.currency) }}</p></section>
+            <section class="card stat"><p class="label">Aportado al fondo común</p>
+              <p class="figure figure--positive privacy-sensitive">{{ money(data.totals.contributions_common, data.currency) }}</p></section>
+            @if (Number(data.totals.contributions_specific) !== 0) {
+              <section class="card stat"><p class="label">Para gastos concretos</p>
+                <p class="figure figure--positive privacy-sensitive">{{ money(data.totals.contributions_specific, data.currency) }}</p></section>
             }
+            @if (Number(data.totals.compensations ?? 0) !== 0) {
+              <section class="card stat"><p class="label">Compensaciones</p><p class="figure privacy-sensitive">{{ money(data.totals.compensations!, data.currency) }}</p>
+                <span class="hint">Fuera de lo que cada uno aporta</span></section>
+            }
+            @if (Number(data.totals.withdrawals) !== 0) {
+              <section class="card stat"><p class="label">Retirado</p><p class="figure privacy-sensitive">{{ money(data.totals.withdrawals, data.currency) }}</p></section>
+            }
+            @if (data.totals.pending_count) {
+              <section class="card stat">
+                <p class="label">Pendiente de revisar</p>
+                <p class="figure privacy-sensitive">{{ money(data.totals.pending_amount, data.currency) }}</p>
+                <span class="hint">{{ data.totals.pending_count === 1 ? '1 entrada' : data.totals.pending_count + ' entradas' }}</span>
+              </section>
+            }
+            @if (Number(data.totals.other_outflows ?? 0) !== 0) {
+              <section class="card stat"><p class="label">Otras salidas</p><p class="figure privacy-sensitive">{{ money(data.totals.other_outflows!, data.currency) }}</p></section>
+            }
+            <section class="card stat"><p class="label">Movimiento neto</p>
+              <p class="figure privacy-sensitive">{{ signed(data.totals.net_activity, data.currency) }}</p></section>
           </div>
 
           <div class="grid-2">
             <section class="card">
-              <header class="card-header"><h2>Miembros este mes</h2></header>
-              <div class="category-bars">
-                @for (member of data.members; track member.user_id) {
-                  <div class="member">
-                    <div class="allocation-head">
-                      <strong>{{ member.name }}</strong>
-                      <span class="amount privacy-sensitive" [class.amount--income]="Number(member.balance) > 0" [class.amount--debt]="Number(member.balance) < 0">
-                        {{ signed(member.balance, data.currency) }}
-                      </span>
-                    </div>
-                    <p class="muted small privacy-sensitive">
-                      Aportó {{ money(member.contributed, data.currency) }} · le corresponde {{ money(member.share, data.currency) }}
-                      @if (Number(member.withdrawn) > 0) {
-                        · retiró {{ money(member.withdrawn, data.currency) }}
-                      }
-                    </p>
+              <header>
+                <h2 class="title">Miembros este mes</h2>
+                <p class="muted small">Su parte de los gastos y cómo va su aportación al fondo común.</p>
+              </header>
+              <div class="members">
+                @for (member of fund(); track member.user_id) {
+                  <div class="member-row">
+                    <strong class="truncate">{{ member.name }}</strong>
+                    <span class="fund-pill" [attr.data-state]="member.state" [style.--tone]="member.tone"><relay-icon [name]="member.icon" />{{ member.status }}</span>
+                    <span class="detail privacy-sensitive">
+                      Le corresponde {{ money(member.share, data.currency) }} de los gastos
+                      @if (Number(member.specific) > 0) { · {{ money(member.specific, data.currency) }} para gastos concretos }
+                      @if (Number(member.compensated) > 0) { · compensado {{ money(member.compensated, data.currency) }} }
+                    </span>
                   </div>
                 }
               </div>
-              <p class="muted small">Saldo positivo: ha puesto más de su parte.</p>
             </section>
 
             <section class="card">
@@ -180,6 +280,7 @@ import { TabIndicator } from '../shared/tab-indicator';
             </section>
           </div>
         } @else if (!error()) {
+          <p class="card skeleton skeleton-stat"></p>
           <div class="stats">
             @for (tile of [1, 2, 3, 4]; track tile) {
               <p class="card skeleton skeleton-stat"></p>
@@ -230,6 +331,24 @@ export class HouseholdPage {
     return data?.accounts.find((account) => account.account_id === data.account_id)?.capabilities.write === true;
   });
   protected readonly members = computed(() => this.setup()?.members ?? []);
+  protected readonly monthLabel = computed(() => new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(this.month()));
+  /** Each member's common fund status this month (classic «Miembros este mes»). */
+  protected readonly fund = computed(() => {
+    const data = this.report();
+    if (!data) return [];
+    return data.members.map((member) => fundStatus(member, data.currency));
+  });
+  protected readonly fundHint = computed(() => {
+    const members = this.report()?.members ?? [];
+    const agreed = members.map((member) => member.monthly_contribution).filter((value): value is string => value != null);
+    if (!members.length) return '';
+    if (agreed.length === members.length) {
+      const amounts = new Set(agreed.map(Number));
+      const currency = this.report()!.currency;
+      return amounts.size === 1 ? `Aportación pactada: ${this.money(agreed[0], currency)} al mes por persona` : 'Según la aportación pactada de cada uno';
+    }
+    return 'Sin aportación pactada: se compara con quien más ha aportado este mes';
+  });
   protected readonly largest = computed(() => Math.max(0, ...(this.report()?.categories ?? []).map((row) => Math.abs(Number(row.amount)))));
 
   constructor() {

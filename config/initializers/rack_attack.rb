@@ -147,6 +147,29 @@ class Rack::Attack
     request.session[:mfa_user_id] if request.post? && credential_guess_path.call(request, "/api/v1/web_session/mfa")
   end
 
+  # Relay web's sign-up (invite codes), password reset (same budget as
+  # /password_reset, by ip and email), invitation lookups and the emails sent
+  # by an email change.
+  throttle("web_registration/ip", limit: 10, period: 1.minute) do |request|
+    request.ip if request.post? && credential_guess_path.call(request, "/api/v1/web_registration")
+  end
+
+  throttle("web_password_reset/ip", limit: 10, period: 1.minute) do |request|
+    request.ip if (request.post? || request.patch? || request.put?) && credential_guess_path.call(request, "/api/v1/web_password_reset")
+  end
+
+  throttle("web_password_reset/email", limit: 10, period: 1.minute) do |request|
+    credential_guess_email.call(request) if request.post? && credential_guess_path.call(request, "/api/v1/web_password_reset")
+  end
+
+  throttle("web_invitations/ip", limit: 30, period: 1.minute) do |request|
+    request.ip if request.path.start_with?("/api/v1/web_invitations/")
+  end
+
+  throttle("email_change/ip", limit: 10, period: 1.minute) do |request|
+    request.ip if request.post? && request.path.start_with?("/api/v1/email_change")
+  end
+
   throttle("api_sso_link/ip", limit: 10, period: 1.minute) do |request|
     request.ip if request.post? && credential_guess_path.call(request, "/api/v1/auth/sso_link")
   end

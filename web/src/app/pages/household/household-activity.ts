@@ -181,7 +181,10 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
     }
 
     <section class="card">
-      <h3>Ajustes del hogar</h3>
+      <header>
+        <h3>Compensaciones</h3>
+        <p class="muted small">Salidas marcadas como «Ajuste del hogar»: cambian el saldo de la cuenta, pero no cuentan en lo que cada uno aporta al fondo común.</p>
+      </header>
       @if (overview(); as data) {
         @if (data.adjustments.length) {
           <div class="table-wrap">
@@ -199,7 +202,7 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
             </table>
           </div>
         } @else {
-          <p class="muted small">No hay ajustes este mes.</p>
+          <p class="muted small">No hay compensaciones este mes.</p>
         }
       } @else {
         <p class="skeleton skeleton-item"></p>
@@ -207,14 +210,14 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
     </section>
 
     @if (removing(); as row) {
-      <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Quitar la aportación?" body="El movimiento se conserva y deja de contar como aportación."
+      <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Quitar la aportación?" body="El movimiento se conserva y deja de contar como aportación; Relay no volverá a registrarlo automáticamente."
         action="Quitar aportación" [busy]="busy()" (confirmed)="remove(row)" (cancelled)="removing.set(null)" />
     }
 
     <ng-template #summary let-row>
       <span class="summary-text">
         <strong class="truncate">{{ row.contributor_name }} · {{ purposeLabel(row.purpose) }}</strong>
-        <span class="muted small truncate">{{ date(row.date) }}@if (row.notes) { · {{ row.notes }}}@if (row.excluded) { · Excluida de los totales}</span>
+        <span class="muted small truncate">{{ date(row.date) }}@if (fundedName(row); as funded) { · Financia «{{ funded }}»}@if (row.notes) { · {{ row.notes }}}@if (row.excluded) { · Excluida de los totales}</span>
       </span>
       <span class="summary-end">
         <span class="amount amount--income privacy-sensitive">{{ money(row.amount, row.currency) }}</span>
@@ -236,6 +239,12 @@ export class HouseholdActivity {
   readonly canWrite = input(false);
   /** After a successful write, with a confirmation message; the page reloads its data. */
   readonly changed = output<string>();
+
+  /** The expense a specific contribution funds, when it is in this month's list. */
+  protected fundedName(row: HouseholdContribution): string | null {
+    if (row.purpose !== 'specific' || !row.funded_transaction_id) return null;
+    return this.overview()?.expenses.find((expense) => expense.transaction_id === row.funded_transaction_id)?.name ?? 'un gasto concreto';
+  }
 
   protected readonly purposes = (Object.keys(PURPOSE_LABELS) as ContributionPurpose[]).map((value) => ({ value, label: PURPOSE_LABELS[value] }));
   protected readonly open = signal<string | null>(null);

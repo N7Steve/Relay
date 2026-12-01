@@ -72,6 +72,11 @@ import { Icon } from '../../shared/icon';
                   <span class="muted small">{{ percents().get(row.user_id) ?? 'No comparte la cuenta' }}</span>
                 </span>
                 <span class="row-controls">
+                  <label class="weight">Al mes
+                    <input type="text" inputmode="decimal" placeholder="—" [name]="'monthly-' + index" autocomplete="off"
+                      [attr.aria-label]="'Aportación mensual pactada de ' + row.name" [disabled]="!data.capabilities.write || !row.selected"
+                      [ngModel]="row.monthly" (ngModelChange)="update(index, { monthly: $event })" />
+                  </label>
                   <label class="weight">Peso
                     <input type="number" min="1" [max]="maxWeight" step="1" [name]="'weight-' + index" autocomplete="off"
                       [attr.aria-labelledby]="'household-member-' + index" [disabled]="!data.capabilities.write || !row.selected"
@@ -86,6 +91,8 @@ import { Icon } from '../../shared/icon';
             }
           </div>
           <p class="muted small">Activa a las personas que comparten esta cuenta. Los pesos dividen cada gasto (1 y 1 = partes iguales).
+            «Al mes» es lo que cada uno se compromete a aportar al fondo común; Hogar muestra cada mes cuánto le falta.
+            Sin importe, se compara con quien más haya aportado.
             Al menos dos miembros; sin ninguno, la cuenta deja de ser del hogar.</p>
           @if (!data.capabilities.write) {
             <p class="muted small">Necesitas control total de esta cuenta para gestionar el hogar.</p>

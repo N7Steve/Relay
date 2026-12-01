@@ -1,7 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { errorMessage } from '../../core/api';
-import { classicUrl } from '../../core/classic';
+import { Api, errorMessage } from '../../core/api';
 import { Phase3 } from '../../core/phase3';
 import { Session } from '../../core/session';
 import {
@@ -22,6 +21,14 @@ import { Feedback, SECTION_STYLES } from './shared';
 import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
 
 const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/** Sign-in email and the change waiting for its confirmation link (GET/POST /api/v1/email_change). */
+interface EmailState {
+  email: string;
+  unconfirmed_email: string | null;
+  confirmation_required: boolean;
+  confirmation_sent?: boolean;
+}
 
 /** Profile: picture, name, language, household name and the danger zone (reset data, delete account). */
 @Component({
@@ -45,8 +52,8 @@ const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
       .avatar-actions .hint { margin-top: 2px; }
       .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
       .hint { font-size: 12px; color: var(--text-secondary); }
-      .form-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-      .form-foot relay-callout { flex: 1; min-width: 240px; }
+      .form-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+      .resend { margin-left: 4px; font-size: 13px; }
       .progress-note { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--color-orange-500) !important; }
       @media (max-width: 640px) { .avatar-actions { align-items: flex-start; flex-direction: row; flex-wrap: wrap; } }
     `,
@@ -119,14 +126,37 @@ const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
           </label>
         </div>
         <div class="form-foot">
-          <relay-callout kind="info" icon="mail">
-            Cambiar el correo exige confirmar la nueva dirección: <a class="link" [href]="classic('/settings/profile')">hazlo en Relay clásico</a>.
-          </relay-callout>
           <button type="submit" class="button button--primary" [disabled]="feedback.busy() || !loaded()">
             <relay-icon name="check" />Guardar perfil
           </button>
         </div>
       </form>
+    </section>
+
+    <section class="card">
+      <relay-card-head icon="mail" tone="green" title="Correo electrónico" subtitle="Con él entras en Relay y recibes los avisos y enlaces." [divided]="true" />
+      @if (emailState()?.unconfirmed_email; as pending) {
+        <relay-callout kind="warning" icon="mail">
+          Falta confirmar <strong>{{ pending }}</strong>: abre el enlace que enviamos a esa dirección (caduca en 24 horas).
+          Hasta entonces sigues entrando con {{ emailState()?.email }}.
+          <button type="button" class="link-button resend" [disabled]="feedback.busy()" (click)="resendConfirmation()">Reenviar el correo</button>
+        </relay-callout>
+      }
+      <form class="inline-form" (ngSubmit)="changeEmail()">
+        <label class="form-field">
+          <span class="form-field__label">Correo nuevo</span>
+          <input class="form-field__input" type="email" name="new_email" autocomplete="email" required
+            [placeholder]="emailState()?.email ?? session.user()?.email ?? ''" [(ngModel)]="newEmail" />
+        </label>
+        <button type="submit" class="button button--secondary" [disabled]="feedback.busy() || !emailState() || !newEmail.trim()">
+          <relay-icon name="mail" />Cambiar correo
+        </button>
+      </form>
+      <p class="hint">
+        {{ emailState()?.confirmation_required === false
+          ? 'El cambio se aplica al momento.'
+          : 'Te enviaremos un enlace a la nueva dirección; el cambio se aplica cuando lo abras.' }}
+      </p>
     </section>
 
     @if (family(); as home) {
@@ -203,7 +233,9 @@ export class ProfileSection {
   protected readonly session = inject(Session);
   protected readonly feedback = new Feedback();
   protected readonly ready = this.feedback.ready;
-  protected readonly classic = classicUrl;
+  private readonly api = inject(Api);
+  protected readonly emailState = signal<EmailState | null>(null);
+  protected newEmail = '';
   protected readonly loaded = signal(false);
   protected readonly locales = signal(LOCALE_OPTIONS);
   protected readonly family = signal<FamilySettings | null>(null);
@@ -220,7 +252,12 @@ export class ProfileSection {
 
   constructor() {
     void this.feedback.load(async () => {
-      const [profile, family] = await Promise.all([this.phase3.profile(), this.settings.family()]);
+      const [profile, family, email] = await Promise.all([
+        this.phase3.profile(),
+        this.settings.family(),
+        this.api.get<EmailState>('/email_change'),
+      ]);
+      this.emailState.set(email);
       this.firstName = profile.first_name ?? '';
       this.lastName = profile.last_name ?? '';
       this.locale = profile.locale ?? '';
@@ -252,6 +289,29 @@ export class ProfileSection {
       this.firstName = profile.first_name ?? '';
       this.lastName = profile.last_name ?? '';
       await this.session.refresh();
+    });
+  }
+
+  /** Same flow as classic: the new address waits for its emailed link unless the instance skips confirmation. */
+  protected async changeEmail(): Promise<void> {
+    const email = this.newEmail.trim();
+    if (!email) return;
+    const ok = await this.feedback.run(null, async () => {
+      const result = await this.api.post<EmailState>('/email_change', { email });
+      this.emailState.set(result);
+      if (!result.confirmation_sent) await this.session.refresh();
+    });
+    if (!ok) return;
+    this.newEmail = '';
+    this.feedback.flash(
+      this.emailState()?.confirmation_sent ? `Te hemos enviado un enlace a ${email} para confirmar el cambio.` : 'Correo actualizado',
+    );
+  }
+
+  protected async resendConfirmation(): Promise<void> {
+    const pending = this.emailState()?.unconfirmed_email;
+    await this.feedback.run(`Enlace reenviado a ${pending}`, async () => {
+      this.emailState.set(await this.api.post<EmailState>('/email_change/resend'));
     });
   }
 

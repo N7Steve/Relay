@@ -96,10 +96,16 @@ class BalanceSheet::AccountTotals
 
     # Converts an account's balance to the family's currency using pre-fetched exchange rates.
     # @return [BigDecimal] balance in the family's currency
+    # Household accounts count only the user's share of their balance.
     def converted_balance_for(account)
-      return account.balance if account.currency == family.currency
+      share = finance_shares.fetch(account.id, 1)
+      balance = share == 1 ? account.balance : account.balance * share.numerator / share.denominator
+      return balance if account.currency == family.currency
 
-      rate = exchange_rates[account.currency]
-      account.balance * rate
+      balance * exchange_rates[account.currency]
+    end
+
+    def finance_shares
+      @finance_shares ||= Account::Household.finance_shares_for(user, accounts.map(&:id))
     end
 end

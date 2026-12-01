@@ -518,6 +518,10 @@ components:
         household:
           type: boolean
           description: Shared household account whose expenses members split
+        finance_share:
+          type: number
+          description: 'Part of the balance in the requesting user''s net worth: their
+            weight in a household account they belong to, 1 otherwise'
         shared:
           type: boolean
           description: Shared with other family members
@@ -6827,6 +6831,8 @@ components:
             pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
           maxItems: 100
           uniqueItems: true
+        include_household_share:
+          type: boolean
       required:
       - start_date
       - end_date
@@ -10269,6 +10275,8 @@ components:
           type: boolean
         auto_sync_enabled:
           type: boolean
+        auto_transfer_match_enabled:
+          type: boolean
         auto_sync_time:
           type: string
           maxLength: 2000
@@ -10291,6 +10299,8 @@ components:
         require_email_confirmation:
           type: boolean
         auto_sync_enabled:
+          type: boolean
+        auto_transfer_match_enabled:
           type: boolean
         auto_sync_time:
           type: string
@@ -11076,6 +11086,15 @@ components:
           maximum: 100
       required: []
       additionalProperties: false
+    DailyInputGetTransferMatchCandidates:
+      type: object
+      properties:
+        transaction_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      required:
+      - transaction_id
+      additionalProperties: false
     DailyInputListLocalSecurities:
       type: object
       properties:
@@ -11138,6 +11157,13 @@ components:
                 type: integer
                 minimum: 1
                 maximum: 100
+              monthly_contribution:
+                type: string
+                pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+                maxLength: 40
+                description: Amount the member agreed to put into the common fund
+                  each month; null when there is no agreed amount
+                nullable: true
         idempotency_key:
           type: string
           minLength: 1
@@ -15805,6 +15831,9 @@ paths:
       summary: Income, expenses, net savings, adjusted expenses/savings (accounting
         for shared expenses), and managed portfolio investment_return for a custom
         period, compared against the immediately preceding period of equal length.
+        Household accounts the caller belongs to are left out of personal totals;
+        household_share is the caller's share of their expenses, added to expenses
+        and adjusted expenses when include_household_share is true.
       tags:
       - Daily operations
       security:
@@ -26796,8 +26825,11 @@ paths:
         required: true
   "/api/v1/actions/get_transaction":
     post:
-      summary: Get transaction. Uses authenticated account permissions and Relay financial
-        rules.
+      summary: 'One transaction with its account, category, merchant, tags and flags.
+        household is set when it reaches a household account (its inflow or a confirmed
+        transfer into one): inflow_transaction_id, whether it counts as a contribution
+        ("Aportación al hogar"), contributor, suggested contributor and whether a
+        member declined it.'
       tags:
       - Daily operations
       security:
@@ -27017,6 +27049,63 @@ paths:
               properties:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputListRejectedTransfers"
+        required: true
+  "/api/v1/actions/get_transfer_match_candidates":
+    post:
+      summary: Existing movements in other writable accounts that could pair with
+        this transaction as a transfer (same amount, opposite sign, within 30 days).
+        Pass a candidate to match_transfer.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetTransferMatchCandidates"
         required: true
   "/api/v1/actions/list_local_securities":
     post:
@@ -27246,10 +27335,11 @@ paths:
         required: true
   "/api/v1/actions/set_household_members":
     post:
-      summary: Replace the members who share a household account and their share weights
-        (default 1 = equal parts). At least two members; an empty list turns it back
-        into an ordinary account. Members must own the account or have it shared with
-        them. Requires write access to the account.
+      summary: Replace the members who share a household account, their share weights
+        (default 1 = equal parts) and, optionally, the amount each agreed to put into
+        the common fund every month. At least two members; an empty list turns it
+        back into an ordinary account. Members must own the account or have it shared
+        with them. Requires write access to the account.
       tags:
       - Daily operations
       security:
@@ -27422,8 +27512,11 @@ paths:
   "/api/v1/actions/get_household_report":
     post:
       summary: 'Household report in the account currency: net expenses by top-level
-        category, shares, contributions, withdrawals, and each member''s balance.
-        The report includes pending inflows, other outflows, and net activity for
+        category, shares, contributions, withdrawals, compensations (outflows marked
+        as household adjustments), and each member''s balance and common fund status
+        (target for the period from the agreed monthly amount or, without one, what
+        matches the member who put in most; pending and ahead amounts). The report
+        includes pending inflows, other inflows and outflows, and net activity for
         reconciliation. Expenses include mortgage instalments.'
       tags:
       - Daily operations
@@ -27650,8 +27743,9 @@ paths:
         required: true
   "/api/v1/actions/delete_household_contribution":
     post:
-      summary: Stop treating a household inflow as a contribution and clear its native
-        marker. Movements and names are kept.
+      summary: 'Stop treating a household inflow as a contribution (untick «Aportación
+        al hogar»): it is not recorded or suggested again automatically until recorded
+        by hand. Movements and names are kept.'
       tags:
       - Daily operations
       security:
@@ -27761,6 +27855,108 @@ paths:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputSetTransactionHouseholdSplit"
         required: true
+  "/api/v1/email_change":
+    get:
+      summary: Show the sign-in email and any pending change
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: Relay web session only.
+      responses:
+        '200':
+          description: email state
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - email
+                - confirmation_required
+                properties:
+                  email:
+                    type: string
+                    format: email
+                  unconfirmed_email:
+                    type: string
+                    format: email
+                    nullable: true
+                    description: New address waiting for confirmation
+                  confirmation_required:
+                    type: boolean
+                  confirmation_sent:
+                    type: boolean
+                  message:
+                    type: string
+    post:
+      summary: Change the sign-in email
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: 'Classic flow: when the instance requires email confirmation the
+        new address stays in unconfirmed_email until the emailed link (/email_confirmation/new)
+        is opened; otherwise it changes at once. Answers email, unconfirmed_email,
+        confirmation_required, confirmation_sent and message. Relay web session only.'
+      parameters: []
+      responses:
+        '200':
+          description: change started or applied
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - email
+                - confirmation_required
+                properties:
+                  email:
+                    type: string
+                    format: email
+                  unconfirmed_email:
+                    type: string
+                    format: email
+                    nullable: true
+                    description: New address waiting for confirmation
+                  confirmation_required:
+                    type: boolean
+                  confirmation_sent:
+                    type: boolean
+                  message:
+                    type: string
+        '422':
+          description: invalid, unchanged or unavailable address
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+        required: true
+  "/api/v1/email_change/resend":
+    post:
+      summary: Send the confirmation email again
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: Only while a change is pending. Relay web session only.
+      responses:
+        '422':
+          description: no pending change
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
   "/api/v1/family_accounts":
     get:
       summary: Retrieve the family section
@@ -27978,6 +28174,45 @@ paths:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
           description: export not ready
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/family_members/{id}":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: Member (user) ID
+      schema:
+        type: string
+    delete:
+      summary: Remove a member from the family
+      tags:
+      - Family Settings
+      security:
+      - webSessionAuth: []
+      description: 'Classic member removal: family administrators only, never themselves,
+        never a member who still owns accounts in another family. Also removes the
+        member''s invitation to this family. Relay web session only.'
+      responses:
+        '200':
+          description: member removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed:
+                    type: boolean
+                  id:
+                    type: string
+                    format: uuid
+                  message:
+                    type: string
+        '422':
+          description: the administrator themselves, or a member with accounts in
+            another family
           content:
             application/json:
               schema:
@@ -33419,6 +33654,295 @@ paths:
                       type: string
                       description: Additional notes
         required: true
+  "/api/v1/web_invitations/{token}":
+    parameters:
+    - name: token
+      in: path
+      required: true
+      description: Token of the invitation link
+      schema:
+        type: string
+    get:
+      summary: Read a pending invitation link
+      tags:
+      - Web session
+      description: 'Public, like the classic invitation page: who invites, to which
+        family and with which role. Create the account with POST /api/v1/web_registration
+        (invitation) or sign in with POST /api/v1/web_session (invitation) to join.
+        Accepted or expired links are not found.'
+      responses:
+        '200':
+          description: pending invitation
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - email
+                - role
+                - signup_open
+                properties:
+                  email:
+                    type: string
+                    format: email
+                  role:
+                    type: string
+                    enum:
+                    - admin
+                    - member
+                    - guest
+                  family_name:
+                    type: string
+                    nullable: true
+                  moniker:
+                    type: string
+                    enum:
+                    - Family
+                    - Group
+                  inviter_name:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+                  signup_open:
+                    type: boolean
+        '404':
+          description: unknown, accepted or expired link
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/web_invitations/{token}/accept":
+    parameters:
+    - name: token
+      in: path
+      required: true
+      description: Token of the invitation link
+      schema:
+        type: string
+    post:
+      summary: Join the family of an invitation as the signed-in person
+      tags:
+      - Web session
+      security:
+      - webSessionAuth: []
+      description: 'Relay web session only (not while impersonating). The invitation
+        must be for the signed-in email and the person must not own accounts in another
+        family. Answers the new session state with joined_family: true.'
+      responses:
+        '401':
+          description: not signed in
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/web_password_reset":
+    get:
+      summary: Read whether password resets are available
+      tags:
+      - Web session
+      description: Public. enabled is false when local passwords are disabled (SSO
+        only). With a token, token_valid says whether the emailed link still works
+        (15 minutes, until the password changes).
+      parameters:
+      - name: token
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: availability
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - enabled
+                properties:
+                  enabled:
+                    type: boolean
+                  token_valid:
+                    type: boolean
+    post:
+      summary: Email a password reset link
+      tags:
+      - Web session
+      description: Same answer whether or not the email has an account; SSO-only accounts
+        get no email. A request made from the Relay web app links to it (configured
+        mailer host on the web port); otherwise the link opens classic Relay. Requires
+        the X-CSRF-Token header from GET /api/v1/web_session.
+      parameters: []
+      responses:
+        '202':
+          description: request accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requested:
+                    type: boolean
+                  message:
+                    type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+        required: true
+    patch:
+      summary: Set a new password with the emailed token
+      tags:
+      - Web session
+      description: The token comes from the emailed link. Refused for SSO-only accounts
+        and while password features are disabled. Requires the X-CSRF-Token header
+        from GET /api/v1/web_session.
+      parameters: []
+      responses:
+        '200':
+          description: password changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated:
+                    type: boolean
+                  message:
+                    type: string
+        '422':
+          description: invalid or expired token, or invalid password
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - token
+              - password
+              - password_confirmation
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+                password_confirmation:
+                  type: string
+        required: true
+  "/api/v1/web_registration":
+    get:
+      summary: Read the sign-up policy for the Relay web app
+      tags:
+      - Web session
+      description: Public. Whether sign-ups are open, whether an invite code is needed
+        (invite-only instance without a default family, never with an invitation),
+        whether this would be the first user of the instance, and the invitation behind
+        an invitation token.
+      parameters:
+      - name: invitation
+        in: query
+        required: false
+        description: Invitation token from an invitation link
+        schema:
+          type: string
+      responses:
+        '200':
+          description: sign-up policy
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - signup_open
+                - invite_code_required
+                - first_user
+                properties:
+                  signup_open:
+                    type: boolean
+                  invite_code_required:
+                    type: boolean
+                  first_user:
+                    type: boolean
+                  invitation:
+                    type: object
+                    nullable: true
+                    properties:
+                      email:
+                        type: string
+                        format: email
+                      role:
+                        type: string
+                        enum:
+                        - admin
+                        - member
+                        - guest
+                      family_name:
+                        type: string
+                        nullable: true
+                      inviter_name:
+                        type: string
+                      expires_at:
+                        type: string
+                        format: date-time
+    post:
+      summary: Create an account from the Relay web app
+      tags:
+      - Web session
+      description: 'Classic sign-up policy: refused while sign-ups are closed; an
+        invite-only instance needs an invite code (consumed on success) unless it
+        has a default family; an invitation token joins its family with its role and
+        email. Classic password requirements apply (8+ characters, upper and lower
+        case, a number and a special character). Signs the new account in with the
+        shared session cookie. Requires the X-CSRF-Token header from GET /api/v1/web_session.'
+      parameters: []
+      responses:
+        '201':
+          description: account created and signed in
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/WebSession"
+        '422':
+          description: invalid account, password or invite code
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                first_name:
+                  type: string
+                last_name:
+                  type: string
+                invite_code:
+                  type: string
+                invitation:
+                  type: string
+                  description: Invitation token
+        required: true
   "/api/v1/web_session":
     get:
       summary: Read the browser session used by the Relay web app
@@ -33469,6 +33993,11 @@ paths:
                   format: email
                 password:
                   type: string
+                invitation:
+                  type: string
+                  description: 'Invitation link token: once signed in (also after
+                    MFA) the user joins its family when the email matches; the answer
+                    then has joined_family: true'
               required:
               - email
               - password

@@ -732,6 +732,38 @@ class Family::AutoTransferMatchableTest < ActiveSupport::TestCase
     assert_equal "funds_movement", inflow_entry.entryable.kind
   end
 
+  test "the automatic matcher is off by default and follows the instance setting" do
+    with_env_overrides("RELAY_AUTO_TRANSFER_MATCH_ENABLED" => nil) do
+      assert_not Family::AutoTransferMatchable.enabled?
+      assert_not Family::AutoTransferMatchable.environment_override?
+
+      Setting.auto_transfer_match_enabled = true
+      assert Family::AutoTransferMatchable.enabled?
+    end
+  ensure
+    Setting.auto_transfer_match_enabled = false
+  end
+
+  test "RELAY_AUTO_TRANSFER_MATCH_ENABLED overrides the instance setting" do
+    Setting.auto_transfer_match_enabled = true
+    with_env_overrides("RELAY_AUTO_TRANSFER_MATCH_ENABLED" => "0") do
+      assert Family::AutoTransferMatchable.environment_override?
+      assert_not Family::AutoTransferMatchable.enabled?
+    end
+
+    Setting.auto_transfer_match_enabled = false
+    with_env_overrides("RELAY_AUTO_TRANSFER_MATCH_ENABLED" => "true") do
+      assert Family::AutoTransferMatchable.enabled?
+    end
+
+    with_env_overrides("RELAY_AUTO_TRANSFER_MATCH_ENABLED" => "") do
+      assert_not Family::AutoTransferMatchable.environment_override?
+      assert_not Family::AutoTransferMatchable.enabled?
+    end
+  ensure
+    Setting.auto_transfer_match_enabled = false
+  end
+
   private
     # Simulates a live provider connection so `Account#manual?` (and the SQL
     # query's equivalent check) treats the account as linked. `AccountProvider`

@@ -286,6 +286,7 @@ RSpec.configure do |config|
               capabilities: { '$ref' => '#/components/schemas/AccountCapabilities' },
               status: { type: :string, enum: %w[active draft disabled pending_deletion] },
               household: { type: :boolean, description: 'Shared household account whose expenses members split' },
+              finance_share: { type: :number, description: "Part of the balance in the requesting user's net worth: their weight in a household account they belong to, 1 otherwise" },
               shared: { type: :boolean, description: 'Shared with other family members' },
               excluded_from_net_worth: { type: :boolean, description: 'Left out of net worth and sidebar group totals (for example a mortgage)' },
               subtype_label: { type: :string, description: 'Localized short subtype label' },

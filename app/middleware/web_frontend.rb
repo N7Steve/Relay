@@ -6,8 +6,9 @@
 # the shared session cookie. Requests on other ports pass through untouched.
 class WebFrontend
   DEFAULT_PORT = 3003
-  # Rails endpoints the web app uses or must not shadow on its port.
-  PASSTHROUGH = %r{\A/(?:api|rails|oauth|auth|cable|\.well-known)(?:/|\z)|\A/up\z}
+  # Rails endpoints the web app uses or must not shadow on its port: the APK
+  # download linked from settings and the CSV feed Google Sheets reads.
+  PASSTHROUGH = %r{\A/(?:api|rails|oauth|auth|cable|\.well-known)(?:/|\z)|\A/(?:up|android/relay\.apk|reports/export_transactions\.csv)\z}
   # Angular's content-hashed bundles (main-O52WBEKX.js, chunk-lhM-Nvii.js).
   HASHED_ASSET = /-[A-Za-z0-9_-]{8}\.(?:js|css)\z/
   SECURITY_HEADERS = {

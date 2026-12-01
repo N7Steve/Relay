@@ -40,6 +40,8 @@ export interface SessionState {
   authenticated: boolean;
   csrf_token: string;
   mfa_required?: boolean;
+  /** Set right after signing in or up with an invitation link that joined its family. */
+  joined_family?: boolean;
   user?: SessionUser;
   family?: SessionFamily;
 }
@@ -78,12 +80,23 @@ export class Session {
     this.state.set(await this.api.get<SessionState>('/web_session'));
   }
 
-  /** Returns true when the password was right and an MFA code must follow. */
-  async signIn(email: string, password: string): Promise<boolean> {
+  /**
+   * Returns true when the password was right and an MFA code must follow. With an
+   * invitation link's token, the user joins its family once signed in.
+   */
+  async signIn(email: string, password: string, invitation?: string): Promise<boolean> {
     await this.ensureLoaded();
-    const state = await this.api.post<SessionState>('/web_session', { email, password });
+    const body = invitation ? { email, password, invitation } : { email, password };
+    const state = await this.api.post<SessionState>('/web_session', body);
     this.state.set(state);
     return state.mfa_required === true && !state.authenticated;
+  }
+
+  /** Takes the session state answered by sign-up or an accepted invitation. */
+  adopt(state: SessionState): void {
+    this.state.set(state);
+    this.loading = Promise.resolve();
+    this.api.invalidate();
   }
 
   async verifyMfa(code: string): Promise<void> {
@@ -142,6 +155,12 @@ export const authGuard: CanActivateFn = async (_route, state) => {
   return session.isAuthenticated()
     ? true
     : router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+};
+
+/** Pages open to everyone (signed in or not) that still need the CSRF token. */
+export const sessionLoadedGuard: CanActivateFn = async () => {
+  await inject(Session).ensureLoaded();
+  return true;
 };
 
 export const guestGuard: CanActivateFn = async () => {

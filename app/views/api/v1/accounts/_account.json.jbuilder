@@ -17,6 +17,11 @@ json.subtype_label account.short_subtype_label
 json.status account.status
 # Shared household account (members split its expenses; see get_household_report).
 json.household account.household?
+# Part of the balance that counts in the requesting user's net worth: their
+# weight in a household account they belong to, 1 otherwise.
+household_members = account.household_members
+my_membership = household_members.find { |member| member.user_id == api_access.user.id } if household_members.size >= Account::Household::MIN_MEMBERS
+json.finance_share my_membership ? (my_membership.share_weight.to_r / household_members.sum(&:share_weight)).round(6).to_f : 1
 json.shared account.shared?
 json.excluded_from_net_worth account.excluded_from_net_worth?
 json.owner do

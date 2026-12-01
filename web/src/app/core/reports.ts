@@ -140,6 +140,10 @@ export interface ActivityReport {
   net_savings: MoneyAmount;
   adjusted_expenses: MoneyAmount;
   adjusted_savings: MoneyAmount;
+  /** The user's share of their household accounts' expenses in the period (always reported). */
+  household_share?: MoneyAmount;
+  /** Whether expenses and adjusted expenses include household_share. */
+  includes_household_share?: boolean;
   income_change_percent: string | null;
   expense_change_percent: string | null;
 }
@@ -309,8 +313,9 @@ export class Reports {
     return { start_date: isoDate(period.start), end_date: isoDate(period.end) };
   }
 
-  activity(period: ReportPeriod): Promise<ActivityReport> {
-    return this.api.action('get_activity_report', this.range(period));
+  /** With `includeHouseholdShare`, expenses add the user's share of their household accounts' expenses. */
+  activity(period: ReportPeriod, includeHouseholdShare = false): Promise<ActivityReport> {
+    return this.api.action('get_activity_report', { ...this.range(period), ...(includeHouseholdShare ? { include_household_share: true } : {}) });
   }
 
   cashFlow(month: Date): Promise<CashFlow> {

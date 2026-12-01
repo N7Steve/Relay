@@ -125,15 +125,25 @@ export interface HouseholdReport {
     net_activity: string;
     other_outflows?: string;
     mortgage_paid?: string;
+    /** Outflows marked as household adjustments (money returned to members). */
+    compensations?: string;
+    other_inflows?: string;
   };
   members: {
     user_id: string;
     name: string;
     share_weight: number | string;
+    /** Agreed monthly common fund amount, null when there is none. */
+    monthly_contribution?: string | null;
     contributed: string;
+    contributed_common?: string;
+    contributed_specific?: string;
     withdrawn: string;
+    compensated?: string;
     share: string;
     balance: string;
+    /** Common fund target of the period and how far the member is from it. */
+    common_fund?: { target: string; pending: string; ahead: string };
   }[];
   categories: { category_id: string | null; category_name: string | null; amount: string; shares?: Record<string, string> }[];
 }

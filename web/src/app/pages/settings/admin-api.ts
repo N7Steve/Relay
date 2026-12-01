@@ -1,6 +1,6 @@
 import { saveFile } from '../../core/transaction-csv';
 import { Injectable, inject } from '@angular/core';
-import { Api, newIdempotencyKey } from '../../core/api';
+import { API_BASE, Api, newIdempotencyKey } from '../../core/api';
 import type { Paged } from '../../core/planning';
 
 // ── Types ──────────────────────────────────────────────────────
@@ -337,9 +337,36 @@ export class SettingsAdminApi {
   deleteMyAccount(): Promise<unknown> {
     return this.api.delete('/users/me');
   }
+
+  // Android app
+  /** The signed APK bundled with this server, if the image ships one. */
+  androidRelease(): Promise<AndroidUpdate> {
+    return this.api.get('/android/updates/latest');
+  }
 }
 
 /** Saves text as a file in the browser. */
 export function downloadText(filename: string, text: string, type = 'text/csv'): void {
   saveFile(filename, text, type);
+}
+
+/** GET /api/v1/android/updates/latest: whether this server bundles the Android app, and which build. */
+export interface AndroidUpdate {
+  enabled: boolean;
+  release: { version_code: number; version_name: string; size: number; sha256: string; min_sdk: number } | null;
+}
+
+/**
+ * Download link of the bundled APK for a first installation from the browser.
+ * It is under /api, so it reaches Rails on the web port and through the dev
+ * proxy with the session cookie; later versions update inside the app.
+ */
+export function androidApkUrl(release: { version_code: number }): string {
+  return `${API_BASE}/android/updates/${release.version_code}/apk`;
+}
+
+/** "Versión 1.4.0 · 18,2 MB". */
+export function androidReleaseLabel(release: { version_name: string; size: number }): string {
+  const megabytes = (release.size / 1024 / 1024).toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `Versión ${release.version_name} · ${megabytes} MB`;
 }

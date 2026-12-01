@@ -26,6 +26,7 @@ being changed. These guides hold the detailed conventions and procedures.
 | Gate or release a preview feature | [Preview-feature gating](gating-a-preview-feature.md) |
 | Change goals, pledges or reconciliation | [Goals](goals.md) |
 | Change loan schedules, rate periods, revisions or posted interest | [Loans](loans.md) |
+| Change household accounts, contributions, compensations or members' shares | [Households](households.md) |
 
 ## External wealth integration
 

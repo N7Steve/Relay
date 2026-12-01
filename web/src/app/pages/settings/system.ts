@@ -11,11 +11,14 @@ import { Session } from '../../core/session';
 import { Icon } from '../../shared/icon';
 import {
   ACCOUNTABLE_TYPES,
+  type AndroidUpdate,
   type BankAccount,
   type BankConnection,
   type ManagedAccount,
   SettingsAdminApi,
   type SyncRecord,
+  androidApkUrl,
+  androidReleaseLabel,
 } from './admin-api';
 import { ConfirmDialog } from './confirm-dialog';
 import { AccountFormDialog } from '../accounts/account-form';
@@ -499,6 +502,8 @@ const SERVICES: { key: string; setting: string; label: string; hint: string }[] 
 
 interface InstanceStatus {
   external_access: Record<string, ExternalService>;
+  /** Effective state of the automatic transfer matcher (RELAY_AUTO_TRANSFER_MATCH_ENABLED wins over the setting). */
+  auto_transfer_match?: { enabled: boolean; environment_override: boolean };
   settings: Record<string, boolean | string> & { auto_sync_time: string; auto_sync_timezone: string };
 }
 
@@ -737,6 +742,23 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
       }
     </section>
 
+    @if (android()?.release; as release) {
+      <p class="group-label">Aplicación</p>
+      <section class="card">
+        <relay-card-head icon="smartphone" tone="green" title="Aplicación Android"
+          subtitle="Instala Relay en tu móvil Android con la versión que incluye este servidor. Las siguientes se actualizan desde la propia app." [divided]="true" />
+        <div class="set-list">
+          <div class="set-row tone-green">
+            <span class="set-icon"><relay-icon name="download" /></span>
+            <span class="set-text"><strong>Relay para Android</strong><small>{{ androidLabel(release) }}</small></span>
+            <span class="set-control">
+              <a class="button button--primary button--small" [href]="apkUrl(release)" download><relay-icon name="download" />Descargar APK</a>
+            </span>
+          </div>
+        </div>
+      </section>
+    }
+
     @if (isAdmin()) {
       @if (instance(); as status) {
         <p class="group-label">Servidor</p>
@@ -784,6 +806,20 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
               <span class="set-control">
                 <input class="select time" type="time" name="sync_time" aria-label="Hora" [(ngModel)]="syncTime" (change)="update({ auto_sync_time: syncTime })" />
                 <input class="select zone" name="sync_zone" aria-label="Zona horaria" [(ngModel)]="syncZone" (change)="update({ auto_sync_timezone: syncZone })" />
+              </span>
+            </div>
+            <div class="set-row tone-violet">
+              <span class="set-icon"><relay-icon name="arrow-right-left" /></span>
+              <span class="set-text"><strong>Emparejador automático de transferencias</strong>
+                <small>Al sincronizar e importar, une como transferencia un cargo y un abono del mismo importe entre tus cuentas en fechas cercanas.
+                  Cada cuenta puede excluirse en su configuración.</small>
+                @if (status.auto_transfer_match?.environment_override) {
+                  <span class="service-chips"><span class="tag-soft tone-blue">Fijado por el entorno</span></span>
+                }
+              </span>
+              <span class="set-control">
+                <button type="button" class="switch" role="switch" aria-label="Emparejador automático de transferencias" [attr.aria-checked]="transferMatch(status)"
+                  [disabled]="feedback.busy() || status.auto_transfer_match?.environment_override" (click)="toggleSetting('auto_transfer_match_enabled')"></button>
               </span>
             </div>
             <div class="set-row tone-green">
@@ -898,6 +934,10 @@ export class SystemSection {
   protected readonly background = signal<BackgroundStatus | null>(null);
   protected readonly operations = signal<BackgroundOperation[]>([]);
   protected readonly diagnostics = signal<Diagnostic[]>([]);
+  /** The Android build bundled with this server (null while loading or when the image ships none). */
+  protected readonly android = signal<AndroidUpdate | null>(null);
+  protected readonly apkUrl = androidApkUrl;
+  protected readonly androidLabel = androidReleaseLabel;
   protected readonly level = signal('');
   protected readonly loaded = signal(false);
   /** Set once every first request settled: the section shows its content at once. */
@@ -932,6 +972,11 @@ export class SystemSection {
 
   protected setting(key: string): boolean {
     return Boolean(this.instance()?.settings?.[key]);
+  }
+
+  /** The matcher's effective state: an environment override wins over the stored setting. */
+  protected transferMatch(status: InstanceStatus): boolean {
+    return status.auto_transfer_match?.enabled ?? this.setting('auto_transfer_match_enabled');
   }
 
   protected tone(level: string | undefined): string {
@@ -1093,6 +1138,8 @@ export class SystemSection {
   }
 
   private async load(): Promise<void> {
+    // Optional: a server without a bundled APK (or an older one) simply shows no card.
+    this.api.androidRelease().then((update) => this.android.set(update.enabled ? update : null), () => this.android.set(null));
     const tasks: Promise<unknown>[] = [
       this.api.bankConnections().then((items) => this.connections.set(items)),
       this.reloadAccounts(),

@@ -40,8 +40,7 @@ class AccountHouseholdContributionsController < ApplicationController
     end
 
     def remove(contribution)
-      contribution.destroy!
-      contribution.inflow_transaction.entry.sync_account_later
+      HouseholdContribution.decline!(contribution.inflow_transaction)
       redirect_back_or_to account_household_path(contribution.account), notice: t("account_household_contributions.destroy.success")
     end
 

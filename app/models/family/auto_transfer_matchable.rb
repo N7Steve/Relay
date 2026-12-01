@@ -15,8 +15,18 @@ module Family::AutoTransferMatchable
   # date_window: 30 vs. 4 widening that dialog already applies.
   MANUAL_MATCH_EXCHANGE_RATE_TOLERANCE = 0.1
 
+  ENVIRONMENT_OVERRIDE = "RELAY_AUTO_TRANSFER_MATCH_ENABLED"
+
+  # Off unless an instance administrator turns it on (Setting.auto_transfer_match_enabled).
+  # RELAY_AUTO_TRANSFER_MATCH_ENABLED, when set, fixes the value for the installation.
   def self.enabled?
-    %w[1 true].include?(ENV["RELAY_AUTO_TRANSFER_MATCH_ENABLED"].to_s.strip.downcase)
+    return %w[1 true].include?(ENV[ENVIRONMENT_OVERRIDE].to_s.strip.downcase) if environment_override?
+
+    Setting.auto_transfer_match_enabled == true
+  end
+
+  def self.environment_override?
+    ENV[ENVIRONMENT_OVERRIDE].present?
   end
 
   # Read at call time rather than frozen into a constant at boot, so a bad value falls back

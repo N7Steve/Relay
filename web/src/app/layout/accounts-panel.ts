@@ -92,6 +92,8 @@ type Tab = 'all' | 'asset' | 'liability';
             <span class="truncate">{{ account.subtype_label || typeLabel(account) }}</span>
             @if (account.excluded_from_net_worth) {
               <relay-icon name="info" class="tiny-icon" title="No resta del patrimonio neto" />
+            } @else if (account.finance_share && account.finance_share < 1) {
+              <span class="side-share privacy-sensitive" [title]="'En tu patrimonio cuenta tu parte del hogar: ' + shareMoney(account)">tu parte {{ sharePercent(account) }}</span>
             }
           </span>
         </span>
@@ -155,6 +157,14 @@ export class AccountsPanel {
 
   protected typeLabel(account: Account): string {
     return account.account_type ?? '';
+  }
+
+  protected sharePercent(account: Account): string {
+    return `${Math.round((account.finance_share ?? 1) * 100)} %`;
+  }
+
+  protected shareMoney(account: Account): string {
+    return formatMoney(Math.round(account.balance_cents * (account.finance_share ?? 1)), account.currency);
   }
 
   /** Classic format: one decimal, no plus sign ("7.8%", "-13.7%"). */

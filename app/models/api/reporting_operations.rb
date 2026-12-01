@@ -22,7 +22,14 @@ module Api::ReportingOperations
     current, prior = activity.totals(period: period), activity.totals(period: previous)
     shared = SharedExpensesCalculator.new(family, accounts: accounts, transactions: activity.cash_transactions)
     adjusted = shared.calculate_adjusted_expenses(period)
+    household_share = household_share_expenses(period)
+    if args["include_household_share"]
+      current = current.with(expenses: current.expenses + household_share)
+      prior = prior.with(expenses: prior.expenses + household_share_expenses(previous))
+      adjusted += household_share
+    end
     report_envelope(period, accounts).merge(
+      household_share: financial_json(household_share), includes_household_share: args["include_household_share"] == true,
       current: financial_json(current.to_h), previous: financial_json(prior.to_h),
       previous_period: { start_date: previous.start_date.iso8601, end_date: previous.end_date.iso8601 },
       net_savings: financial_json(current.income - current.expenses), adjusted_expenses: financial_json(adjusted),
@@ -483,8 +490,23 @@ module Api::ReportingOperations
         ids = args["account_ids"]
         invalid!("account_ids contains unavailable or excluded report accounts") unless scope.where(id: ids).count == ids.length
         scope = scope.where(id: ids)
+      else
+        scope = scope.excluding_households_of(user)
       end
       scope
+    end
+
+    # The actor's share of the expenses of the household accounts they belong
+    # to (Account::Household::Report), in the family currency. Household
+    # activity stays out of personal totals unless a report adds this.
+    def household_share_expenses(period)
+      amount = user.household_accounts.to_a.sum(0.to_d) do |record|
+        mine = record.household_report(period: period).member_for(user)
+        next 0.to_d unless mine
+
+        Money.new(mine.share, record.currency).exchange_to(family.currency, date: period.end_date).amount
+      end
+      Money.new(amount, family.currency)
     end
 
     def report_envelope(period, accounts)

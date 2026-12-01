@@ -42,6 +42,8 @@ export interface Account {
   shared?: boolean;
   /** Left out of net worth and group totals (for example a mortgage). */
   excluded_from_net_worth?: boolean;
+  /** Part of the balance in the user's net worth: their weight in a household account, 1 otherwise. */
+  finance_share?: number;
   owner?: { id: string; name: string } | null;
   sparkline?: Sparkline;
 }
@@ -114,7 +116,7 @@ export function groupAccounts(accounts: readonly Account[]): AccountGroup[] {
 export function groupTotal(group: AccountGroup, currency: string): number {
   return group.accounts
     .filter((account) => !account.excluded_from_net_worth && account.currency === currency)
-    .reduce((sum, account) => sum + account.balance_cents, 0);
+    .reduce((sum, account) => sum + Math.round(account.balance_cents * (account.finance_share ?? 1)), 0);
 }
 
 /**

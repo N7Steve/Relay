@@ -92,7 +92,8 @@ class AccountHouseholdsControllerTest < ActionDispatch::IntegrationTest
         assert_equal [ "$0.00", "$0.00", "$200.00 to contribute" ], rows.sole.css("td").map { |cell| cell.text.strip }
       end
       assert_select "tbody tr", text: /#{Regexp.escape(@admin.display_name)}/ do |rows|
-        assert_equal [ "$200.00", "$250.00", "Up to date" ], rows.sole.css("td").map { |cell| cell.text.strip }
+        # A reimbursement marked as household adjustment is a compensation, not a withdrawal.
+        assert_equal [ "$200.00", "$0.00", "Up to date" ], rows.sole.css("td").map { |cell| cell.text.strip }
       end
     end
   end

@@ -25,6 +25,8 @@ import {
   sameFilters,
 } from '../core/transaction-filters';
 import { type Transaction, Transactions, groupByDay } from '../core/transactions';
+import { applyBulkAttributes, selectionState, toggleIds } from './bulk-actions';
+import { BulkBar, type BulkResult } from './bulk-bar';
 import { Icon } from './icon';
 import { CategoryPicker } from './category-picker';
 import { CategoryPill, TagPill, TransactionAvatar } from './pills';
@@ -48,9 +50,13 @@ interface BalancePage {
   styles: `
     .feed-actions { display: flex; gap: 8px; }
     .feed-filters { margin-bottom: 16px; }
+    .feed-check { flex-shrink: 0; width: 16px; height: 16px; margin: 0; accent-color: var(--text-primary); cursor: pointer; }
+    .feed-select { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+    .feed-row.checked { background-color: var(--color-container-inset); }
+    .feed-notice { margin-bottom: 12px; }
     @media (max-width: 560px) { .feed-action-label { display: none; } }
   `,
-  imports: [Icon, CategoryPicker, CategoryPill, TagPill, TransactionAvatar, TransactionDrawer, TransactionFiltersBar],
+  imports: [BulkBar, Icon, CategoryPicker, CategoryPill, TagPill, TransactionAvatar, TransactionDrawer, TransactionFiltersBar],
   template: `
     <section class="card feed">
       <header class="feed-header">
@@ -70,12 +76,20 @@ interface BalancePage {
       <relay-transaction-filters class="feed-filters" [(filters)]="filters" [hideAccounts]="!!accountId()" [summary]="summary()" />
 
       <div class="feed-columns">
-        <span class="col-name">Fecha</span>
+        <span class="col-name feed-select">
+          <input type="checkbox" class="feed-check" aria-label="Seleccionar todos los movimientos cargados" title="Seleccionar todos los cargados"
+            [disabled]="!items().length" [checked]="allState() === 'all'" [indeterminate]="allState() === 'some'"
+            (change)="selectAll($any($event.target).checked)" />
+          Fecha
+        </span>
         <span class="col-tags">Etiquetas</span>
         <span class="col-category">Categoría</span>
         <span class="col-amount">Cantidad</span>
       </div>
 
+      @if (notice(); as message) {
+        <p class="alert alert--ok feed-notice" role="status"><relay-icon name="circle-check" />{{ message }}</p>
+      }
       @if (error(); as message) {
         <p class="alert alert--error" role="alert">
           {{ message }} <button type="button" class="link-button" (click)="reload()">Reintentar</button>
@@ -86,7 +100,12 @@ interface BalancePage {
         @for (group of groups(); track group.date) {
           <div class="feed-day">
             <div class="feed-day-summary">
-              <span>{{ dayLabel(group.date) }} · {{ group.transactions.length }}</span>
+              <span class="feed-select">
+                <input type="checkbox" class="feed-check" [attr.aria-label]="'Seleccionar los movimientos del ' + dayLabel(group.date)"
+                  [checked]="groupState(group.transactions) === 'all'" [indeterminate]="groupState(group.transactions) === 'some'"
+                  (change)="selectGroup(group.transactions, $any($event.target).checked)" />
+                {{ dayLabel(group.date) }} · {{ group.transactions.length }}
+              </span>
               @if (accountId()) {
                 @if (dayBalances().get(group.date); as balance) {
                   <span class="privacy-sensitive" title="Saldo al final del día">{{ money(balance.cents, balance.currency) }}</span>
@@ -103,9 +122,14 @@ interface BalancePage {
               @for (transaction of group.transactions; track transaction.id) {
                 <div role="button" tabindex="0" class="feed-row"
                   [class.feed-row--excluded]="transaction.excluded" [class.selected]="selectedId() === transaction.id"
+                  [class.checked]="selected().has(transaction.id)"
                   (click)="editing.set(transaction)" (keydown.enter)="editing.set(transaction)"
                   (keydown.space)="$event.preventDefault(); editing.set(transaction)">
                   <span class="col-name feed-name">
+                    <input type="checkbox" class="feed-check" [attr.aria-label]="'Seleccionar ' + transaction.name"
+                      [checked]="selected().has(transaction.id)" (click)="$event.stopPropagation()"
+                      (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()"
+                      (change)="selectGroup([transaction], $any($event.target).checked)" />
                     <relay-transaction-avatar [transaction]="transaction" />
                     <span class="feed-text">
                       <span class="feed-title">
@@ -162,6 +186,9 @@ interface BalancePage {
           }
         }
       </div>
+      @if (selection().length) {
+        <relay-bulk-bar [selection]="selection()" (changed)="onBulk($event)" (cleared)="clearSelection()" />
+      }
       @if (loading() && items().length) {
         <p class="feed-more muted"><relay-icon name="loader-circle" class="spin" />Cargando más…</p>
       }
@@ -221,6 +248,13 @@ export class TransactionList {
     return editing && editing !== 'new' ? editing.id : null;
   });
   protected readonly groups = computed(() => groupByDay(this.items()));
+  /** Movements ticked for the bulk actions bar (ids of loaded rows). */
+  protected readonly selected = signal<ReadonlySet<string>>(new Set());
+  protected readonly selection = computed(() => this.items().filter((item) => this.selected().has(item.id)));
+  protected readonly allState = computed(() => selectionState(this.selected(), this.items().map((item) => item.id)));
+  /** Result of the last bulk deletion (the bar goes away with the selection). */
+  protected readonly notice = signal<string | null>(null);
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly dayBalances = signal(new Map<string, { cents: number; currency: string }>());
   private balancesFrom: string | null = null;
 
@@ -327,6 +361,56 @@ export class TransactionList {
     }
   }
 
+  protected groupState(transactions: readonly Transaction[]): 'none' | 'some' | 'all' {
+    return selectionState(this.selected(), transactions.map((item) => item.id));
+  }
+
+  protected selectGroup(transactions: readonly Transaction[], on: boolean): void {
+    this.selected.set(toggleIds(this.selected(), transactions.map((item) => item.id), on));
+  }
+
+  protected selectAll(on: boolean): void {
+    this.selected.set(on ? new Set(this.items().map((item) => item.id)) : new Set());
+  }
+
+  protected clearSelection(): void {
+    this.selected.set(new Set());
+  }
+
+  /** Applies what the bulk bar changed to the loaded rows; a new date moves rows, so the list reloads. */
+  protected onBulk(result: BulkResult): void {
+    if (result.kind === 'deleted') {
+      const gone = new Set(result.ids);
+      const before = this.items().length;
+      this.items.update((items) => items.filter((item) => !gone.has(item.id)));
+      this.totalCount.update((count) => Math.max(0, count - (before - this.items().length)));
+      this.selected.set(new Set());
+      const editing = this.editing();
+      if (editing && editing !== 'new' && gone.has(editing.id)) this.editing.set(null);
+      this.showNotice(result.message);
+    } else if (result.updates.some((update) => update.attributes.date !== undefined)) {
+      this.reload();
+    } else {
+      const references = { categories: this.tx.categories(), merchants: this.tx.merchants(), tags: this.tx.tags() };
+      for (const update of result.updates) {
+        const ids = new Set(update.ids);
+        this.items.update((items) => items.map((item) => (ids.has(item.id) ? applyBulkAttributes(item, update.attributes, references) : item)));
+      }
+      const editing = this.editing();
+      if (editing && editing !== 'new') {
+        const fresh = this.items().find((item) => item.id === editing.id);
+        if (fresh && fresh !== editing) this.editing.set(fresh);
+      }
+    }
+    void this.finance.refresh();
+  }
+
+  private showNotice(message: string): void {
+    this.notice.set(message);
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => this.notice.set(null), 5000);
+  }
+
   protected canCategorize(transaction: Transaction): boolean {
     return !transaction.transfer && transaction.editable_fields.includes('category_id');
   }
@@ -364,6 +448,7 @@ export class TransactionList {
   protected reload(): void {
     this.generation++;
     this.items.set([]);
+    this.selected.set(new Set());
     this.page.set(0);
     this.totalPages.set(1);
     this.loading.set(false);
@@ -425,8 +510,10 @@ export class TransactionList {
       case 'deleted':
         this.items.update((items) => items.filter((item) => item.id !== result.id));
         this.totalCount.update((count) => Math.max(0, count - 1));
+        this.selected.set(toggleIds(this.selected(), [result.id], false));
         break;
       case 'created':
+      case 'reshaped':
         this.reload();
         break;
     }

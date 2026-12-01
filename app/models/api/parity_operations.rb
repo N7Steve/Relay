@@ -10,7 +10,8 @@ module Api::ParityOperations
   end
 
   def get_transaction(args)
-    entry_json(transaction_entry(args.fetch("transaction_id"), :read))
+    entry = transaction_entry(args.fetch("transaction_id"), :read)
+    entry_json(entry).merge("household" => household_contribution_json_for(entry))
   end
 
   def list_transfers(args)
@@ -25,6 +26,18 @@ module Api::ParityOperations
   def list_rejected_transfers(args)
     scope = RejectedTransfer.where(outflow_transaction_id: entries.select(:entryable_id), inflow_transaction_id: entries.select(:entryable_id))
     paginate(scope.order(:id), args) { |row| row.attributes.slice("id", "outflow_transaction_id", "inflow_transaction_id") }
+  end
+
+  # The manual "match as transfer" dialog: the other legs this movement could pair with.
+  def get_transfer_match_candidates(args)
+    entry = transaction_entry(args.fetch("transaction_id"), :read)
+    invalid!("Split or paired transactions cannot be matched") if entry.split_child? || entry.split_parent? || entry.transaction.transfer
+    outflow = entry.amount.positive?
+    candidates = entry.transaction.transfer_match_candidates.filter_map do |match|
+      other = (outflow ? match.inflow_transaction : match.outflow_transaction).entry
+      entry_json(other) if access.allowed?(other.account, :write)
+    end
+    { transaction_id: entry.entryable_id, direction: outflow ? "outflow" : "inflow", candidates: candidates }
   end
 
   def list_local_securities(args)

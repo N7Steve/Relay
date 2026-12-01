@@ -125,6 +125,13 @@ class Transaction < ApplicationRecord
   before_validation :clear_household_contribution_category, if: :will_save_change_to_category_id?
   after_save :clear_forecast_behavior_assignment
 
+  # A transfer into a household account that a member said is not a
+  # contribution to the fund (an adjustment, a refund...). It is never
+  # recorded or suggested again.
+  def household_contribution_declined?
+    extra.is_a?(Hash) && extra["household_contribution_declined"] == true
+  end
+
   # Explicitly selecting normal must also override a historical one_time row
   # whose stored forecast_behavior was already normal (and hence is not dirty).
   def forecast_behavior=(value)

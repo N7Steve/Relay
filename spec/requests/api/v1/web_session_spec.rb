@@ -34,7 +34,8 @@ RSpec.describe 'API V1 Web Session', type: :request do
         type: :object,
         properties: {
           email: { type: :string, format: :email },
-          password: { type: :string }
+          password: { type: :string },
+          invitation: { type: :string, description: 'Invitation link token: once signed in (also after MFA) the user joins its family when the email matches; the answer then has joined_family: true' }
         },
         required: %w[email password]
       }

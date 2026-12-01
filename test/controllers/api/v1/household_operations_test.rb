@@ -60,6 +60,36 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     invoke("delete_household_contribution", transaction_id: deposit.entryable_id, idempotency_key: "delete")
     assert_response :success, response.body
     assert_not HouseholdContribution.exists?(inflow_transaction_id: deposit.entryable_id)
+    assert deposit.reload.transaction.household_contribution_declined?
+  end
+
+  test "members carry an agreed monthly contribution and the report shows each member's fund status" do
+    invoke("set_household_members", account_id: @account.id, idempotency_key: "agreed",
+      members: [ { user_id: @admin.id, monthly_contribution: "200" }, { user_id: @member.id, monthly_contribution: "200" } ])
+    assert_response :success, response.body
+    assert_equal [ "200.0" ], response.parsed_body["members"].map { |row| row["monthly_contribution"] }.uniq
+
+    deposit = @account.entries.create!(name: "Ingreso", date: Date.current, amount: -200, currency: "USD", entryable: Transaction.new)
+    @account.household_contributions.create!(inflow_transaction: deposit.transaction, contributor: @member)
+    invoke("get_transaction", transaction_id: deposit.entryable_id)
+    assert_response :success, response.body
+    assert_equal({ "account_id" => @account.id, "inflow_transaction_id" => deposit.entryable_id, "contribution" => true, "contributor_id" => @member.id,
+      "purpose" => "common", "suggested_contributor_id" => nil, "declined" => false }, response.parsed_body["household"])
+    invoke("get_household_report", @period.merge(account_id: @account.id))
+    assert_response :success, response.body
+    members = response.parsed_body["members"].index_by { |row| row["user_id"] }
+    assert_equal({ "target" => "200.0", "pending" => "200.0", "ahead" => "0.0" }, members.fetch(@admin.id)["common_fund"])
+    assert_equal "0.0", members.fetch(@member.id).dig("common_fund", "pending")
+
+    @account.entries.create!(name: "Groceries", date: Date.current, amount: 90, currency: "USD", entryable: Transaction.new)
+    invoke("get_activity_report", @period.merge(include_household_share: true))
+    assert_response :success, response.body
+    assert_equal "45.0", response.parsed_body.dig("household_share", "amount")
+    assert response.parsed_body["includes_household_share"]
+
+    get "/api/v1/accounts", params: { per_page: 100 }, headers: { "X-Api-Key" => @key.display_key }
+    assert_response :success
+    assert_equal 0.5, response.parsed_body["accounts"].find { |row| row["id"] == @account.id }["finance_share"]
   end
 
   test "membership and contributions respect account permissions and eligibility" do

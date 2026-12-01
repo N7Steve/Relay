@@ -3,6 +3,8 @@
 require "test_helper"
 
 class Api::V1::ParityOperationsTest < ActionDispatch::IntegrationTest
+  include EntriesTestHelper
+
   setup do
     @user = users(:family_admin)
     @key = ApiKey.create!(user: @user, name: "Parity", scopes: %w[read], source: "web", display_key: "parity_#{SecureRandom.hex(12)}")
@@ -25,6 +27,51 @@ class Api::V1::ParityOperationsTest < ActionDispatch::IntegrationTest
     invoke("list_transfers", {})
     assert_response :success
     assert_not response.parsed_body.fetch("data").any? { |row| row["id"] == transfer.id }
+  end
+
+  test "transfer match candidates list the opposite legs the actor can write" do
+    @key.update!(scopes: %w[read_write])
+    outflow = create_transaction(account: accounts(:depository), amount: 731, date: Date.current)
+    inflow = create_transaction(account: accounts(:credit_card), amount: -731, date: 1.day.ago.to_date)
+
+    invoke("get_transfer_match_candidates", transaction_id: outflow.entryable_id)
+    assert_response :success, response.body
+    assert_equal "outflow", response.parsed_body["direction"]
+    assert_equal [ inflow.entryable_id ], response.parsed_body.fetch("candidates").map { |row| row["transaction_id"] }
+
+    invoke("get_transfer_match_candidates", transaction_id: inflow.entryable_id)
+    assert_response :success
+    assert_equal "inflow", response.parsed_body["direction"]
+    assert_equal [ outflow.entryable_id ], response.parsed_body.fetch("candidates").map { |row| row["transaction_id"] }
+
+    @key.update!(scopes: %w[read])
+    invoke("get_transfer_match_candidates", transaction_id: outflow.entryable_id)
+    assert_response :success
+    assert_empty response.parsed_body.fetch("candidates")
+
+    @key.update!(scopes: %w[read_write])
+    credit_card = accounts(:credit_card)
+    credit_card.account_shares.where(user: users(:family_member)).destroy_all
+    credit_card.update!(owner: users(:family_member))
+    credit_card.share_with!(@user, permission: "read_only")
+    invoke("get_transfer_match_candidates", transaction_id: outflow.entryable_id)
+    assert_response :success
+    assert_empty response.parsed_body.fetch("candidates")
+  end
+
+  test "transfer match candidates reject paired movements and hidden transactions" do
+    @key.update!(scopes: %w[read_write])
+    transfer = Transfer::Creator.new(family: @user.family, source_account_id: accounts(:depository).id,
+      destination_account_id: accounts(:investment).id, date: Date.current, amount: 20).create
+    invoke("get_transfer_match_candidates", transaction_id: transfer.outflow_transaction_id)
+    assert_response :unprocessable_entity
+
+    private_entry = create_transaction(account: accounts(:credit_card), amount: 15)
+    accounts(:credit_card).account_shares.where(user: users(:family_member)).destroy_all
+    accounts(:credit_card).update!(owner: users(:family_member))
+    accounts(:credit_card).account_shares.where(user: @user).destroy_all
+    invoke("get_transfer_match_candidates", transaction_id: private_entry.entryable_id)
+    assert_response :not_found
   end
 
   test "local security discovery is limited to held and traded securities" do

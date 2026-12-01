@@ -1,6 +1,9 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
 import { customMonthEnd, customMonthStart, periodFor, periodLabel, shiftPeriod } from '../../core/reports';
 import { CSV_TEMPLATE_TYPES, presetType } from '../imports/api';
-import { shareOf, sheetsFeedUrl } from './breakdown-api';
+import { BreakdownApi, shareOf, sheetsFeedUrl } from './breakdown-api';
 import { barWidth, movementsLabel, sortGroups } from './report-breakdown';
 import { budgetUsed, periodMonths, savingsRate } from './report-print';
 
@@ -78,13 +81,27 @@ describe('transactions breakdown helpers', () => {
     expect(shareOf('5', '0')).toBe('0,0 %');
   });
 
-  it('builds the Google Sheets feed on the classic port without any key', () => {
+  it('builds the Google Sheets feed on the web origin without any key', () => {
     const url = sheetsFeedUrl(
       { type: 'monthly', start: new Date(2026, 10, 25), end: new Date(2026, 11, 24) },
-      { protocol: 'http:', hostname: '192.168.1.200', port: '3003' },
+      { protocol: 'http:', host: '192.168.1.200:3003' },
     );
-    expect(url).toBe('http://192.168.1.200:3002/reports/export_transactions.csv?period_type=monthly&start_date=2026-11-25&end_date=2026-12-24');
+    expect(url).toBe('http://192.168.1.200:3003/reports/export_transactions.csv?period_type=monthly&start_date=2026-11-25&end_date=2026-12-24');
     expect(url).not.toContain('api_key');
+  });
+
+  it('exports the breakdown CSV through the API operation, not classic Relay', async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const api = TestBed.inject(BreakdownApi);
+    const backend = TestBed.inject(HttpTestingController);
+
+    const file = api.exportCsv({ start: new Date(2026, 10, 25), end: new Date(2026, 11, 24) });
+    const request = backend.expectOne('/api/v1/actions/export_transactions_breakdown');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body.arguments).toEqual({ start_date: '2026-11-25', end_date: '2026-12-24' });
+    request.flush({ filename: 'transactions_breakdown_20261125_to_20261224.csv', csv: 'Categoría;Total\n', content_type: 'text/csv' });
+    await expect(file).resolves.toEqual({ filename: 'transactions_breakdown_20261125_to_20261224.csv', csv: 'Categoría;Total\n', content_type: 'text/csv' });
+    backend.verify();
   });
 });
 

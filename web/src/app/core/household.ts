@@ -55,7 +55,7 @@ export interface HouseholdSetup {
   account_name: string;
   currency: string;
   household: boolean;
-  members: { user_id: string; name: string; share_weight: number }[];
+  members: { user_id: string; name: string; share_weight: number; monthly_contribution?: string | null }[];
   eligible_users: { user_id: string; name: string }[];
   capabilities: { read: boolean; annotate: boolean; write: boolean };
 }
@@ -98,16 +98,19 @@ export interface MemberRow {
   name: string;
   selected: boolean;
   weight: number;
+  /** Agreed monthly common fund amount as typed ("" = none). */
+  monthly: string;
 }
 
 /** The members form: every eligible user, selected when already a member. */
 export function memberRows(setup: HouseholdSetup): MemberRow[] {
-  const weights = new Map(setup.members.map((member) => [member.user_id, member.share_weight]));
+  const members = new Map(setup.members.map((member) => [member.user_id, member]));
   return setup.eligible_users.map((user) => ({
     user_id: user.user_id,
     name: user.name,
-    selected: weights.has(user.user_id),
-    weight: weights.get(user.user_id) ?? 1,
+    selected: members.has(user.user_id),
+    weight: members.get(user.user_id)?.share_weight ?? 1,
+    monthly: members.get(user.user_id)?.monthly_contribution ? String(Number(members.get(user.user_id)!.monthly_contribution)).replace('.', ',') : '',
   }));
 }
 
@@ -127,7 +130,14 @@ export function membersError(rows: readonly MemberRow[]): string | null {
   if (selected.some((row) => !Number.isInteger(row.weight) || row.weight < 1 || row.weight > MAX_SHARE_WEIGHT)) {
     return `Los pesos deben ser números enteros entre 1 y ${MAX_SHARE_WEIGHT}.`;
   }
+  if (selected.some((row) => row.monthly.trim() && monthlyAmount(row.monthly) === null)) return 'La aportación mensual debe ser un importe positivo.';
   return null;
+}
+
+/** A typed monthly amount as the API expects it ("200,5" → "200.5"); null when it is not a positive number or zero. */
+export function monthlyAmount(value: string): string | null {
+  const text = value.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+  return /^\d+(\.\d{1,4})?$/.test(text) ? String(Number(text)) : null;
 }
 
 /** Outflows a specific contribution can fund, keeping the current link even when it is from another month. */
@@ -150,7 +160,9 @@ export class Households {
   }
 
   setMembers(accountId: string, rows: readonly MemberRow[]): Promise<HouseholdSetup> {
-    const members = rows.filter((row) => row.selected).map((row) => ({ user_id: row.user_id, share_weight: row.weight }));
+    const members = rows
+      .filter((row) => row.selected)
+      .map((row) => ({ user_id: row.user_id, share_weight: row.weight, monthly_contribution: row.monthly.trim() ? monthlyAmount(row.monthly) : null }));
     return this.api.write('set_household_members', { account_id: accountId, members });
   }
 

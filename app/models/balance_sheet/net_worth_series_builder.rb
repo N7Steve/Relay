@@ -9,6 +9,7 @@ class BalanceSheet::NetWorthSeriesBuilder
       builder = Balance::ChartSeriesBuilder.new(
         account_ids: historical_account_ids,
         account_active_until_dates: disabled_account_active_until_dates,
+        account_weights: Account::Household.finance_shares_for(user, historical_account_ids),
         currency: family.currency,
         period: period,
         favorable_direction: "up"
@@ -42,13 +43,22 @@ class BalanceSheet::NetWorthSeriesBuilder
       @historical_account_scope ||= BalanceSheet::HistoricalAccountScope.new(family, user: user)
     end
 
+    # Membership and weights of the user's household accounts change their share.
+    def household_version
+      return unless user
+
+      members = HouseholdMember.where(account_id: HouseholdMember.where(user_id: user.id).select(:account_id))
+      "#{members.count}-#{members.maximum(:updated_at)&.to_f}"
+    end
+
     def cache_key(period)
       shares_version = user ? AccountShare.where(user: user).maximum(:updated_at)&.to_i : nil
       key = [
-        "balance_sheet_net_worth_series_historical_v4",
+        "balance_sheet_net_worth_series_historical_v5",
         family.currency, ExchangeRate.maximum(:updated_at)&.to_f, ExchangeRate.count,
         user&.id,
         shares_version,
+        household_version,
         period.start_date,
         period.end_date
       ].compact.join("_")

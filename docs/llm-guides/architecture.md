@@ -93,7 +93,9 @@ thirty-day date difference; do not assume every transfer is a same-currency,
 four-day match.
 
 Automatic transfer matching after account or family sync is off by default.
-Set `RELAY_AUTO_TRANSFER_MATCH_ENABLED=1` to enable it for the installation.
+Admins turn it on with the instance setting `auto_transfer_match_enabled`
+(Relay web: Ajustes › Conexiones y sistema). `RELAY_AUTO_TRANSFER_MATCH_ENABLED`,
+when set, overrides that setting for the installation.
 Both accounts must have matching enabled and share an active user with write access to both.
 Manual matching remains available. A user with write access to either account
 can dismiss a pending match without fees. Confirming a match requires write

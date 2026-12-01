@@ -4,16 +4,22 @@
 #   confirmed transfers into a loan across a cashflow boundary). Each is shared
 #   by its own members (Transaction#household_user_ids) or by all members by weight.
 # - Contributions are the recorded HouseholdContribution inflows.
-# - Withdrawals are confirmed transfers back to a member's personal account.
+# - Compensations are outflows that are not expenses and are marked as
+#   household adjustments (usually money returned to a member for purchases,
+#   errands or an agreed adjustment). They keep their effect on the account
+#   balance but never count against what a member owes the fund.
+# - Withdrawals are other confirmed transfers back to a member's own account.
 # - Other outflows reconcile cash activity without assigning a member's share.
 # - Categorized inflows that are neither transfers nor contributions are
-#   refunds and reduce their category. Any other inflow stays pending review.
+#   refunds and reduce their category. Inflows whose contribution was
+#   declined are other inflows. Any other inflow stays pending review.
 #
-# Amounts are in the account currency. Balances are contributions minus
-# withdrawals minus the member's share; a positive balance means the member
-# has put in more than their part.
+# Amounts are in the account currency. The common fund status compares each
+# member's common contributions with their target for the period: the agreed
+# monthly amount, or otherwise what matches the member who put in most.
 class Account::Household::Report
-  Member = Struct.new(:user, :weight, :contributed_common, :contributed_specific, :withdrawn, :share, keyword_init: true) do
+  Member = Struct.new(:user, :weight, :monthly_contribution, :contributed_common, :contributed_specific, :withdrawn, :compensated, :share,
+    keyword_init: true) do
     def contributed = contributed_common + contributed_specific
     def balance = contributed - withdrawn - share
   end
@@ -50,6 +56,24 @@ class Account::Household::Report
     end
   end
 
+  # Each member's common fund target for the period, by user id.
+  def common_fund_targets
+    @common_fund_targets ||= begin
+      months = months_in_period
+      fallback = common_fund_shortfalls
+      members.to_h do |member|
+        target = member.monthly_contribution ? member.monthly_contribution * months : member.contributed_common + fallback.fetch(member.user.id)
+        [ member.user.id, target.to_d ]
+      end
+    end
+  end
+
+  def common_fund_status(member)
+    target = common_fund_targets.fetch(member.user.id)
+    contributed = member.contributed_common
+    { target: target, pending: [ target - contributed, 0.to_d ].max, ahead: [ contributed - target, 0.to_d ].max }
+  end
+
   def categories
     compute
     @categories.values.sort_by { |row| -row.amount }
@@ -60,11 +84,13 @@ class Account::Household::Report
   def contributions_specific = compute && @totals[:contributions_specific]
   def contributions = contributions_common + contributions_specific
   def withdrawals = compute && @totals[:withdrawals]
+  def compensations = compute && @totals[:compensations]
+  def other_inflows = compute && @totals[:other_inflows]
   def mortgage_paid = compute && @totals[:mortgage_paid]
   def pending_amount = compute && @totals[:pending_amount]
   def pending_count = compute && @totals[:pending_count]
   def other_outflows = compute && @totals[:other_outflows]
-  def net_activity = contributions + pending_amount - withdrawals - expenses - other_outflows
+  def net_activity = contributions + pending_amount + other_inflows - withdrawals - compensations - expenses - other_outflows
 
   def money(amount)
     Money.new(amount, currency)
@@ -76,13 +102,17 @@ class Account::Household::Report
       start_date: period.start_date.iso8601, end_date: period.end_date.iso8601,
       totals: { expenses: decimal(expenses), contributions: decimal(contributions), contributions_common: decimal(contributions_common),
         contributions_specific: decimal(contributions_specific), withdrawals: decimal(withdrawals),
+        compensations: decimal(compensations), other_inflows: decimal(other_inflows),
         pending_amount: decimal(pending_amount), pending_count: pending_count, other_outflows: decimal(other_outflows),
         net_activity: decimal(net_activity), mortgage_paid: decimal(mortgage_paid) },
       members: members.map do |member|
+        status = common_fund_status(member)
         { user_id: member.user.id, name: member.user.display_name, share_weight: member.weight,
+          monthly_contribution: member.monthly_contribution && decimal(member.monthly_contribution),
           contributed: decimal(member.contributed), contributed_common: decimal(member.contributed_common),
           contributed_specific: decimal(member.contributed_specific), withdrawn: decimal(member.withdrawn),
-          share: decimal(member.share), balance: decimal(member.balance) }
+          compensated: decimal(member.compensated), share: decimal(member.share), balance: decimal(member.balance),
+          common_fund: { target: decimal(status[:target]), pending: decimal(status[:pending]), ahead: decimal(status[:ahead]) } }
       end,
       categories: categories.map do |row|
         { category_id: row.category&.id, category_name: row.category&.name, amount: decimal(row.amount),
@@ -96,8 +126,10 @@ class Account::Household::Report
       return true if @computed
       weights = household_weights
       users = User.where(id: weights.keys).index_by(&:id)
+      agreed = account.household_members.to_h { |member| [ member.user_id, member.monthly_contribution ] }
       @members = weights.to_h do |user_id, weight|
-        [ user_id, Member.new(user: users.fetch(user_id), weight: weight, contributed_common: 0.to_d, contributed_specific: 0.to_d, withdrawn: 0.to_d, share: 0.to_d) ]
+        [ user_id, Member.new(user: users.fetch(user_id), weight: weight, monthly_contribution: agreed[user_id], contributed_common: 0.to_d,
+          contributed_specific: 0.to_d, withdrawn: 0.to_d, compensated: 0.to_d, share: 0.to_d) ]
       end
       @categories = {}
       @exact_shares = {}
@@ -109,6 +141,8 @@ class Account::Household::Report
         if entry.amount.negative?
           if (contribution = transaction.recorded_household_contribution) && @members.key?(contribution.contributor_id)
             add_contribution(contribution, -amount)
+          elsif transaction.household_contribution_declined?
+            @totals[:other_inflows] += -amount
           elsif transfer.nil? && !transaction.transfer? && transaction.category_id.present?
             add_expense(transaction, amount)
           else
@@ -118,6 +152,8 @@ class Account::Household::Report
         elsif Account::Household.expense?(entry)
           add_expense(transaction, amount)
           @totals[:mortgage_paid] += amount if transfer&.to_account&.mortgage_loan?
+        elsif transaction.household_adjustment?
+          add_compensation(transfer, amount)
         elsif transfer&.confirmed? && (destination = transfer.to_account) && !destination.household? && (member = @members[destination.owner_id])
           member.withdrawn += amount
           @totals[:withdrawals] += amount
@@ -127,6 +163,13 @@ class Account::Household::Report
       end
       allocate_category_shares
       @computed = true
+    end
+
+    def add_compensation(transfer, amount)
+      @totals[:compensations] += amount
+      destination = transfer&.confirmed? ? transfer.to_account : nil
+      member = destination && !destination.household? ? @members[destination.owner_id] : nil
+      member.compensated += amount if member
     end
 
     def add_contribution(contribution, amount)
@@ -203,6 +246,11 @@ class Account::Household::Report
 
     def household_weights
       @household_weights ||= account.household_weights
+    end
+
+    def months_in_period
+      first, last = period.start_date, period.end_date
+      (last.year * 12 + last.month) - (first.year * 12 + first.month) + 1
     end
 
     def top_level(category)

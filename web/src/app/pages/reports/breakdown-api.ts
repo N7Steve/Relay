@@ -1,6 +1,5 @@
 import { Injectable, inject } from '@angular/core';
 import { Api } from '../../core/api';
-import { classicUrl } from '../../core/classic';
 import { isoDate } from '../../core/format';
 import type { ReportPeriod } from '../../core/reports';
 
@@ -80,6 +79,13 @@ export interface BreakdownRowRef {
   subcategoryId?: string | null;
 }
 
+/** export_transactions_breakdown result: the CSV text and the file name to save it as. */
+export interface BreakdownCsv {
+  filename: string;
+  csv: string;
+  content_type: string;
+}
+
 export interface BreakdownOptions {
   sortBy?: BreakdownSort;
   sortDirection?: 'asc' | 'desc';
@@ -107,13 +113,14 @@ export function shareOf(value: string, total: string): string {
 }
 
 /**
- * URL of the classic CSV feed that Google Sheets reads with IMPORTDATA. Only
- * that endpoint accepts an API key in the query string, and the key is never
- * filled in here: the user appends their own.
+ * URL of the CSV feed that Google Sheets reads with IMPORTDATA. Only that
+ * endpoint accepts an API key in the query string, and the key is never
+ * filled in here: the user appends their own. WebFrontend lets the path reach
+ * Rails on the web port, so the feed lives on Relay web's own origin.
  */
-export function sheetsFeedUrl(period: Pick<ReportPeriod, 'type' | 'start' | 'end'>, place?: Pick<Location, 'protocol' | 'hostname' | 'port'>): string {
+export function sheetsFeedUrl(period: Pick<ReportPeriod, 'type' | 'start' | 'end'>, place: Pick<Location, 'protocol' | 'host'> = window.location): string {
   const query = new URLSearchParams({ period_type: period.type, start_date: isoDate(period.start), end_date: isoDate(period.end) });
-  return classicUrl(`/reports/export_transactions.csv?${query.toString()}`, place);
+  return `${place.protocol}//${place.host}/reports/export_transactions.csv?${query.toString()}`;
 }
 
 /** Transactions breakdown operations (Reports::TransactionsBreakdown). */
@@ -142,7 +149,8 @@ export class BreakdownApi {
     });
   }
 
-  exportCsv(period: Pick<ReportPeriod, 'start' | 'end'>): Promise<{ filename: string; csv: string; content_type: string }> {
+  /** The breakdown CSV (export_transactions_breakdown), the same file classic Relay downloads. */
+  exportCsv(period: Pick<ReportPeriod, 'start' | 'end'>): Promise<BreakdownCsv> {
     return this.api.action('export_transactions_breakdown', { start_date: isoDate(period.start), end_date: isoDate(period.end) });
   }
 }

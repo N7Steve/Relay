@@ -9,6 +9,8 @@ class HouseholdMember < ApplicationRecord
 
   validates :user_id, uniqueness: { scope: :account_id }
   validates :share_weight, numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: MAX_WEIGHT }
+  # What the member agreed to put into the common fund each month (optional).
+  validates :monthly_contribution, numericality: { greater_than_or_equal_to: 0, less_than: 10**15 }, allow_nil: true
   validate :user_reaches_account
 
   private

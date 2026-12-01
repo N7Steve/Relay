@@ -245,6 +245,79 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     assert_nil contribution.reload.funded_transaction
   end
 
+  test "the monthly common fund status follows the agreed amount and ignores compensations" do
+    @account.replace_household_members!([ { user_id: @admin.id, monthly_contribution: "200" }, { user_id: @member.id, monthly_contribution: "200" } ])
+    personal = @family.accounts.create!(name: "Jakob checking", owner: @member, balance: 1000, currency: "USD", accountable: Depository.new)
+    Transfer::Creator.new(family: @family, source_account_id: personal.id, destination_account_id: @account.id, date: Date.current, amount: 200).create
+    admin_checking = @family.accounts.create!(name: "Bob checking", owner: @admin, balance: 0, currency: "USD", accountable: Depository.new)
+    payout = Transfer::Creator.new(family: @family, source_account_id: @account.id, destination_account_id: admin_checking.id, date: Date.current, amount: 53.16).create
+    payout.outflow_transaction.update!(household_adjustment: true)
+
+    report = @account.household_report(period: @period)
+    admin, member = report.member_for(@admin), report.member_for(@member)
+    assert_equal({ target: 200.to_d, pending: 200.to_d, ahead: 0.to_d }, report.common_fund_status(admin))
+    assert_equal({ target: 200.to_d, pending: 0.to_d, ahead: 0.to_d }, report.common_fund_status(member))
+    assert_equal 53.16.to_d, report.compensations
+    assert_equal 53.16.to_d, admin.compensated
+    assert_equal 0, report.withdrawals
+    assert_equal 146.84.to_d, report.net_activity
+
+    two_months = Period.custom(start_date: Date.current.beginning_of_month.prev_month, end_date: Date.current.end_of_month)
+    assert_equal 400.to_d, @account.household_report(period: two_months).common_fund_targets.fetch(@member.id)
+  end
+
+  test "without an agreed amount the target is what the member who put in most contributed" do
+    deposit = expense!(-200)
+    @account.household_contributions.create!(inflow_transaction: deposit.transaction, contributor: @member)
+
+    report = @account.household_report(period: @period)
+    assert_equal 200.to_d, report.common_fund_status(report.member_for(@admin))[:pending]
+    assert_equal 0.to_d, report.common_fund_status(report.member_for(@member))[:pending]
+    assert_equal "200.0", report.as_json[:members].find { |row| row[:user_id] == @admin.id }.dig(:common_fund, :pending)
+  end
+
+  test "a declined contribution is not recorded or suggested again" do
+    personal = @family.accounts.create!(name: "Jakob checking", owner: @member, balance: 1000, currency: "USD", accountable: Depository.new)
+    transfer = Transfer::Creator.new(family: @family, source_account_id: personal.id, destination_account_id: @account.id, date: Date.current, amount: 80).create
+    inflow = transfer.inflow_transaction
+    assert inflow.reload.household_contribution?
+
+    HouseholdContribution.decline!(inflow)
+    assert_not inflow.reload.household_contribution?
+    assert inflow.household_contribution_declined?
+    assert_nil HouseholdContribution.record_from_transfer(transfer.reload)
+    assert_empty HouseholdContribution.candidates_for(@account).where(entryable_id: inflow.id)
+    report = @account.household_report(period: @period)
+    assert_equal 80, report.other_inflows
+    assert_equal 0, report.pending_amount
+
+    @account.household_contributions.create!(inflow_transaction: inflow, contributor: @member)
+    assert_not inflow.reload.household_contribution_declined?
+  end
+
+  test "a member's net worth counts their share of a household account" do
+    @account.update!(balance: 900)
+    @account.replace_household_members!([ { user_id: @admin.id, share_weight: 1 }, { user_id: @member.id, share_weight: 2 } ])
+
+    assert_equal({ @account.id => Rational(1, 3) }, Account::Household.finance_shares_for(@admin, [ @account.id ]))
+    assert_equal Rational(2, 3), @account.finance_share_for(@member)
+    assert_equal 1, @account.finance_share_for(users(:empty))
+
+    totals = ->(user) do
+      BalanceSheet::AccountTotals.new(@family, user: user, sync_status_monitor: BalanceSheet::SyncStatusMonitor.new(@family))
+        .asset_accounts.find { |row| row.account.id == @account.id }
+    end
+    full, mine = totals.call(nil), totals.call(@admin)
+    assert_equal 900, full.converted_balance
+    assert_equal 300, mine.converted_balance
+  end
+
+  test "personal reports leave out the household accounts the user belongs to" do
+    assert_not_includes IncomeStatement.new(@family, user: @admin).eligible_accounts, @account
+    assert_includes IncomeStatement.new(@family, user: @admin).eligible_accounts, accounts(:depository)
+    assert_includes Account.excluding_households_of(users(:empty)), @account
+  end
+
   private
     def expense!(amount, category: nil)
       @account.entries.create!(name: "Household expense", date: Date.current, amount: amount, currency: "USD",

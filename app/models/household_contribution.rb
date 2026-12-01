@@ -21,6 +21,7 @@ class HouseholdContribution < ApplicationRecord
 
   before_validation -> { self.funded_transaction = nil unless purpose == "specific" }
   after_save :normalize_legs!
+  after_save :clear_declined_marker
 
   scope :chronological, -> { joins(inflow_transaction: :entry).order("entries.date DESC, household_contributions.id") }
 
@@ -38,6 +39,8 @@ class HouseholdContribution < ApplicationRecord
           existing.normalize_legs!
           next existing
         end
+
+        next if transfer.inflow_transaction.household_contribution_declined?
 
         inflow = transfer.inflow_transaction.entry
         contributor = suggested_contributor(inflow, transfer: transfer)
@@ -58,8 +61,21 @@ class HouseholdContribution < ApplicationRecord
         .where.not(entryable_id: account.household_contributions.select(:inflow_transaction_id))
     end
 
+    # The inflow does not fund the household (a member unticked "Aportación al
+    # hogar"): its contribution, if any, goes away and it is never recorded or
+    # suggested again until someone records it by hand.
+    def decline!(inflow_transaction)
+      transaction do
+        find_by(inflow_transaction_id: inflow_transaction.id)&.destroy!
+        inflow_transaction.update!(extra: (inflow_transaction.extra || {}).merge("household_contribution_declined" => true))
+      end
+      inflow_transaction.entry.sync_account_later
+    end
+
+    # Inflows to review, leaving out those a member declined.
     def candidates_for(account)
       inflows = unrecorded_inflows_for(account)
+        .where.not(entryable_id: Transaction.where("transactions.extra @> ?", { household_contribution_declined: true }.to_json).select(:id))
       inflows.where(entryable_id: Transaction.where(category_id: nil).or(Transaction.where(kind: Transaction::TRANSFER_KINDS)).select(:id))
         .or(inflows.where(entryable_id: Transfer.select(:inflow_transaction_id)))
     end
@@ -123,6 +139,12 @@ class HouseholdContribution < ApplicationRecord
   end
 
   private
+    def clear_declined_marker
+      return unless inflow_transaction.household_contribution_declined?
+
+      inflow_transaction.update!(extra: inflow_transaction.extra.except("household_contribution_declined"))
+    end
+
     def inflow_belongs_to_household
       return unless account && inflow_transaction
       errors.add(:account, :invalid) unless account.household?

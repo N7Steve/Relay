@@ -1,5 +1,6 @@
 import { Component, type ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Api } from '../../core/api';
 import { Session } from '../../core/session';
 import {
   COUNTRY_OPTIONS,
@@ -16,7 +17,6 @@ import {
   withCurrent,
 } from '../../core/settings';
 import { Icon } from '../../shared/icon';
-import { classicUrl } from '../../core/classic';
 import { Feedback, SECTION_STYLES, formatDay } from './shared';
 import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
 
@@ -60,6 +60,9 @@ export function strftimeSample(format: string, date: Date): string {
 }
 
 type FamilyForm = Omit<FamilySettings, 'id' | 'enabled_currencies'>;
+
+/** A pending invitation; the Relay web session also receives the path of its manual link. */
+type PendingInvitation = Invitation & { accept_path?: string };
 
 @Component({
   selector: 'relay-settings-family',
@@ -486,6 +489,11 @@ export class FamilySection {
       .tag-soft relay-icon { font-size: 12px; }
       .role-select { width: auto; min-width: 160px; padding: 6px 8px; font-size: 13px; }
       .invite-form { align-items: flex-end; }
+      .invite-link { display: flex; align-items: center; gap: 6px; grid-column: 2 / -1; min-width: 0; margin-top: -4px; }
+      @media (max-width: 640px) { .invite-link { grid-column: 1 / -1; } }
+      .invite-link input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--border-secondary); border-radius: 8px;
+        font-size: 12.5px; font-family: var(--font-mono, monospace); color: var(--text-secondary); background-color: var(--color-surface-inset); }
+      .invite-link .copied { color: var(--color-green-500); }
     `,
   ],
   template: `
@@ -532,9 +540,16 @@ export class FamilySection {
               } @else {
                 <span class="tag-soft" [class]="'tag-soft ' + roleTone(member.role)"><relay-icon [name]="roleIcon(member.role)" />{{ roleLabel(member.role) }}</span>
               }
-              @if (admin() && member.id !== session.user()?.id && member.role !== 'super_admin') {
-                <a class="icon-button" [href]="classic('/settings/profile')" [attr.aria-label]="'Quitar a ' + fullName(member) + ' en Relay clásico'"
-                  title="Quitar del hogar (Relay clásico pide confirmación)"><relay-icon name="user-cog" /></a>
+              @if (admin() && member.id !== session.user()?.id) {
+                @if (removing() === member.id) {
+                  <button type="button" class="button button--outline-danger button--small" [disabled]="feedback.busy()" (click)="remove(member)">
+                    Quitar del hogar
+                  </button>
+                  <button type="button" class="button button--secondary button--small" [disabled]="feedback.busy()" (click)="removing.set(null)">Cancelar</button>
+                } @else {
+                  <button type="button" class="icon-button" [disabled]="feedback.busy()" [attr.aria-label]="'Quitar a ' + fullName(member) + ' del hogar'"
+                    title="Quitar del hogar" (click)="removing.set(member.id)"><relay-icon name="user-x" /></button>
+                }
               }
             </span>
           </div>
@@ -564,7 +579,7 @@ export class FamilySection {
             <relay-icon name="user-plus" />Invitar
           </button>
         </form>
-        <relay-callout kind="info" icon="link-2">El enlace para compartir la invitación a mano está en <a class="link" [href]="classic('/settings/profile')">Relay clásico</a>.</relay-callout>
+        <relay-callout kind="info" icon="link-2">Cada invitación pendiente tiene un enlace para compartirlo a mano. Caduca a los 3 días y solo sirve para el correo invitado.</relay-callout>
       </section>
 
       <section class="card">
@@ -581,6 +596,17 @@ export class FamilySection {
                 <button type="button" class="button button--outline-danger button--small" [disabled]="feedback.busy()"
                   (click)="revoke(invitation)">{{ confirming() === invitation.id ? '¿Seguro?' : 'Revocar' }}</button>
               </span>
+              @if (inviteLink(invitation); as link) {
+                <span class="invite-link">
+                  <input #linkInput type="text" readonly [value]="link" [attr.aria-label]="'Enlace de invitación para ' + invitation.email"
+                    (focus)="linkInput.select()" />
+                  <button type="button" class="icon-button" [class.copied]="copied() === invitation.id"
+                    [attr.aria-label]="copied() === invitation.id ? 'Enlace copiado' : 'Copiar el enlace'" title="Copiar el enlace"
+                    (click)="copyLink(invitation, linkInput)">
+                    <relay-icon [name]="copied() === invitation.id ? 'check' : 'copy'" />
+                  </button>
+                </span>
+              }
             </div>
           } @empty {
             <p class="empty" style="padding: 14px 16px">No hay invitaciones pendientes.</p>
@@ -592,13 +618,18 @@ export class FamilySection {
 })
 export class MembersSection {
   private readonly api = inject(SettingsApi);
-  protected readonly classic = classicUrl;
+  private readonly http = inject(Api);
   protected readonly session = inject(Session);
   protected readonly feedback = new Feedback();
   protected readonly ready = this.feedback.ready;
   protected readonly members = signal<Member[]>([]);
-  protected readonly invitations = signal<Invitation[]>([]);
+  protected readonly invitations = signal<PendingInvitation[]>([]);
   protected readonly confirming = signal<string | null>(null);
+  /** Member whose removal awaits confirmation. */
+  protected readonly removing = signal<string | null>(null);
+  /** Invitation whose link was just copied. */
+  protected readonly copied = signal<string | null>(null);
+  private copiedTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly admin = computed(() => !!this.session.user()?.admin);
   private readonly superAdmin = computed(() => this.session.user()?.role === 'super_admin');
   protected readonly day = formatDay;
@@ -662,10 +693,52 @@ export class MembersSection {
     await this.loadMembers();
   }
 
+  /** Same rules as classic: administrators only, never themselves, never someone with accounts in another family. */
+  protected async remove(member: Member): Promise<void> {
+    this.removing.set(null);
+    await this.feedback.run(`${this.fullName(member)} ya no forma parte del hogar`, async () => {
+      await this.http.delete(`/family_members/${encodeURIComponent(member.id)}`);
+      this.members.update((list) => list.filter((item) => item.id !== member.id));
+      this.invitations.set(await this.api.invitations());
+    });
+  }
+
+  /** The manual link opens the invitation in the interface it is shared from (same path in both). */
+  protected inviteLink(invitation: PendingInvitation): string | null {
+    return invitation.accept_path ? `${window.location.origin}${invitation.accept_path}` : null;
+  }
+
+  protected async copyLink(invitation: PendingInvitation, input: HTMLInputElement): Promise<void> {
+    const link = this.inviteLink(invitation);
+    if (!link) return;
+    let done = false;
+    try {
+      // The clipboard API needs a secure context; Relay is often served over plain HTTP on the LAN.
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(link);
+        done = true;
+      }
+    } catch {
+      done = false;
+    }
+    if (!done) {
+      input.focus();
+      input.select();
+      done = typeof document.execCommand === 'function' && document.execCommand('copy');
+    }
+    if (!done) {
+      this.feedback.error.set('No se pudo copiar: el enlace queda seleccionado para copiarlo con Ctrl+C.');
+      return;
+    }
+    this.copied.set(invitation.id);
+    clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => this.copied.set(null), 2000);
+  }
+
   protected async invite(): Promise<void> {
     const email = this.email.trim();
     if (!email) return;
-    const ok = await this.feedback.run(`Invitación preparada para ${email}`, async () => {
+    const ok = await this.feedback.run(`Invitación preparada para ${email}: copia su enlace en Pendientes`, async () => {
       await this.api.createInvitation(email, this.role);
       this.invitations.set(await this.api.invitations());
     });

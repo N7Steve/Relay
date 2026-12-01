@@ -1,6 +1,6 @@
 class Balance::ChartSeriesBuilder
   def initialize(account_ids:, currency:, period: Period.last_30_days, interval: nil,
-                 favorable_direction: "up", account_active_until_dates: {})
+                 favorable_direction: "up", account_active_until_dates: {}, account_weights: {})
     @account_ids = account_ids
     @currency = currency
     @period = period
@@ -9,6 +9,11 @@ class Balance::ChartSeriesBuilder
     @account_active_until_dates = account_active_until_dates.compact
       .transform_keys(&:to_s)
       .transform_values { |date| date.to_date.iso8601 }
+    # Part of each account's balance that counts (a member's share of a
+    # household account); accounts not listed count in full.
+    @account_weights = account_weights.compact
+      .transform_keys(&:to_s)
+      .transform_values { |weight| weight.to_d.round(12).to_s("F") }
   end
 
   def balance_series
@@ -62,7 +67,7 @@ class Balance::ChartSeriesBuilder
   end
 
   private
-    attr_reader :account_ids, :currency, :period, :favorable_direction, :account_active_until_dates
+    attr_reader :account_ids, :currency, :period, :favorable_direction, :account_active_until_dates, :account_weights
 
     def interval
       @interval || period.interval
@@ -108,7 +113,8 @@ class Balance::ChartSeriesBuilder
           end_date: period.end_date,
           interval: interval,
           sign_multiplier: sign_multiplier,
-          account_active_until_dates_json: account_active_until_dates.to_json
+          account_active_until_dates_json: account_active_until_dates.to_json,
+          account_weights_json: account_weights.to_json
         }
       ]).tap { |rows| FinancialConversion.validate!(rows, to: currency) }
     rescue => e
@@ -157,32 +163,37 @@ class Balance::ChartSeriesBuilder
           FROM jsonb_each_text(CAST(:account_active_until_dates_json AS jsonb))
             AS account_window(account_id, active_until_date)
         ),
+        account_weights AS (
+          SELECT account_weight.account_id::uuid AS account_id, account_weight.weight::numeric AS weight
+          FROM jsonb_each_text(CAST(:account_weights_json AS jsonb)) AS account_weight(account_id, weight)
+        ),
         selected_accounts AS (
-          SELECT accounts.*, account_windows.active_until_date
+          SELECT accounts.*, account_windows.active_until_date, COALESCE(account_weights.weight, 1) AS finance_weight
           FROM accounts
           LEFT JOIN account_windows ON account_windows.account_id = accounts.id
+          LEFT JOIN account_weights ON account_weights.account_id = accounts.id
           WHERE accounts.id = ANY(array[:account_ids]::uuid[])
         )
         SELECT
           d.date,
           -- Use flows_factor: already handles asset (+1) vs liability (-1)
-          COALESCE(SUM(last_bal.end_balance * last_bal.flows_factor * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * :sign_multiplier::integer), 0) AS end_balance,
-          COALESCE(SUM(last_bal.end_cash_balance * last_bal.flows_factor * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * :sign_multiplier::integer), 0) AS end_cash_balance,
+          COALESCE(SUM(last_bal.end_balance * last_bal.flows_factor * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * accounts.finance_weight * :sign_multiplier::integer), 0) AS end_balance,
+          COALESCE(SUM(last_bal.end_cash_balance * last_bal.flows_factor * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * accounts.finance_weight * :sign_multiplier::integer), 0) AS end_cash_balance,
           -- Holdings only for assets (flows_factor = 1)
           COALESCE(SUM(
             CASE WHEN last_bal.flows_factor = 1
               THEN last_bal.end_non_cash_balance
               ELSE 0
-            END * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * :sign_multiplier::integer
+            END * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * accounts.finance_weight * :sign_multiplier::integer
           ), 0) AS end_holdings_balance,
           -- Previous balances
-          COALESCE(SUM(last_bal.start_balance * last_bal.flows_factor * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * :sign_multiplier::integer), 0) AS start_balance,
-          COALESCE(SUM(last_bal.start_cash_balance * last_bal.flows_factor * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * :sign_multiplier::integer), 0) AS start_cash_balance,
+          COALESCE(SUM(last_bal.start_balance * last_bal.flows_factor * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * accounts.finance_weight * :sign_multiplier::integer), 0) AS start_balance,
+          COALESCE(SUM(last_bal.start_cash_balance * last_bal.flows_factor * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * accounts.finance_weight * :sign_multiplier::integer), 0) AS start_cash_balance,
           COALESCE(SUM(
             CASE WHEN last_bal.flows_factor = 1
               THEN last_bal.start_non_cash_balance
               ELSE 0
-            END * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * :sign_multiplier::integer
+            END * (#{FinancialConversion.rate_sql(currency: "accounts.currency")}) * accounts.finance_weight * :sign_multiplier::integer
           ), 0) AS start_holdings_balance,
           #{FinancialConversion.missing_sql(currency: "accounts.currency", date: "d.date", condition: "last_bal.end_balance IS NOT NULL")} AS missing_rate
         FROM dates d

@@ -6,6 +6,21 @@ module Account::Household
 
   MIN_MEMBERS = 2
 
+  # The part of each household account's balance that belongs to `user` in
+  # their own net worth (their weight over the members' total), for the
+  # accounts among `account_ids` where they are a member. Other accounts are
+  # left out and count in full.
+  def self.finance_shares_for(user, account_ids)
+    return {} unless user
+
+    rows = HouseholdMember.where(account_id: account_ids).pluck(:account_id, :user_id, :share_weight)
+    rows.group_by(&:first).each_with_object({}) do |(account_id, members), shares|
+      next if members.size < MIN_MEMBERS
+      mine = members.find { |_, user_id, _| user_id == user.id }
+      shares[account_id] = Rational(mine.last, members.sum(&:last)) if mine
+    end
+  end
+
   def self.expense?(entry)
     return false unless entry.amount.positive? && !entry.excluded?
 
@@ -23,6 +38,12 @@ module Account::Household
     has_many :household_contributions, dependent: :destroy, inverse_of: :account
 
     scope :households, -> { where(id: HouseholdMember.group(:account_id).having("COUNT(*) >= ?", MIN_MEMBERS).select(:account_id)) }
+    # Leaves out the household accounts `user` belongs to: their movements are
+    # the household's (contributions from other members are not the user's
+    # income), reported apart with the user's share.
+    scope :excluding_households_of, ->(user) {
+      where.not(id: Account.households.where(id: HouseholdMember.where(user_id: user.id).select(:account_id)).select(:id))
+    }
   end
 
   def household?
@@ -35,6 +56,12 @@ module Account::Household
 
   def household_weights
     household_members.to_h { |member| [ member.user_id, member.share_weight ] }
+  end
+
+  # The member's part of this account in their own net worth (1 when the
+  # account is not a household or they are not a member).
+  def finance_share_for(user)
+    Account::Household.finance_shares_for(user, [ id ]).fetch(id, 1)
   end
 
   # Replaces the members in one step; an empty list turns the account back
@@ -57,7 +84,9 @@ module Account::Household
       household_members.where(user_id: removed_ids).destroy_all
       rows.each do |row|
         member = household_members.find_or_initialize_by(user_id: row[:user_id])
-        member.update!(share_weight: row[:share_weight] || 1)
+        attributes = { share_weight: row[:share_weight] || 1 }
+        attributes[:monthly_contribution] = row[:monthly_contribution].presence if row.key?(:monthly_contribution)
+        member.update!(attributes)
       end
       household_members.reset
     end

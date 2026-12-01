@@ -10,7 +10,11 @@ module Api::HouseholdOperations
   def set_household_members(args)
     record = account(args.fetch("account_id"), :write)
     eligible = household_eligible_users(record).map(&:id)
-    rows = args.fetch("members").map { |row| { user_id: row.fetch("user_id"), share_weight: row.fetch("share_weight", 1) } }
+    rows = args.fetch("members").map do |row|
+      member = { user_id: row.fetch("user_id"), share_weight: row.fetch("share_weight", 1) }
+      member[:monthly_contribution] = row["monthly_contribution"] && decimal(row["monthly_contribution"]) if row.key?("monthly_contribution")
+      member
+    end
     invalid!("members contains unavailable users") unless rows.all? { |row| eligible.include?(row[:user_id]) }
     record.replace_household_members!(rows)
     household_json(record.reload)
@@ -90,10 +94,14 @@ module Api::HouseholdOperations
     household_contribution_json(contribution.reload)
   end
 
+  # Unticks "Aportación al hogar": the inflow stops counting as a contribution
+  # and is not recorded again automatically.
   def delete_household_contribution(args)
     entry = transaction_entry(args.fetch("transaction_id"), :write)
-    household_account(entry.account_id).household_contributions.find_by!(inflow_transaction_id: entry.entryable_id).destroy!
-    { deleted: true, movements_deleted: false }
+    household_account(entry.account_id)
+    invalid!("Only inflows can be household contributions") unless entry.amount.negative?
+    HouseholdContribution.decline!(entry.transaction)
+    { deleted: true, declined: true, movements_deleted: false }
   end
 
   def set_transaction_household_split(args)
@@ -105,6 +113,26 @@ module Api::HouseholdOperations
   end
 
   private
+    # The "Aportación al hogar" state of a movement: the household inflow it is
+    # (or, for a confirmed transfer, the leg it pays into), whether that inflow
+    # counts as a contribution, who made it and whether it was declined.
+    # nil when the movement does not reach a household account.
+    def household_contribution_json_for(entry)
+      transaction = entry.transaction
+      inflow = if entry.amount.negative? && entry.account&.household?
+        transaction
+      elsif (transfer = transaction.transfer_as_outflow)&.confirmed? && transfer.inflow_transaction.entry&.account&.household?
+        transfer.inflow_transaction
+      end
+      return unless inflow
+
+      contribution = inflow.recorded_household_contribution
+      { account_id: inflow.entry.account_id, inflow_transaction_id: inflow.id, contribution: contribution.present?,
+        contributor_id: contribution&.contributor_id, purpose: contribution&.purpose,
+        suggested_contributor_id: contribution ? nil : HouseholdContribution.suggested_contributor(inflow.entry)&.id,
+        declined: inflow.household_contribution_declined? }
+    end
+
     def household_account(id)
       record = account(id)
       invalid!("Account is not a household account") unless record.household?
@@ -119,7 +147,8 @@ module Api::HouseholdOperations
       sample = HouseholdContribution.new(account: record)
       { account_id: record.id, account_name: record.name, currency: record.currency, household: record.household?,
         members: record.household_members.includes(:user).map do |member|
-          { user_id: member.user_id, name: member.user.display_name, share_weight: member.share_weight }
+          { user_id: member.user_id, name: member.user.display_name, share_weight: member.share_weight,
+            monthly_contribution: member.monthly_contribution&.to_d&.to_s("F") }
         end,
         eligible_users: household_eligible_users(record).map { |candidate| { user_id: candidate.id, name: candidate.display_name } },
         contribution_name: sample.normalized_name, contribution_marker: I18n.t("households.contribution_marker", locale: record.family.locale),

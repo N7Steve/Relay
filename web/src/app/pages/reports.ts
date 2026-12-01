@@ -7,7 +7,7 @@ import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPE_STYLE, Finance } from '../core/financ
 import { formatMoney, isoDate, minorUnits, parseDate } from '../core/format';
 import { type HouseholdReport, Phase3 } from '../core/phase3';
 import type { ReportMonth } from '../core/planning';
-import { Disclosures } from '../core/prefs';
+import { Disclosures, storedSignal } from '../core/prefs';
 import {
   type ActivityReport,
   type CashFlow,
@@ -67,7 +67,13 @@ type Flow = 'expenses' | 'income';
 interface MyHousehold {
   report: HouseholdReport;
   share: number;
-  contributed: number;
+  /** Put into the common fund in the period. */
+  common: number;
+  /** Put towards specific expenses in the period. */
+  specific: number;
+  /** Still to put into the common fund for the period (agreed amount or what the others put in). */
+  pending: number;
+  ahead: number;
   categories: { name: string; mine: number; total: number }[];
 }
 
@@ -91,6 +97,14 @@ interface MyHousehold {
         </a>
       </div>
     </header>
+
+    @if (householdAccounts().length) {
+      <label class="household-toggle" title="Suma a tus gastos tu parte de los gastos de las cuentas del hogar; los ingresos de los demás miembros nunca cuentan como tuyos">
+        <input type="checkbox" class="txd-switch" [checked]="includeHousehold()" (change)="includeHousehold.set($any($event.target).checked)" />
+        <span><strong>Incluir mi parte del hogar</strong>
+          <small>{{ includeHousehold() ? 'Tus gastos suman tu parte de los gastos comunes' : 'Solo tus gastos personales; el hogar se ve en su sección' }}</small></span>
+      </label>
+    }
 
     <div class="period-bar">
       <div class="segmented segmented--scroll" role="radiogroup" aria-label="Periodo del informe">
@@ -141,6 +155,9 @@ interface MyHousehold {
             }
             <span class="muted privacy-sensitive">Anterior {{ amount(data.previous.expenses.amount, data.currency) }}</span>
           </p>
+          @if (data.includes_household_share && data.household_share && Number(data.household_share.amount) !== 0) {
+            <p class="report-kpi-foot"><span class="muted privacy-sensitive">Incluye {{ money(data.household_share) }} de tu parte del hogar</span></p>
+          }
         </section>
         <section class="report-kpi" style="--tone: var(--color-indigo-500)">
           <p class="report-kpi-label"><span class="report-kpi-icon"><relay-icon name="piggy-bank" /></span>Ahorro neto</p>
@@ -506,7 +523,7 @@ interface MyHousehold {
     <ng-template #householdSection>
     @if (showHousehold()) {
       <section class="card report">
-        <ng-container *ngTemplateOutlet="head; context: { key: 'household', icon: 'users', tone: 'var(--color-orange-500)', title: 'Hogar y gastos compartidos', subtitle: 'Tu parte de los gastos comunes y lo que te deben' }" />
+        <ng-container *ngTemplateOutlet="head; context: { key: 'household', icon: 'users', tone: 'var(--color-orange-500)', title: 'Hogar y gastos compartidos', subtitle: 'Tus aportaciones al fondo común, tu parte de los gastos comunes y lo que te deben' }" />
         @if (sections.isOpen('household')) {
           @if (shared(); as data) {
             @if (data.debt.has_data || Number(data.adjusted_expenses.amount) !== 0) {
@@ -524,11 +541,17 @@ interface MyHousehold {
                 <span class="muted small privacy-sensitive">Gasto total del hogar {{ amount(home.report.totals.expenses, home.report.currency) }}</span>
               </div>
               <div class="mini-totals">
-                <div><span>Tu parte del gasto</span><strong class="privacy-sensitive">{{ amount(String(home.share), home.report.currency) }}</strong></div>
-                <div><span>Tus aportaciones netas</span><strong class="privacy-sensitive">{{ amount(String(home.contributed), home.report.currency) }}</strong></div>
-                <div><span>Diferencia</span><strong class="privacy-sensitive" [class.amount--income]="home.contributed - home.share > 0.005"
-                  [class.amount--debt]="home.contributed - home.share < -0.005">{{ signedAmount(String(home.contributed - home.share), home.report.currency) }}</strong></div>
+                <div><span>Aportado al fondo común</span><strong class="privacy-sensitive amount--income">{{ amount(String(home.common), home.report.currency) }}</strong></div>
+                @if (home.specific > 0) {
+                  <div><span>Para gastos concretos</span><strong class="privacy-sensitive">{{ amount(String(home.specific), home.report.currency) }}</strong></div>
+                }
+                <div><span>{{ home.pending > 0.005 ? 'Pendiente de aportar' : home.ahead > 0.005 ? 'Adelantado' : 'Aportación' }}</span>
+                  <strong class="privacy-sensitive" [style.color]="home.pending > 0.005 ? 'var(--color-warning)' : 'var(--amount-in)'">{{
+                    home.pending > 0.005 ? amount(String(home.pending), home.report.currency) : home.ahead > 0.005 ? '+' + amount(String(home.ahead), home.report.currency) : 'Al día' }}</strong></div>
+                <div><span>Tu parte del gasto común</span><strong class="privacy-sensitive">{{ amount(String(home.share), home.report.currency) }}</strong></div>
               </div>
+              <p class="muted small">Las aportaciones son transferencias a una cuenta de la que eres parte: {{ includeHousehold()
+                ? 'en Gastos cuenta tu parte del gasto común, no lo que aportas.' : 'no cuentan como gasto; activa «Incluir mi parte del hogar» para sumar tu parte del gasto común.' }}</p>
               @if (home.categories.length) {
                 <div class="table-wrap">
                   <table class="table report-table">
@@ -750,6 +773,11 @@ interface MyHousehold {
       color: var(--tone) !important; background-color: color-mix(in oklab, var(--tone) 16%, transparent); }
 
     /* Household */
+    .household-toggle { display: flex; align-items: center; gap: 10px; align-self: flex-start; padding: 8px 12px; border-radius: 12px;
+      background-color: var(--color-surface-inset); cursor: pointer; }
+    .household-toggle span { display: flex; flex-direction: column; font-size: 13px; }
+    .household-toggle strong { font-weight: var(--font-weight-medium); }
+    .household-toggle small { font-size: 12px; color: var(--text-secondary); }
     .home-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background-color: var(--color-surface-inset); }
     .home-card .mini-totals > div { background-color: var(--color-container); }
     .home-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
@@ -827,6 +855,8 @@ export class ReportsPage {
   protected readonly showInvestments = computed(() =>
     this.finance.allAccounts().some((account) => account.account_type === 'investment' || account.account_type === 'crypto'),
   );
+  /** Reports add the user's share of household expenses (a per-browser choice). */
+  protected readonly includeHousehold = storedSignal('reports-include-household', false);
   protected readonly householdAccounts = computed(() => this.finance.allAccounts().filter((account) => account.household));
   protected readonly showHousehold = computed(() => this.householdAccounts().length > 0 || !!this.shared()?.debt.has_data);
 
@@ -849,7 +879,17 @@ export class ReportsPage {
         .map((row) => ({ name: row.category_name ?? 'Sin categoría', mine: Number(row.shares?.[me] ?? 0), total: Number(row.amount) }))
         .filter((row) => row.mine !== 0)
         .sort((a, b) => b.mine - a.mine);
-      return [{ report, share: Number(mine.share), contributed: Number(mine.contributed) - Number(mine.withdrawn), categories }];
+      return [
+        {
+          report,
+          share: Number(mine.share),
+          common: Number(mine.contributed_common ?? mine.contributed),
+          specific: Number(mine.contributed_specific ?? 0),
+          pending: Number(mine.common_fund?.pending ?? 0),
+          ahead: Number(mine.common_fund?.ahead ?? 0),
+          categories,
+        },
+      ];
     });
   });
 
@@ -889,6 +929,7 @@ export class ReportsPage {
       .catch(() => this.useStartDay(1));
     effect(() => {
       const period = this.period();
+      this.includeHousehold();
       if (this.startDay() === null) return;
       untracked(() => this.load(period));
     });
@@ -1166,7 +1207,7 @@ export class ReportsPage {
         });
     };
 
-    run(this.activity, () => this.reports.activity(period));
+    run(this.activity, () => this.reports.activity(period, this.includeHousehold()));
     run(this.cashFlow, () => this.reports.cashFlow(this.flowMonth()));
     if (periodDays(period) <= 92) run(this.trend, () => this.reports.spendingTrend(period));
     run(this.merchants, () => this.reports.merchants(period));

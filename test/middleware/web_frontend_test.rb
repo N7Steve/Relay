@@ -44,6 +44,14 @@ class WebFrontendTest < ActiveSupport::TestCase
     end
   end
 
+  test "the Android APK and the Google Sheets CSV feed reach Rails on the web port" do
+    %w[/android/relay.apk /reports/export_transactions.csv].each do |path|
+      assert_equal "rails", body(get(path, port: 3003)), path
+    end
+    assert_equal "<app-root></app-root>", body(get("/android", port: 3003))
+    assert_equal "<app-root></app-root>", body(get("/reports", port: 3003))
+  end
+
   test "paths cannot escape the build folder" do
     assert_equal "<app-root></app-root>", body(get("/../../etc/passwd", port: 3003))
     assert_equal "<app-root></app-root>", body(get("/%2e%2e/%2e%2e/etc/passwd", port: 3003))

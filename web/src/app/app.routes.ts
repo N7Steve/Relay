@@ -1,5 +1,5 @@
 import type { Routes } from '@angular/router';
-import { authGuard, guestGuard } from './core/session';
+import { authGuard, guestGuard, sessionLoadedGuard } from './core/session';
 import { NAV, SETTINGS_ITEM } from './layout/nav';
 import { Shell } from './layout/shell';
 
@@ -18,6 +18,34 @@ export const routes: Routes = [
     canActivate: [guestGuard],
     title: 'Entrar · Relay',
     loadComponent: () => import('./pages/login').then((m) => m.LoginPage),
+  },
+  // Browser flows outside the shell, on the same paths as classic Relay so the
+  // emailed and shared links work on either port.
+  { path: 'registration', redirectTo: 'registration/new', pathMatch: 'full' },
+  {
+    path: 'registration/new',
+    canActivate: [guestGuard],
+    title: 'Crear cuenta · Relay',
+    loadComponent: () => import('./pages/auth/register').then((m) => m.RegisterPage),
+  },
+  { path: 'password_reset', redirectTo: 'password_reset/new', pathMatch: 'full' },
+  {
+    path: 'password_reset/new',
+    canActivate: [guestGuard],
+    title: 'Restablecer contraseña · Relay',
+    loadComponent: () => import('./pages/auth/password-reset').then((m) => m.PasswordResetRequestPage),
+  },
+  {
+    path: 'password_reset/edit',
+    canActivate: [sessionLoadedGuard],
+    title: 'Contraseña nueva · Relay',
+    loadComponent: () => import('./pages/auth/password-reset').then((m) => m.PasswordResetPage),
+  },
+  {
+    path: 'invitations/:token/accept',
+    canActivate: [sessionLoadedGuard],
+    title: 'Invitación · Relay',
+    loadComponent: () => import('./pages/auth/invitation').then((m) => m.InvitationPage),
   },
   // Printable report, without the app shell (opened in its own tab from Informes).
   {

@@ -171,7 +171,9 @@ class IncomeStatement
       scope = family.accounts.visible.included_in_reports
       tax_advantaged_ids = family.tax_advantaged_account_ids
       scope = scope.where.not(id: tax_advantaged_ids) if tax_advantaged_ids.present?
-      scope = scope.merge(Account.included_in_finances_for(user)) if user
+      # A shared household account's activity is the household's, not the
+      # user's own income and expenses (see Account::Household::Report).
+      scope = scope.merge(Account.included_in_finances_for(user)).excluding_households_of(user) if user
       scope
     end
   end

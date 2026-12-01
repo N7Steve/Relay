@@ -53,6 +53,11 @@ class Setting < RailsSettings::Base
   field :auto_sync_time, type: :string, default: ENV.fetch("AUTO_SYNC_TIME", "02:22")
   field :auto_sync_timezone, type: :string, default: ENV.fetch("AUTO_SYNC_TIMEZONE", "UTC")
 
+  # Pairs matching outflows/inflows between a family's accounts as transfers
+  # after syncs and imports. RELAY_AUTO_TRANSFER_MATCH_ENABLED overrides it
+  # (see Family::AutoTransferMatchable.enabled?).
+  field :auto_transfer_match_enabled, type: :boolean, default: false
+
   AUTO_SYNC_TIME_FORMAT = /\A([01]?\d|2[0-3]):([0-5]\d)\z/
 
   def self.valid_auto_sync_time?(time_str)

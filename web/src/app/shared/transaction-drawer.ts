@@ -14,7 +14,6 @@ import {
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../core/api';
-import { classicUrl } from '../core/classic';
 import { type Account, Finance } from '../core/finance';
 import { formatMoney, isoDate, minorUnits, normalizeAmount, toDecimal } from '../core/format';
 import { storedSignal } from '../core/prefs';
@@ -23,16 +22,21 @@ import {
   type Transaction,
   type TransactionChanges,
   Transactions,
+  isSplitParent,
 } from '../core/transactions';
 import { AccountLogo } from './account-logo';
 import { CategoryPicker, MerchantMark, MerchantPicker } from './category-picker';
 import { Icon } from './icon';
 import { CategoryPill, TagPill, TransactionAvatar, valuationLook } from './pills';
+import { TransactionMatchDialog, TransactionScheduleDialog, TransactionSplitDialog, TransactionTradeDialog } from './transaction-actions';
+import { TransactionAttachments } from './transaction-attachments';
 
 export type DrawerResult =
   | { kind: 'saved'; transaction: Transaction }
   | { kind: 'created'; transaction: Transaction | null }
-  | { kind: 'deleted'; id: string };
+  | { kind: 'deleted'; id: string }
+  /** Other movements changed too (split, transfer match, trade): reload the list. */
+  | { kind: 'reshaped' };
 
 const longDate = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -64,6 +68,19 @@ interface TransactionDetail {
     household_adjustment: boolean;
     household_user_ids: string[] | null;
   };
+  /** Set when the movement reaches a household account (get_transaction). */
+  household?: HouseholdContributionState | null;
+}
+
+/** «Aportación al hogar» of a movement: the household inflow it is or pays into. */
+interface HouseholdContributionState {
+  account_id: string;
+  inflow_transaction_id: string;
+  contribution: boolean;
+  contributor_id: string | null;
+  purpose: 'common' | 'specific' | null;
+  suggested_contributor_id: string | null;
+  declined: boolean;
 }
 
 /** Editable options of a transaction beyond the list fields; `id` is the entry id classic Relay uses in URLs. */
@@ -93,7 +110,28 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
  */
 @Component({
   selector: 'relay-transaction-drawer',
-  imports: [FormsModule, RouterLink, AccountLogo, CategoryPicker, MerchantMark, MerchantPicker, Icon, CategoryPill, TagPill, TransactionAvatar],
+  imports: [
+    FormsModule,
+    RouterLink,
+    AccountLogo,
+    CategoryPicker,
+    MerchantMark,
+    MerchantPicker,
+    Icon,
+    CategoryPill,
+    TagPill,
+    TransactionAvatar,
+    TransactionAttachments,
+    TransactionMatchDialog,
+    TransactionScheduleDialog,
+    TransactionSplitDialog,
+    TransactionTradeDialog,
+  ],
+  styles: `
+    button.txd-link { width: 100%; border: 0; font: inherit; font-size: 13px; font-weight: var(--font-weight-medium); text-align: left;
+      color: var(--text-primary); background: none; cursor: pointer; }
+    button.txd-link:disabled { opacity: 0.5; cursor: default; }
+  `,
   template: `
     <dialog #dialog class="drawer" [class.drawer--center]="!transaction()" (cancel)="onCancel($event)" (mousedown)="pressStart = $event.target" (click)="onBackdrop($event)">
       <div class="drawer-panel txd">
@@ -181,6 +219,9 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
 
         @if (error()) {
           <p class="alert alert--error txd-alert" role="alert">{{ error() }}</p>
+        }
+        @if (notice(); as message) {
+          <p class="alert alert--ok txd-alert" role="status"><relay-icon name="circle-check" />{{ message }}</p>
         }
 
         <div class="txd-body">
@@ -424,6 +465,10 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
             </section>
           }
 
+          @if (current(); as tx) {
+            <relay-transaction-attachments [transactionId]="tx.id" [canAttach]="can('notes')" [canDelete]="accountWritable()" />
+          }
+
           @if (current() && options(); as extra) {
             <section class="txd-card txd-card--options">
               <button type="button" class="txd-disclosure" [attr.aria-expanded]="advancedOpen()" (click)="toggleAdvanced()">
@@ -471,11 +516,38 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                     <input type="checkbox" class="txd-switch" [checked]="extra.import_protected" [disabled]="saving()"
                       (change)="setOption({ import_protected: $any($event.target).checked })" />
                   </label>
+                  @if (contribution(); as state) {
+                    <div class="txd-option txd-option--stack">
+                      <label class="txd-option txd-option--flat">
+                        <span class="txd-option-text">
+                          <strong>Aportación al hogar</strong>
+                          <small>{{ state.contribution
+                            ? 'Cuenta en lo que ' + (contributorName(state.contributor_id) ?? 'este miembro') + ' aporta al fondo común.'
+                            : 'Desmárcalo para ajustes u otros ingresos que no son aportaciones; no contará en las métricas del hogar.' }}</small>
+                        </span>
+                        <input type="checkbox" class="txd-switch" [checked]="state.contribution || pickingContributor()" [disabled]="saving()"
+                          (change)="setContribution($any($event.target).checked)" />
+                      </label>
+                      @if ((state.contribution || pickingContributor()) && contributionMembers().length) {
+                        <label class="form-field">
+                          <span class="form-field__label">Quién aporta</span>
+                          <select class="form-field__input" [disabled]="saving()" (change)="recordContribution($any($event.target).value)">
+                            @if (!state.contributor_id) {
+                              <option value="" selected disabled>Elige un miembro</option>
+                            }
+                            @for (member of contributionMembers(); track member.user_id) {
+                              <option [value]="member.user_id" [selected]="member.user_id === state.contributor_id">{{ member.name }}</option>
+                            }
+                          </select>
+                        </label>
+                      }
+                    </div>
+                  }
                   @if (household(); as home) {
                     <label class="txd-option">
                       <span class="txd-option-text">
                         <strong>Ajuste del hogar</strong>
-                        <small>Marca el movimiento como ajuste; no cambia su importe ni su tratamiento.</small>
+                        <small>Una salida hacia un miembro marcada así es una compensación: cambia el saldo, pero no cuenta en lo que cada uno aporta.</small>
                       </span>
                       <input type="checkbox" class="txd-switch" [checked]="extra.household_adjustment" [disabled]="saving()"
                         (change)="setOption({ household_adjustment: $any($event.target).checked })" />
@@ -495,24 +567,35 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                       </div>
                     </div>
                   }
-                  <div class="txd-links">
-                    @if (!transfer()) {
-                      <a class="txd-link" [href]="classic('/scheduled_payments/new?from_entry_id=' + extra.id)">
-                        <relay-icon name="repeat" />Crear pago recurrente<relay-icon name="external-link" class="txd-link-ext" />
-                      </a>
-                      <a class="txd-link" [href]="classic('/transactions/' + extra.id + '/split/new')">
-                        <relay-icon name="split" />Dividir transacción<relay-icon name="external-link" class="txd-link-ext" />
-                      </a>
-                    }
-                    <a class="txd-link" [href]="classic('/transactions/' + extra.id + '/transfer_match/new')">
-                      <relay-icon name="arrow-left-right" />Vincular con transferencia o pago<relay-icon name="external-link" class="txd-link-ext" />
-                    </a>
-                    @if (isInvestment() && !transfer()) {
-                      <a class="txd-link" [href]="classic('/transactions/' + extra.id + '/convert_to_trade')">
-                        <relay-icon name="chart-line" />Convertir en operación de valores<relay-icon name="external-link" class="txd-link-ext" />
-                      </a>
-                    }
-                  </div>
+                  @if (actions(); as available) {
+                    <div class="txd-links">
+                      @if (available.schedule) {
+                        <button type="button" class="txd-link" [disabled]="saving()" (click)="action.set('schedule')">
+                          <relay-icon name="repeat" />Crear pago recurrente
+                        </button>
+                      }
+                      @if (available.split) {
+                        <button type="button" class="txd-link" [disabled]="saving()" (click)="action.set('split')">
+                          <relay-icon name="split" />Dividir transacción
+                        </button>
+                      }
+                      @if (available.unsplit) {
+                        <button type="button" class="txd-link" [disabled]="saving()" (click)="unsplit()">
+                          <relay-icon name="undo-2" />{{ confirmUnsplit() ? '¿Seguro? Se borrarán sus partes' : 'Deshacer división' }}
+                        </button>
+                      }
+                      @if (available.match) {
+                        <button type="button" class="txd-link" [disabled]="saving()" (click)="action.set('match')">
+                          <relay-icon name="arrow-left-right" />Vincular con transferencia o pago
+                        </button>
+                      }
+                      @if (available.trade) {
+                        <button type="button" class="txd-link" [disabled]="saving()" (click)="action.set('trade')">
+                          <relay-icon name="chart-line" />Convertir en operación de valores
+                        </button>
+                      }
+                    </div>
+                  }
                 </div>
               }
             </section>
@@ -543,6 +626,23 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
         }
       </div>
     </dialog>
+
+    @if (current(); as tx) {
+      @switch (action()) {
+        @case ('schedule') {
+          <relay-transaction-schedule-dialog [transaction]="tx" (done)="notice.set($event)" (closed)="action.set(null)" />
+        }
+        @case ('split') {
+          <relay-transaction-split-dialog [transaction]="tx" (done)="afterAction(tx, $event, true)" (closed)="action.set(null)" />
+        }
+        @case ('match') {
+          <relay-transaction-match-dialog [transaction]="tx" (done)="afterAction(tx, $event)" (closed)="action.set(null)" />
+        }
+        @case ('trade') {
+          <relay-transaction-trade-dialog [transaction]="tx" (done)="afterAction(tx, $event)" (closed)="action.set(null)" />
+        }
+      }
+    }
   `,
 })
 export class TransactionDrawer {
@@ -590,17 +690,42 @@ export class TransactionDrawer {
   /** Fields the list does not carry (get_transaction), for "Más opciones". */
   protected readonly options = signal<TransactionOptions | null>(null);
   protected readonly household = signal<HouseholdInfo | null>(null);
+  protected readonly contribution = signal<HouseholdContributionState | null>(null);
+  protected readonly contributionMembers = signal<{ user_id: string; name: string }[]>([]);
+  /** Ticked without a known contributor: the member picker shows until one is chosen. */
+  protected readonly pickingContributor = signal(false);
   protected readonly splitIds = computed(() => new Set(this.options()?.household_user_ids ?? []));
   protected readonly forecastOptions = FORECAST_OPTIONS;
-  protected readonly classic = classicUrl;
+  /** Native dialog open over the drawer (what classic linked to). */
+  protected readonly action = signal<'schedule' | 'split' | 'match' | 'trade' | null>(null);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly confirmUnsplit = signal(false);
   private readonly api = inject(Api);
   private optionsRequest = 0;
   protected readonly selectedMerchant = computed(
     () => this.tx.merchants().find((merchant) => merchant.id === this.merchantId()) ?? this.current()?.merchant ?? null,
   );
-  protected readonly isInvestment = computed(() => {
-    const type = this.current()?.account.account_type;
-    return type === 'investment' || type === 'crypto' || type === 'Investment' || type === 'Crypto';
+  /** Trades are recorded on Investment accounts only (convert_transaction_to_trade). */
+  protected readonly isInvestment = computed(() => this.current()?.account.account_type === 'investment');
+  /** Owner or full control of the movement's account (deleting attachments). */
+  protected readonly accountWritable = computed(() => {
+    const id = this.current()?.account.id;
+    return !!this.finance.allAccounts().find((account) => account.id === id)?.capabilities.write;
+  });
+  /** Which of the movement's extra actions apply (classic links, now native dialogs). */
+  protected readonly actions = computed(() => {
+    const current = this.current();
+    if (!current || current.transfer || current.native_operation) return null;
+    const splitParent = isSplitParent(current);
+    const plain = !splitParent && !current.excluded;
+    const available = {
+      schedule: !splitParent,
+      split: plain,
+      unsplit: splitParent,
+      match: plain,
+      trade: plain && this.isInvestment(),
+    };
+    return Object.values(available).some(Boolean) ? available : null;
   });
   protected readonly optionsSummary = computed(() => {
     const extra = this.options();
@@ -857,6 +982,46 @@ export class TransactionDrawer {
     });
   }
 
+  protected contributorName(id: string | null): string | null {
+    return this.contributionMembers().find((member) => member.user_id === id)?.name ?? null;
+  }
+
+  /** Ticks or unticks «Aportación al hogar». Unticked, Relay will not record it again on its own. */
+  protected async setContribution(on: boolean): Promise<void> {
+    const state = this.contribution();
+    const current = this.current();
+    if (!state || !current) return;
+    if (on) {
+      const contributor = state.contributor_id ?? state.suggested_contributor_id;
+      if (contributor) await this.recordContribution(contributor);
+      else this.pickingContributor.set(true);
+      return;
+    }
+    this.pickingContributor.set(false);
+    if (!state.contribution) return;
+    await this.run(async () => {
+      await this.api.write('delete_household_contribution', { transaction_id: state.inflow_transaction_id });
+      this.contribution.set({ ...state, contribution: false, contributor_id: null, declined: true });
+      await this.refreshCurrent(current.id);
+    });
+  }
+
+  protected async recordContribution(contributorId: string): Promise<void> {
+    const state = this.contribution();
+    const current = this.current();
+    if (!state || !current || !contributorId) return;
+    await this.run(async () => {
+      await this.api.write('record_household_contribution', {
+        transaction_id: state.inflow_transaction_id,
+        contributor_id: contributorId,
+        purpose: state.purpose ?? 'common',
+      });
+      this.contribution.set({ ...state, contribution: true, contributor_id: contributorId, declined: false });
+      this.pickingContributor.set(false);
+      await this.refreshCurrent(current.id);
+    });
+  }
+
   protected async toggleSplit(userId: string): Promise<void> {
     const current = this.current();
     const extra = this.options();
@@ -923,6 +1088,9 @@ export class TransactionDrawer {
     const request = ++this.optionsRequest;
     this.options.set(null);
     this.household.set(null);
+    this.contribution.set(null);
+    this.contributionMembers.set([]);
+    this.pickingContributor.set(false);
     if (!transaction || !transaction.editable_fields.includes('name')) return;
     try {
       const detail = await this.api.action<TransactionDetail>('get_transaction', { transaction_id: transaction.id });
@@ -936,6 +1104,15 @@ export class TransactionDrawer {
         household_adjustment: detail.transaction.household_adjustment,
         household_user_ids: detail.transaction.household_user_ids,
       });
+      if (detail.household) {
+        this.contribution.set(detail.household);
+        void this.api
+          .action<HouseholdInfo>('get_household', { account_id: detail.household.account_id })
+          .then((home) => {
+            if (request === this.optionsRequest) this.contributionMembers.set(home.members);
+          })
+          .catch(() => undefined);
+      }
       const account = this.finance.allAccounts().find((item) => item.id === transaction.account.id);
       if (account?.household) {
         const household = await this.api.action<HouseholdInfo>('get_household', { account_id: account.id });
@@ -951,9 +1128,42 @@ export class TransactionDrawer {
     return known ?? { id: ref.id, name: ref.name, account_type: ref.account_type, logo_url: null };
   }
 
+  /** After a split, match or trade: the list reloads; a split hides this movement, so the drawer closes. */
+  protected async afterAction(transaction: Transaction, message: string, close = false): Promise<void> {
+    this.changed.emit({ kind: 'reshaped' });
+    if (close) {
+      this.close();
+      return;
+    }
+    this.notice.set(message);
+    await this.run(() => this.refreshCurrent(transaction.id));
+    void this.finance.refresh();
+  }
+
+  /** Brings back the original movement and removes its parts (unsplit_transaction). */
+  protected async unsplit(): Promise<void> {
+    const current = this.current();
+    if (!current) return;
+    if (!this.confirmUnsplit()) {
+      this.confirmUnsplit.set(true);
+      return;
+    }
+    this.confirmUnsplit.set(false);
+    await this.run(async () => {
+      await this.tx.unsplit(current.id);
+      this.changed.emit({ kind: 'reshaped' });
+      await this.refreshCurrent(current.id);
+      this.notice.set('División deshecha');
+      void this.finance.refresh();
+    });
+  }
+
   private reset(transaction: Transaction | null): void {
     this.current.set(transaction);
     this.error.set(null);
+    this.notice.set(null);
+    this.action.set(null);
+    this.confirmUnsplit.set(false);
     this.saved.set(false);
     this.confirmDelete.set(false);
     this.pickingCategory.set(false);

@@ -99,6 +99,63 @@ export interface NewTransaction extends TransactionChanges {
   nature: 'income' | 'expense';
 }
 
+/** Fields bulk_update_transactions changes on every selected movement. */
+export type BulkAttributes = Pick<TransactionChanges, 'name' | 'date' | 'notes' | 'category_id' | 'merchant_id' | 'tag_ids'>;
+
+/** A movement as the /api/v1/actions operations return it (Api::DailyOperations#entry_json). */
+export interface LedgerEntry {
+  /** Entry id (classic URLs); operations take `transaction_id`. */
+  id: string;
+  transaction_id: string;
+  account_id: string;
+  account_name: string | null;
+  name: string;
+  date: string;
+  /** Ledger sign: positive leaves the account, negative comes in. */
+  amount: string;
+  currency: string;
+  notes: string | null;
+  excluded: boolean;
+  parent_entry_id: string | null;
+}
+
+export interface BulkDeletePreview {
+  preview_token: string;
+  movement_count: number;
+  transfer_count: number;
+  movements: LedgerEntry[];
+}
+
+export interface TransferMatchCandidates {
+  transaction_id: string;
+  /** Which leg the movement is: `outflow` money leaves its account. */
+  direction: 'outflow' | 'inflow';
+  candidates: LedgerEntry[];
+}
+
+/** One part of a split, with the ledger sign of its parent. */
+export interface SplitPart {
+  name: string;
+  amount: string;
+  category_id?: string | null;
+}
+
+/** Most ids one /api/v1/actions bulk operation accepts. */
+export const BULK_LIMIT = 100;
+
+/**
+ * A split parent: writable (name) but its amount and date belong to the
+ * split editor, so the API leaves them out of `editable_fields`.
+ */
+export function isSplitParent(transaction: Pick<Transaction, 'transfer' | 'native_operation' | 'editable_fields'>): boolean {
+  return (
+    !transaction.transfer &&
+    !transaction.native_operation &&
+    transaction.editable_fields.includes('name') &&
+    !transaction.editable_fields.includes('date')
+  );
+}
+
 const PAGE_SIZE = 50;
 
 /** Transactions and the family references used to edit them. */
@@ -141,6 +198,63 @@ export class Transactions {
 
   async remove(id: string): Promise<void> {
     await this.api.delete(`/transactions/${id}`);
+    this.revision.update((value) => value + 1);
+  }
+
+  /** Same attributes on many movements (bulk_update_transactions), in batches the API accepts. */
+  async bulkUpdate(ids: readonly string[], attributes: BulkAttributes): Promise<number> {
+    let updated = 0;
+    try {
+      for (let start = 0; start < ids.length; start += BULK_LIMIT) {
+        const result = await this.api.write<{ updated: number }>('bulk_update_transactions', {
+          transaction_ids: ids.slice(start, start + BULK_LIMIT),
+          attributes,
+        });
+        updated += result.updated;
+      }
+    } finally {
+      if (updated) this.revision.update((value) => value + 1);
+    }
+    return updated;
+  }
+
+  /** What deleting these movements takes with it (transfer legs, split parts) and the token to do it. */
+  previewBulkDelete(ids: readonly string[]): Promise<BulkDeletePreview> {
+    return this.api.action<BulkDeletePreview>('preview_bulk_delete_transactions', { transaction_ids: [...ids] });
+  }
+
+  async bulkDelete(ids: readonly string[], previewToken: string): Promise<{ deleted_movements: number; deleted_transfers: number }> {
+    const result = await this.api.write<{ deleted_movements: number; deleted_transfers: number }>('bulk_delete_transactions', {
+      transaction_ids: [...ids],
+      preview_token: previewToken,
+    });
+    this.revision.update((value) => value + 1);
+    return result;
+  }
+
+  /** Splits a movement in parts whose ledger amounts add up to it (split_transaction). */
+  async split(id: string, parts: readonly SplitPart[]): Promise<void> {
+    await this.api.write('split_transaction', { transaction_id: id, splits: parts.map((part) => ({ ...part })) });
+    this.revision.update((value) => value + 1);
+  }
+
+  async unsplit(id: string): Promise<void> {
+    await this.api.write('unsplit_transaction', { transaction_id: id });
+    this.revision.update((value) => value + 1);
+  }
+
+  /** Movements in other writable accounts that can pair with this one as a transfer. */
+  transferMatchCandidates(id: string): Promise<TransferMatchCandidates> {
+    return this.api.action<TransferMatchCandidates>('get_transfer_match_candidates', { transaction_id: id });
+  }
+
+  async matchTransfer(outflowId: string, inflowId: string): Promise<void> {
+    await this.api.write('match_transfer', { outflow_transaction_id: outflowId, inflow_transaction_id: inflowId });
+    this.revision.update((value) => value + 1);
+  }
+
+  async convertToTrade(id: string, securityId: string, quantity: string, price: string): Promise<void> {
+    await this.api.write('convert_transaction_to_trade', { transaction_id: id, security_id: securityId, quantity, price });
     this.revision.update((value) => value + 1);
   }
 
