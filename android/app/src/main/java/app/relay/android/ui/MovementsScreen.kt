@@ -71,7 +71,7 @@ import app.relay.android.data.formatMoney
         val requested = if (fresh) defaultAccountId else state.accountId
         feed.open(requested?.takeUnless { id -> cash != null && cash.none { it.id == id } })
     }
-    LaunchedEffect(state.accountId, state.query) { list.scrollToItem(0) }
+    ScrollTopOnReplace(list, feed)
     LoadMoreEffect(list, feed)
 
     Column(Modifier.fillMaxSize()) {
@@ -171,6 +171,7 @@ import app.relay.android.data.formatMoney
     val state by feed.state.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     LaunchedEffect(account.id) { feed.open(account.id) }
+    ScrollTopOnReplace(list, feed)
     LoadMoreEffect(list, feed)
     val tone = accountTone(account.accountType)
 

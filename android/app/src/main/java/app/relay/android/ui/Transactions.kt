@@ -79,6 +79,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 
 private val dayFormat = DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale.forLanguageTag("es-ES"))
 private val dayYearFormat = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-ES"))
@@ -201,7 +202,8 @@ fun LazyListScope.transactionGroups(items: List<Transaction>, showAccount: Boole
 }
 
 fun LazyListScope.feedFooter(state: FeedState, onRetry: () -> Unit, emptyTitle: String, emptyBody: String) {
-    item(key = "footer") {
+    // No key: a keyed footer would be the anchor while the list is empty, and the first page would then open at its end.
+    item(contentType = "footer") {
         when {
             state.error != null -> ErrorBanner(state.error, Modifier.padding(vertical = 12.dp), onRetry)
             state.loading && !state.refreshing -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -216,6 +218,18 @@ fun LazyListScope.feedFooter(state: FeedState, onRetry: () -> Unit, emptyTitle: 
 }
 
 /** Requests the next page when the list nears its end. */
+/**
+ * Another account, a new search or a refreshed first page replaces the list: show it from the top instead of
+ * keeping whatever row was on screen before.
+ */
+@Composable fun ScrollTopOnReplace(listState: LazyListState, feed: Feed) {
+    LaunchedEffect(listState, feed) {
+        snapshotFlow { feed.state.value.let { Triple(it.accountId, it.query, it.items.firstOrNull()?.id) } }
+            .distinctUntilChanged().drop(1)
+            .collect { listState.scrollToItem(0) }
+    }
+}
+
 @Composable fun LoadMoreEffect(listState: LazyListState, feed: Feed) {
     LaunchedEffect(listState, feed) {
         snapshotFlow {

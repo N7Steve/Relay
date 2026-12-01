@@ -100,6 +100,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.relay.android.data.ActivityReport
 import app.relay.android.data.CashFlow
 import app.relay.android.data.CashFlowNode
+import app.relay.android.data.HouseholdExpenses
 import app.relay.android.data.DiskState
 import app.relay.android.data.FlowCategory
 import app.relay.android.data.SpendingTrend
@@ -281,6 +282,53 @@ private class LastShown<T> { var value: T? = null }
         Box(Modifier.stale(spending != null && state.spending[month] == null)) { SpendingCard(spending, pending, month, startDay) }
         Box(Modifier.stale(flow != null && state.flows[month] == null)) { CategoriesCard(flow, pending, month, icons, onCategory) }
         Box(Modifier.stale(flow != null && state.flows[month] == null)) { TransfersCard(flow, activity) }
+        shownWhileLoading(state.household[month], pending)?.expenses?.takeIf { it.categories.isNotEmpty() }?.let { household ->
+            Box(Modifier.stale(state.household[month] == null)) { HouseholdExpensesCard(household, icons, currency) }
+        }
+    }
+}
+
+/**
+ * «Gastos del hogar»: the user's share of the household accounts' expenses by category, kept apart from personal
+ * income, expenses and savings (which never include household accounts), as the web report's breakdown.
+ */
+@Composable private fun HouseholdExpensesCard(data: HouseholdExpenses, icons: Map<String, String?>, currency: String) {
+    val names = data.accounts.joinToString(", ") { it.name }
+    ReportCard("Gastos del hogar", "Tu parte de los gastos de $names, aparte de tus gastos personales") {
+        val total = data.total.toBigDecimalOrNull() ?: BigDecimal.ZERO
+        val household = data.householdTotal.toBigDecimalOrNull() ?: BigDecimal.ZERO
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text("Tu parte", style = MaterialTheme.typography.labelMedium, color = Relay.muted)
+                Text(formatMoney(total, currency), style = MaterialTheme.typography.titleLarge.merge(tabular))
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Total del hogar", style = MaterialTheme.typography.labelMedium, color = Relay.muted)
+                Text(formatMoney(household, currency), style = MaterialTheme.typography.titleMedium.merge(tabular), color = Relay.secondary)
+            }
+        }
+        val largest = data.categories.maxOfOrNull { it.total.toBigDecimalOrNull() ?: BigDecimal.ZERO } ?: BigDecimal.ZERO
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            data.categories.forEachIndexed { index, row ->
+                val mine = row.total.toBigDecimalOrNull() ?: BigDecimal.ZERO
+                val tone = row.color?.let(::parseHex) ?: chartPalette[index % chartPalette.size]
+                val icon = categoryIcon(row.icon ?: row.categoryId?.let(icons::get) ?: if (row.categoryId == null) UNCATEGORIZED_ICON else null)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(icon, tone, size = 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(row.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(formatMoney(mine, currency), style = MaterialTheme.typography.bodyMedium.merge(tabular).copy(fontWeight = FontWeight.Medium))
+                        }
+                        val share = if (largest.signum() > 0) mine.multiply(BigDecimal(100)).divide(largest, 2, java.math.RoundingMode.HALF_UP) else BigDecimal.ZERO
+                        ShareBar(share, tone, Modifier.fillMaxWidth())
+                        Text("Total del hogar ${formatMoney(row.householdTotal.toBigDecimalOrNull() ?: BigDecimal.ZERO, currency)}",
+                            style = MaterialTheme.typography.labelSmall.merge(tabular), color = Relay.muted)
+                    }
+                }
+            }
+        }
     }
 }
 

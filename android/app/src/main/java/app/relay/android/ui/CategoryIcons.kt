@@ -74,5 +74,5 @@ fun categoryIcon(name: String?): ImageVector = name?.let(lucide::get) ?: Icons.O
 fun categoryTone(color: String?): Color = color?.let(::parseHex) ?: Relay.secondary
 
 /** Distinct hues for chart rows whose category has no colour of its own. */
-val chartPalette = listOf(Relay.cyan, Relay.violet, Relay.magenta, Relay.blue, Relay.warning, Relay.income,
+val chartPalette get() = listOf(Relay.cyan, Relay.violet, Relay.magenta, Relay.blue, Relay.warning, Relay.income,
     Color(0xFFFB923C), Color(0xFF2DD4BF), Color(0xFFF472B6), Color(0xFFA3E635))

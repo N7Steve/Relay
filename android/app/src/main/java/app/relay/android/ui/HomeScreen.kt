@@ -20,7 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -57,6 +63,8 @@ import java.util.Locale
     onAccount: (Account) -> Unit,
     onSeeAll: () -> Unit,
     onTransaction: (Transaction) -> Unit,
+    onSettings: () -> Unit,
+    onHousehold: (() -> Unit)? = null,
 ) {
     val summaryState by vm.summary.collectAsStateWithLifecycle()
     val recent by vm.recent.state.collectAsStateWithLifecycle()
@@ -66,7 +74,7 @@ import java.util.Locale
 
     PullToRefreshBox(isRefreshing = summaryState.loading && summary != null, onRefresh = vm::refreshSummary, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp)) {
-            item(key = "greeting") { Greeting(session, Modifier.statusBarsPadding().padding(top = 20.dp, bottom = 18.dp).enter(0)) }
+            item(key = "greeting") { Greeting(session, Modifier.statusBarsPadding().padding(top = 20.dp, bottom = 18.dp).enter(0), onSettings) }
             summaryState.error?.let { error -> item(key = "error") { ErrorBanner(error, Modifier.padding(bottom = 14.dp), vm::refreshSummary) } }
             item(key = "net-worth") {
                 when {
@@ -90,7 +98,20 @@ import java.util.Locale
                 val visible = summary.accounts.filterNot { it.status == "disabled" }
                 val (liabilities, assets) = visible.partition { it.isLiability }
                 accountSection("Activos", assets, onAccount)
-                accountSection("Pasivos", liabilities, onAccount)
+                accountSection("Deudas", liabilities, onAccount)
+                if (onHousehold != null && visible.any { it.household }) item(key = "household-link") {
+                    Panel(Modifier.fillMaxWidth().padding(top = 4.dp), onClick = onHousehold) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconBadge(Icons.Outlined.Groups, Relay.violet, size = 36.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Hogar", style = MaterialTheme.typography.bodyLarge)
+                                Text("Patrimonio conjunto, fondo común y gastos compartidos", style = MaterialTheme.typography.labelMedium, color = Relay.muted)
+                            }
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = Relay.muted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
                 if (visible.isEmpty()) item(key = "no-accounts") {
                     EmptyState("Aún no hay cuentas", "Crea o conecta tus cuentas desde Relay en la web.")
                 }
@@ -111,7 +132,7 @@ import java.util.Locale
     }
 }
 
-@Composable private fun Greeting(session: DiskState, modifier: Modifier) {
+@Composable private fun Greeting(session: DiskState, modifier: Modifier, onSettings: () -> Unit) {
     val hour = LocalTime.now().hour
     val salute = when (hour) { in 6..13 -> "Buenos días"; in 14..20 -> "Buenas tardes"; else -> "Buenas noches" }
     val name = session.user?.firstName?.takeIf { it.isNotBlank() }
@@ -123,6 +144,7 @@ import java.util.Locale
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         RelayLogo(size = 36.dp)
+        IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Ajustes", tint = Relay.muted) }
     }
 }
 
@@ -185,7 +207,8 @@ import java.util.Locale
 
 private fun androidx.compose.foundation.lazy.LazyListScope.accountSection(title: String, accounts: List<Account>, onAccount: (Account) -> Unit) {
     if (accounts.isEmpty()) return
-    val totals = accounts.groupBy { it.currency }.map { (currency, rows) -> formatMoney(rows.sumOf { it.balanceCents }, currency) }
+    // As the web sidebar: every account, each counting the user's share of a household account.
+    val totals = accounts.groupBy { it.currency }.map { (currency, rows) -> formatMoney(rows.sumOf { it.shareCents }, currency) }
     item(key = "section-$title") {
         SectionLabel(title, Modifier.padding(top = 26.dp, bottom = 10.dp), trailing = totals.joinToString(" · "))
     }
@@ -214,8 +237,22 @@ private fun typeOrder(type: String?) = listOf("depository", "investment", "crypt
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(account.name, style = MaterialTheme.typography.bodyLarge, color = Relay.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            account.institutionName?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Relay.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val caption = account.institutionName?.takeIf { it.isNotBlank() } ?: account.subtypeLabel?.takeIf { it.isNotBlank() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (account.shared || account.household) {
+                    Icon(Icons.Outlined.Groups, "Compartida", tint = Relay.muted, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                caption?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = Relay.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                }
+            }
+            when {
+                account.excludedFromNetWorth -> Text("No resta del patrimonio neto", style = MaterialTheme.typography.labelSmall, color = Relay.subtle, maxLines = 1)
+                account.financeShare < 1.0 -> Text(
+                    "Tu parte ${Math.round(account.financeShare * 100)} % · ${formatMoney(account.shareCents, account.currency)}",
+                    style = MaterialTheme.typography.labelSmall.merge(tabular), color = Relay.violet, maxLines = 1)
             }
         }
         Spacer(Modifier.width(10.dp))

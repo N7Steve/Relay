@@ -1,7 +1,7 @@
 # Relay para Android
 
 Cliente nativo en Kotlin, Jetpack Compose y Material 3 para Android 8.0 (API 26)
-o posterior, con la paleta oscura «Relay» de la web. No usa WebView. Sustituye
+o posterior, con los mismos temas que Relay web. No usa WebView. Sustituye
 progresivamente al cliente Flutter de [`mobile/`](../mobile/README.md), que se
 conserva durante la transición; ambas apps pueden convivir (`app.relay.android`
 y `am.sure.mobile`).
@@ -11,8 +11,13 @@ y `am.sure.mobile`).
 - **Acceso** con email y contraseña, código de verificación si la cuenta tiene
   MFA y Service Token opcional de Cloudflare Access.
 - **Resumen:** patrimonio neto y su evolución en 30 días, ingresos, gastos y
-  saldo del mes en curso, gastos netos por categoría y últimos movimientos.
-  Se puede actualizar deslizando hacia abajo.
+  saldo del mes en curso, gastos netos por categoría, cuentas (Activos y Deudas)
+  y actividad reciente. Como en Relay web, la actividad reciente solo muestra
+  ingresos y gastos reales (sin transferencias, valoraciones ni intereses del
+  préstamo); una cuenta de hogar muestra «tu parte» (tu peso entre los miembros,
+  lo que cuenta en tu patrimonio) y una hipoteca indica que no resta del
+  patrimonio neto. Los totales de cada grupo suman tu parte de cada cuenta. Se
+  puede actualizar deslizando hacia abajo.
 - **Movimientos:** selector de cuentas, búsqueda, paginación y logos de
   comercios. Cada tipo tiene su detalle: los gastos e ingresos muestran siempre
   cuenta, categoría, comercio y etiquetas, con notas y demás atributos en «Más
@@ -23,7 +28,23 @@ y `am.sure.mobile`).
   corriente o tarjeta; un identificador de borrador evita duplicarlo al reintentar.
 - **Informe:** ahorro, ingresos y gastos del mes con la rentabilidad de
   inversiones aparte, tendencia de seis meses, gasto acumulado frente al mes
-  anterior y gasto o ingreso por categoría con subcategorías desplegables.
+  anterior y gasto o ingreso por categoría con subcategorías desplegables. Las
+  cuentas de hogar nunca entran en tus ingresos, gastos ni ahorro personales;
+  tu parte de sus gastos aparece aparte, en «Gastos del hogar», por categoría
+  (`get_transactions_breakdown`).
+- **Hogar:** pestaña que aparece solo si participas en una cuenta de hogar.
+  Patrimonio conjunto de los miembros (sin hipotecas) con su evolución del
+  último año, el fondo común acumulado de cada miembro (pendiente, al día o
+  adelantado) con el gráfico mensual de aportaciones, y el mes de la cuenta
+  elegida: gastos (con la hipoteca), aportaciones, compensaciones, miembros,
+  gastos por categoría con la parte de cada uno, entradas pendientes de revisar
+  (registrables, también las sugeridas), detalle de aportaciones (se pueden
+  quitar) y la tarjeta de la hipoteca que paga la cuenta. Mismas operaciones que
+  la web (`get_household_overview`, `get_household_report`, …).
+- **Editar movimiento:** además de los campos que permite el servidor, las
+  opciones del hogar se guardan al momento, como en el panel de la web:
+  «Aportación al hogar» (y quién aporta; desmarcarla la descarta para siempre),
+  «Ajuste del hogar» y «Reparto del hogar».
 - **Préstamos:** pestaña que aparece solo si hay alguna cuenta de préstamo; con
   un único préstamo abre directamente su detalle. Muestra la deuda pendiente y
   el porcentaje amortizado, la cuota actual dividida en capital, intereses y
@@ -33,8 +54,15 @@ y `am.sure.mobile`).
   calcula el servidor (`GET /api/v1/loans` y `/api/v1/loans/<id>`). Se puede
   actualizar deslizando hacia abajo.
 - **Cuenta:** logo bancario o personalizado, saldo y movimientos de una cuenta.
-- **Ajustes:** servidor, versión, búsqueda de actualizaciones, cierre de sesión
-  (revoca los tokens en el servidor) y olvido local.
+- **Ajustes:** tema, servidor, versión, búsqueda de actualizaciones, cierre de
+  sesión (revoca los tokens en el servidor) y olvido local. Con las pestañas
+  Hogar y Préstamos a la vez, Ajustes sale de la barra y se abre con el engranaje
+  del Resumen.
+- **Temas:** Claro, Oscuro, Relay (predeterminado), Ilos, Grafito, Aurora, Ocaso
+  y Malva, con los colores de `web/src/styles/themes.css`. La elección es de
+  este móvil (preferencias no cifradas `relay-ui`) y se conserva al cerrar
+  sesión; los nombres antiguos de la web (Laguna, Duna, Papel, Niebla) se leen
+  como su sucesor.
 
 ## Conexión y seguridad
 

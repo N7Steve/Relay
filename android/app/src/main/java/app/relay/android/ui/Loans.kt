@@ -1,8 +1,13 @@
 package app.relay.android.ui
 
 import app.relay.android.data.LoanDetail
+import app.relay.android.data.LoanInterestEntries
 import app.relay.android.data.LoanListItem
+import app.relay.android.data.LoanScenario
 import app.relay.android.data.RelayRepository
+import app.relay.android.data.ScenarioForm
+import app.relay.android.data.loanInterestEntries
+import app.relay.android.data.loanScenario
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,12 +27,19 @@ data class LoansState(
     val loadingDetails: Set<String> = emptySet(),
     val detailErrors: Map<String, String> = emptyMap(),
     val fetchedAt: Long = 0,
+    /** A write just went through ("Tramo guardado"); the screen shows it briefly. */
+    val notice: String? = null,
+    /** Bumped per loan after each write, for the parts that load on their own (interest, simulator). */
+    val versions: Map<String, Int> = emptyMap(),
+    /** A loan another section asked to open; LoansScreen shows it and clears the request. */
+    val requestedId: String? = null,
 )
 
 /**
  * The loans section: the list of loans and each loan's detail, fetched when the section opens and kept in memory
  * while the app runs. Figures move at most once a day (an instalment, a revision), so an open section older than
- * [STALE_AFTER] reloads quietly; pulling down always does.
+ * [STALE_AFTER] reloads quietly; pulling down always does. Writes to the contract run here (outliving the sheet
+ * that started them) and reload the loan and the list afterwards.
  */
 class Loans(
     private val scope: CoroutineScope,
@@ -66,6 +78,16 @@ class Loans(
 
     fun retryDetail(accountId: String) = loadDetail(accountId)
 
+    /** Opens [accountId] the next time the loans section shows (e.g. from the household page). */
+    fun show(accountId: String) {
+        mutable.update { it.copy(requestedId = accountId) }
+        open()
+    }
+
+    fun clearRequest() { mutable.update { it.copy(requestedId = null) } }
+
+    fun clearNotice() { mutable.update { it.copy(notice = null) } }
+
     fun clear() {
         listJob?.cancel()
         detailJobs.values.forEach(Job::cancel)
@@ -73,9 +95,34 @@ class Loans(
         mutable.value = LoansState()
     }
 
-    private fun loadList(refreshing: Boolean) {
+    /**
+     * Runs one change to a loan's contract. [onDone] receives null on success (after which the loan and the list reload
+     * and [notice] is shown) or the error to show in the form.
+     */
+    fun write(accountId: String, notice: String, onDone: (String?) -> Unit = {}, action: suspend RelayRepository.() -> Unit) {
+        scope.launch {
+            try {
+                repository.action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                onDone(describe(error))
+                return@launch
+            }
+            mutable.update { it.copy(notice = notice) }
+            onDone(null)
+            loadDetail(accountId, bump = true)
+            loadList(refreshing = false, quiet = true)
+        }
+    }
+
+    suspend fun interestEntries(accountId: String): LoanInterestEntries = repository.loanInterestEntries(accountId)
+
+    suspend fun scenario(accountId: String, form: ScenarioForm): LoanScenario = repository.loanScenario(accountId, form)
+
+    private fun loadList(refreshing: Boolean, quiet: Boolean = false) {
         listJob?.cancel()
-        mutable.update { it.copy(loading = true, refreshing = refreshing, error = null) }
+        if (!quiet) mutable.update { it.copy(loading = true, refreshing = refreshing, error = null) }
         listJob = scope.launch {
             try {
                 val loans = repository.loans().loans
@@ -89,19 +136,23 @@ class Loans(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                mutable.update { it.copy(loading = false, refreshing = false, error = describe(error)) }
+                if (quiet) mutable.update { it.copy(loading = false, refreshing = false) }
+                else mutable.update { it.copy(loading = false, refreshing = false, error = describe(error)) }
             }
         }
     }
 
-    private fun loadDetail(accountId: String) {
+    private fun loadDetail(accountId: String, bump: Boolean = false) {
         detailJobs[accountId]?.cancel()
         mutable.update { it.copy(loadingDetails = it.loadingDetails + accountId, detailErrors = it.detailErrors - accountId) }
         detailJobs[accountId] = scope.launch {
             try {
                 val detail = repository.loan(accountId)
                 mutable.update {
-                    it.copy(details = it.details + (accountId to detail), loadingDetails = it.loadingDetails - accountId)
+                    it.copy(
+                        details = it.details + (accountId to detail), loadingDetails = it.loadingDetails - accountId,
+                        versions = if (bump) it.versions + (accountId to (it.versions[accountId] ?: 0) + 1) else it.versions,
+                    )
                 }
             } catch (error: CancellationException) {
                 throw error

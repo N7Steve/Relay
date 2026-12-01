@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.House
@@ -66,8 +67,10 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Home("Resumen", Icons.Outlined.Dashboard),
     Movements("Movimientos", Icons.Outlined.ReceiptLong),
     Reports("Informe", Icons.Outlined.Insights),
+    /** Shown only while the user belongs to a household account. */
+    Household("Hogar", Icons.Outlined.House),
     /** Shown only while the user has a loan account. */
-    Loans("Préstamos", Icons.Outlined.House),
+    Loans("Préstamos", Icons.Outlined.AccountBalance),
     Settings("Ajustes", Icons.Outlined.Settings),
 }
 
@@ -107,9 +110,15 @@ enum class Tab(val label: String, val icon: ImageVector) {
     val account = accountId?.let { id -> session.summary?.accounts?.find { it.id == id } }
     // The loans section appears once the cached summary lists a loan; net worth stays the server's figure.
     val hasLoans = remember(accounts) { accounts.any { it.accountType == "loan" && it.status !in setOf("disabled", "pending_deletion") } }
-    val tabs = remember(hasLoans) { Tab.entries.filter { it != Tab.Loans || hasLoans } }
+    // Hogar only for members of a household account, as in Relay web.
+    val hasHousehold = remember(accounts) { accounts.any { it.household && it.status !in setOf("disabled", "pending_deletion") } }
+    val tabs = remember(hasLoans, hasHousehold) {
+        val sections = Tab.entries.filter { (it != Tab.Loans || hasLoans) && (it != Tab.Household || hasHousehold) }
+        // Five destinations at most: with Hogar and Préstamos, Ajustes moves to the gear on Resumen.
+        if (sections.size > 5) sections - Tab.Settings else sections
+    }
     LaunchedEffect(Unit) { vm.onForeground() }
-    LaunchedEffect(tabs) { if (tab !in tabs) tab = Tab.Home }
+    LaunchedEffect(tabs) { if (tab !in tabs && tab != Tab.Settings) tab = Tab.Home }
 
     BackHandler(enabled = account != null) { accountId = null }
     BackHandler(enabled = account == null && tab != Tab.Home) { tab = Tab.Home }
@@ -135,9 +144,11 @@ enum class Tab(val label: String, val icon: ImageVector) {
                         key == Tab.Movements.name -> MovementsScreen(vm.movements, session.summary?.accounts, session.preferences.defaultAccountId,
                             onDefault = vm::setDefaultAccount) { detail = it }
                         key == Tab.Reports.name -> ReportsScreen(vm, session) { detail = it }
-                        key == Tab.Loans.name -> LoansScreen(vm)
+                        key == Tab.Loans.name -> LoansScreen(vm, onAccount = { accountId = it })
+                        key == Tab.Household.name -> HouseholdScreen(vm, onLoan = { id -> vm.loans.show(id); tab = Tab.Loans })
                         key == Tab.Settings.name -> SettingsScreen(vm, session)
-                        else -> HomeScreen(vm, session, onAccount = { accountId = it.id }, onSeeAll = { tab = Tab.Movements }, onTransaction = { detail = it })
+                        else -> HomeScreen(vm, session, onAccount = { accountId = it.id }, onSeeAll = { tab = Tab.Movements }, onTransaction = { detail = it },
+                            onSettings = { tab = Tab.Settings }, onHousehold = { tab = Tab.Household }.takeIf { hasHousehold })
                     }
                 }
             }

@@ -78,12 +78,18 @@ import kotlinx.coroutines.delay
 /** Page background: the flat base plus the web's --relay-glow (blue, violet, magenta). */
 fun Modifier.relayBackdrop(strength: Float = 1f): Modifier = drawBehind {
     drawRect(Relay.bg)
-    drawRect(Brush.radialGradient(listOf(Relay.blue.copy(alpha = 0.16f * strength), Color.Transparent),
-        center = Offset(-size.width * 0.1f, -size.height * 0.05f), radius = size.maxDimension * 0.8f))
-    drawRect(Brush.radialGradient(listOf(Relay.violet.copy(alpha = 0.12f * strength), Color.Transparent),
-        center = Offset(size.width * 1.1f, 0f), radius = size.maxDimension * 0.6f))
-    drawRect(Brush.radialGradient(listOf(Relay.magenta.copy(alpha = 0.07f * strength), Color.Transparent),
-        center = Offset(size.width * 0.9f, size.height * 1.1f), radius = size.maxDimension * 0.6f))
+    // Soft glows in the theme's hues, as the web paints behind the shell; sober themes have none.
+    val glows = Relay.palette.glows
+    val spots = listOf(
+        Triple(Offset(-size.width * 0.1f, -size.height * 0.05f), 0.8f, 0.16f),
+        Triple(Offset(size.width * 1.1f, 0f), 0.6f, 0.12f),
+        Triple(Offset(size.width * 0.9f, size.height * 1.1f), 0.6f, 0.07f),
+    )
+    glows.zip(spots).forEach { (color, spot) ->
+        val (center, radius, alpha) = spot
+        drawRect(Brush.radialGradient(listOf(color.copy(alpha = alpha * strength), Color.Transparent),
+            center = center, radius = size.maxDimension * radius))
+    }
 }
 
 @Composable fun RelayLogo(modifier: Modifier = Modifier, size: Dp = 40.dp, breathe: Boolean = false) {

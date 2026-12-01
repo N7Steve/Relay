@@ -39,6 +39,8 @@ class RelayRepository(
     private val today: () -> LocalDate = LocalDate::now,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** Shared decoder for feature-specific extensions (loans, household). */
+    val json get() = api.json
     private val mutable = MutableStateFlow<DiskState?>(null)
     /** null until the encrypted state has been read. */
     val state: StateFlow<DiskState?> = mutable.asStateFlow()
@@ -241,9 +243,16 @@ class RelayRepository(
         return accounts
     }
 
-    suspend fun transactions(page: Int, search: String = "", accountId: String? = null, perPage: Int = 40): TransactionsPage {
+    suspend fun transactions(
+        page: Int,
+        search: String = "",
+        accountId: String? = null,
+        perPage: Int = 40,
+        types: List<String> = emptyList(),
+    ): TransactionsPage {
         val query = buildList {
             add("page" to "$page"); add("per_page" to "$perPage")
+            types.forEach { add("types[]" to it) }
             if (search.isNotBlank()) add("search" to search.trim())
             accountId?.let { add("account_id" to it) }
         }

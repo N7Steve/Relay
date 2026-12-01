@@ -57,3 +57,16 @@ month or since the first contribution.
   savings stay personal). `get_transactions_breakdown` returns
   `household_expenses` (`Reports::HouseholdExpenses`): the user's share of the
   household expenses by category, shown apart as «Gastos del hogar».
+
+## Android
+
+The Android app (`android/`) reads and writes households through the same
+actions as Relay web: the Hogar tab (`get_household_overview`,
+`get_household_report`, contributions and candidates), the transaction editor's
+«Aportación al hogar», «Ajuste del hogar» and «Reparto del hogar»
+(`get_transaction`, `record_household_contribution`,
+`delete_household_contribution`, `update_transaction`,
+`set_transaction_household_split`) and «Gastos del hogar» in its report
+(`get_transactions_breakdown`). Account totals use `finance_share` and
+`excluded_from_net_worth` from `/api/v1/accounts`, as the web sidebar. Keep
+both clients aligned when these contracts change.

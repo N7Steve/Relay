@@ -438,7 +438,7 @@ class RelayRepositoryTest {
         assertEquals(12, detail.currentInstalment?.number)
         assertEquals(0.6404, detail.currentInstalment!!.ratios.principal, 1e-9)
         val upcoming = detail.rate.nextRevision!!
-        assertEquals("Euríbor 12M 3,239 % (oct 2026) + diferencial 1,80 % − bonificaciones 1,20 %", plainSpaces(upcoming.compositionText()))
+        assertEquals("Euríbor 12 meses 3,239 % (oct 2026) + diferencial 1,80 % − bonificaciones 1,20 %", plainSpaces(upcoming.compositionText()))
         assertEquals("Fijo 2,70 % − bonificaciones 1,20 %", plainSpaces(detail.rate.current!!.compositionText()))
         assertEquals(BigDecimal("718.4"), upcoming.newPayment?.decimal)
         assertEquals("Prevista", upcoming.statusLabel)

@@ -262,8 +262,22 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     @SerialName("institution_name") val institutionName: String? = null,
     @SerialName("logo_url") val logoUrl: String? = null,
     val capabilities: AccountCapabilities? = null,
+    @SerialName("subtype_label") val subtypeLabel: String? = null,
+    /** Shared household account (members split its expenses). */
+    val household: Boolean = false,
+    val shared: Boolean = false,
+    /** Part of the balance in the user's net worth: their weight in a household account, 1 otherwise. */
+    @SerialName("finance_share") val financeShare: Double = 1.0,
+    /** Debts kept in the finances but out of net worth, such as a mortgage. */
+    @SerialName("excluded_from_net_worth") val excludedFromNetWorth: Boolean = false,
 ) {
     val isLiability get() = classification == "liability"
+
+    /** What counts in the user's net worth: their share of a household account, nothing for a debt left out. */
+    val netWorthCents: Long get() = if (excludedFromNetWorth) 0 else Math.round(balanceCents * financeShare)
+
+    /** The user's share of the balance (the whole balance outside household accounts). */
+    val shareCents: Long get() = Math.round(balanceCents * financeShare)
     /** Servers that predate capabilities are treated as writable; the API still enforces access. */
     val writable get() = capabilities?.write != false && status != "disabled"
 }
@@ -327,6 +341,10 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     @SerialName("counterparty_owner") val counterpartyOwner: MemberRef? = null,
 ) {
     val isIncome get() = signedAmountCents > 0
+
+    /** Real income or spending: no transfers, portfolio operations, valuations or posted loan interest (web home). */
+    val isRealMovement: Boolean get() = transfer == null && nativeOperation == null &&
+        kind !in setOf("investment_value_adjustment", "loan_interest")
 
     /** What the movement is, which decides its icon, detail and editable fields. */
     val type: MovementType get() = when {

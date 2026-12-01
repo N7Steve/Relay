@@ -4,6 +4,7 @@ import app.relay.android.data.ActivityReport
 import app.relay.android.data.CashFlow
 import app.relay.android.data.SpendingTrend
 import app.relay.android.data.RelayRepository
+import app.relay.android.data.householdExpenses
 import app.relay.android.data.SessionExpiredException
 import app.relay.android.data.reportingMonthStart
 import java.time.LocalDate
@@ -21,6 +22,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+/** null expenses: the user belongs to no household account. */
+data class HouseholdShare(val expenses: app.relay.android.data.HouseholdExpenses?)
+
 /** Months are the family's reporting months: each key is the period's first day. */
 data class ReportState(
     val startDay: Int = 0,
@@ -29,6 +33,8 @@ data class ReportState(
     val activity: Map<LocalDate, ActivityReport> = emptyMap(),
     val flows: Map<LocalDate, CashFlow> = emptyMap(),
     val spending: Map<LocalDate, SpendingTrend> = emptyMap(),
+    /** The user's share of household expenses («Gastos del hogar»), apart from personal spending. */
+    val household: Map<LocalDate, HouseholdShare> = emptyMap(),
     /** Oldest month drawn in the trend; the trend always runs up to [current]. */
     val trendFrom: LocalDate? = null,
     val loading: Boolean = false,
@@ -121,7 +127,7 @@ class Reports(
         job?.cancel()
         resetTrend()
         val current = reportingMonthStart(today(), mutable.value.startDay)
-        mutable.update { it.copy(current = current, activity = emptyMap(), flows = emptyMap(), spending = emptyMap(), error = null) }
+        mutable.update { it.copy(current = current, activity = emptyMap(), flows = emptyMap(), spending = emptyMap(), household = emptyMap(), error = null) }
         load(month, refreshing = true)
     }
 
@@ -135,7 +141,7 @@ class Reports(
     private fun load(month: LocalDate, refreshing: Boolean) {
         val cached = mutable.value
         val end = ReportState.end(month)
-        if (month in cached.activity && month in cached.flows && month in cached.spending) {
+        if (month in cached.activity && month in cached.flows && month in cached.spending && month in cached.household) {
             mutable.update { it.copy(loading = false, refreshing = false) }
             loadTrend()
             return
@@ -152,7 +158,11 @@ class Reports(
                     val spending = if (month in cached.spending) null else async {
                         attempt { repository.spendingTrend(month, minOf(end, today())) }
                     }
+                    val household = if (month in cached.household) null else async {
+                        attempt { HouseholdShare(repository.householdExpenses(month, end)) }
+                    }
                     val loaded = activity.map { (start, result) -> start to result.await() }
+                    val householdResult = household?.await()
                     val flowResult = flow?.await()
                     val spendingResult = spending?.await()
                     val failure = loaded.firstOrNull { it.first == month }?.second?.exceptionOrNull()
@@ -161,6 +171,7 @@ class Reports(
                             activity = state.activity + loaded.mapNotNull { (start, result) -> result.getOrNull()?.let { start to it } },
                             flows = flowResult?.getOrNull()?.let { state.flows + (month to it) } ?: state.flows,
                             spending = spendingResult?.getOrNull()?.let { state.spending + (month to it) } ?: state.spending,
+                            household = householdResult?.getOrNull()?.let { state.household + (month to it) } ?: state.household,
                             loading = if (state.month == month) false else state.loading,
                             refreshing = if (state.month == month) false else state.refreshing,
                             error = if (state.month == month) failure?.let(describe) else state.error,

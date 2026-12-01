@@ -7,6 +7,10 @@ import app.relay.android.RelayApplication
 import app.relay.android.data.ApiException
 import app.relay.android.data.DiskState
 import app.relay.android.data.NetWorthRange
+import app.relay.android.data.RelayRepository
+import app.relay.android.data.householdExpenses
+import app.relay.android.data.householdSetup
+import app.relay.android.data.transactionOptions
 import app.relay.android.data.SessionExpiredException
 import app.relay.android.data.Transaction
 import app.relay.android.data.value
@@ -158,9 +162,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val movements = Feed(viewModelScope, { page, query, account -> repository.transactions(page, query, account) }, ::describe)
     val accountMovements = Feed(viewModelScope, { page, query, account -> repository.transactions(page, query, account) }, ::describe)
-    val recent = Feed(viewModelScope, { page, _, _ -> repository.transactions(page, perPage = 6) }, ::describe)
+    // Only real income and expenses, as Relay web's home: no transfers, valuations or posted loan interest.
+    val recent = Feed(viewModelScope, { page, _, _ ->
+        repository.transactions(page, perPage = 30, types = listOf("expense", "income"))
+            .let { it.copy(transactions = it.transactions.filter { transaction -> transaction.isRealMovement }) }
+    }, ::describe)
     val reports = Reports(viewModelScope, repository, ::describe)
     val loans = Loans(viewModelScope, repository, ::describe)
+    val household = HouseholdHub(viewModelScope, repository, ::describe)
 
     init {
         viewModelScope.launch {
@@ -276,6 +285,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissNotice() { noticeState.value = null }
+
+    /** Applies a theme at once and remembers it on this device (it survives signing out). */
+    fun setTheme(choice: ThemeChoice) {
+        Relay.choice = choice
+        ThemeStore.save(app, choice)
+    }
     fun checkUpdates() = updates.check(manual = true)
 
     fun editTransaction(transaction: Transaction) { editState.value = TransactionEditState(transaction) }
@@ -285,6 +300,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun categories() = repository.categories()
+    suspend fun transactionOptions(id: String) = repository.transactionOptions(id)
+    suspend fun householdSetup(accountId: String) = repository.householdSetup(accountId)
+    suspend fun householdExpenses(start: java.time.LocalDate, end: java.time.LocalDate) = repository.householdExpenses(start, end)
+
+    /**
+     * Saves one household option of a movement at once (as the web drawer does) and refreshes what depends on it.
+     * Returns an error message, or null when it went through.
+     */
+    suspend fun householdChange(change: suspend RelayRepository.() -> Unit): String? = try {
+        repository.change()
+        movements.reloadIfOpen(); accountMovements.reloadIfOpen()
+        household.refresh()
+        reports.invalidate()
+        null
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        describe(error)
+    }
     suspend fun merchants() = repository.merchants()
     suspend fun tags() = repository.tags()
     suspend fun categoryTransactions(categoryIds: List<String>, start: java.time.LocalDate, end: java.time.LocalDate) =
@@ -347,7 +381,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         summaryState.value = SummaryState()
         editState.value = TransactionEditState()
         createState.value = TransactionCreateState()
-        movements.clear(); accountMovements.clear(); recent.clear(); reports.clear(); loans.clear()
+        movements.clear(); accountMovements.clear(); recent.clear(); reports.clear(); loans.clear(); household.clear()
     }
 
     internal fun describe(error: Throwable): String = when (error) {

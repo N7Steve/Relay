@@ -1,6 +1,10 @@
 package app.relay.android.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,9 +17,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
@@ -36,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +86,11 @@ import app.relay.android.data.DiskState
             }
         }
 
+        SectionLabel("Tema", Modifier.padding(top = 8.dp))
+        Panel(Modifier.fillMaxWidth().enter(3), padding = 8.dp) {
+            ThemePicker(Relay.choice, vm::setTheme)
+        }
+
         SectionLabel("Aplicación", Modifier.padding(top = 8.dp))
         Panel(Modifier.fillMaxWidth().enter(3)) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -119,6 +131,40 @@ import app.relay.android.data.DiskState
         dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancelar") } },
         containerColor = Relay.surface,
     )
+}
+
+/** The Relay web themes, each previewed with its background, surface and gradient. */
+@Composable private fun ThemePicker(selected: ThemeChoice, onSelect: (ThemeChoice) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ThemeChoice.entries.forEach { choice ->
+            val active = choice == selected
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(if (active) Relay.surface2 else Color.Transparent)
+                    .clickable { onSelect(choice) }.padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ThemeSwatch(choice.palette)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(choice.label, style = MaterialTheme.typography.bodyLarge, color = Relay.text)
+                    Text(choice.description, style = MaterialTheme.typography.labelMedium, color = Relay.muted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                if (active) Icon(Icons.Outlined.CheckCircle, "Seleccionado", tint = Relay.palette.accent, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+@Composable private fun ThemeSwatch(palette: RelayPalette) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(Modifier.size(44.dp).clip(shape).background(palette.bg).border(1.dp, palette.borderStrong, shape).padding(6.dp)) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)).background(palette.surface2))
+        Box(Modifier.size(16.dp).align(Alignment.BottomEnd).clip(CircleShape).background(palette.gradient))
+        Box(Modifier.padding(start = 4.dp, top = 5.dp).size(width = 16.dp, height = 4.dp).clip(RoundedCornerShape(50)).background(palette.text))
+        Box(Modifier.padding(start = 4.dp, top = 12.dp).size(width = 10.dp, height = 4.dp).clip(RoundedCornerShape(50)).background(palette.muted))
+    }
 }
 
 @Composable private fun Line(icon: ImageVector, label: String, value: String, tint: Color = Relay.muted) {
