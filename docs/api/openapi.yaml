@@ -16258,8 +16258,8 @@ paths:
         required: true
   "/api/v1/actions/get_net_worth_series":
     post:
-      summary: Historical daily net worth time series in family currency for up to
-        731 days.
+      summary: 'Historical net worth time series in family currency for up to 3660
+        days: daily up to one year, weekly up to five, monthly beyond.'
       tags:
       - Daily operations
       security:
@@ -32661,6 +32661,18 @@ paths:
         description: Filter by maximum amount
         schema:
           type: number
+      - name: min_absolute_amount
+        in: query
+        required: false
+        description: Filter by minimum size of the movement, whatever its direction
+        schema:
+          type: number
+      - name: max_absolute_amount
+        in: query
+        required: false
+        description: Filter by maximum size of the movement, whatever its direction
+        schema:
+          type: number
       - name: type
         in: query
         required: false
@@ -32670,6 +32682,19 @@ paths:
           enum:
           - income
           - expense
+      - name: types
+        in: query
+        required: false
+        description: Any of these types; transfer kinds count as transfers, never
+          as income or expenses
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - income
+            - expense
+            - transfer
       - name: search
         in: query
         required: false
@@ -32687,7 +32712,8 @@ paths:
       - name: category_ids
         in: query
         required: false
-        description: Filter by multiple category IDs
+        description: Filter by multiple category IDs; `uncategorized` adds transactions
+          without a category
         schema:
           type: array
           items:

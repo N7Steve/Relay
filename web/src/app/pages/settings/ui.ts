@@ -52,9 +52,9 @@ export class SettingsHead {
 }
 
 /**
- * Card header: the title of a card, never one of its rows. A small inline
- * glyph (no tile, so it cannot be mistaken for a `.set-row`), a semibold
- * title and a hint, actions on the right. Put it first inside a `.card`; with
+ * Card header: the title of a card, never one of its rows. A small glyph
+ * (no tile, so it cannot be mistaken for a `.set-row`) centred on the
+ * semibold title and its hint, actions on the right. Put it first inside a `.card`; with
  * `divided` it becomes a tinted header band separated from the card's rows.
  * With `collapsible` it folds the card: bind `[(open)]` and render the body
  * only while it is open (the whole header toggles it).
@@ -69,16 +69,18 @@ export class SettingsHead {
     '[style.--tone]': 'color()',
   },
   styles: `
-    :host { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 32px; }
+    :host { display: flex; align-items: center; column-gap: 12px; row-gap: 10px; flex-wrap: wrap; min-height: 32px; }
     :host(.card-head--divided) {
       margin: -16px -16px 0; padding: 12px 16px; border-bottom: 1px solid var(--border-primary);
       border-radius: var(--radius-xl) var(--radius-xl) 0 0; background-color: color-mix(in oklab, var(--color-surface-inset) 60%, transparent);
     }
-    .text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 180px; }
+    /* A card that is only its header: no band below it. */
+    :host(.card-head--divided:last-child) { margin-bottom: -16px; border-bottom: 0; border-radius: var(--radius-xl); }
+    .title { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; }
+    .text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
     h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; line-height: 1.3; }
-    .glyph { flex-shrink: 0; width: 16px; height: 16px; color: var(--tone); }
+    .glyph { flex-shrink: 0; width: 18px; height: 18px; color: var(--tone); }
     small { font-size: 12.5px; line-height: 1.4; color: var(--text-secondary); }
-    small.indented { padding-left: 24px; }
     .count { padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: var(--font-weight-medium);
       color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
     .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -89,19 +91,21 @@ export class SettingsHead {
     .fold[aria-expanded='true'] relay-icon { transform: rotate(180deg); }
   `,
   template: `
-    <div class="text" [class.text--toggle]="collapsible()" (click)="collapsible() && toggle()">
-      <h3>
-        @if (icon()) {
-          <relay-icon class="glyph" [name]="icon()!" />
-        }
-        <span>{{ title() }}</span>
-        @if (count() !== null) {
-          <span class="count">{{ count() }}</span>
-        }
-      </h3>
-      @if (subtitle()) {
-        <small [class.indented]="!!icon()">{{ subtitle() }}</small>
+    <div class="title" [class.text--toggle]="collapsible()" (click)="collapsible() && toggle()">
+      @if (icon()) {
+        <relay-icon class="glyph" [name]="icon()!" />
       }
+      <div class="text">
+        <h3>
+          <span>{{ title() }}</span>
+          @if (count() !== null) {
+            <span class="count">{{ count() }}</span>
+          }
+        </h3>
+        @if (subtitle()) {
+          <small>{{ subtitle() }}</small>
+        }
+      </div>
     </div>
     <div class="actions">
       <ng-content />

@@ -862,6 +862,10 @@ textarea {
   background-color: var(--color-container);
   box-shadow: var(--shadow-border-xs);
 }
+/* Edge-to-edge lists start right at a divided card header's border, without the card's gap. */
+.card > .card-head--divided + :is(.set-list, .list) {
+  margin-top: -16px;
+}
 .card--flush {
   gap: 0;
   padding: 8px 0;

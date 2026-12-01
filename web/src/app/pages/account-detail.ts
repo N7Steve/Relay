@@ -9,7 +9,7 @@ import { storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
 import { Transactions } from '../core/transactions';
 import { AccountLogo } from '../shared/account-logo';
-import { type BalancePoint, BalanceChart } from '../shared/balance-chart';
+import { type BalancePoint, BalanceChart, trimLeadingFlat } from '../shared/balance-chart';
 import { Icon } from '../shared/icon';
 import { TransactionList } from '../shared/transaction-list';
 import { AccountFormDialog } from './accounts/account-form';
@@ -647,7 +647,10 @@ export class AccountDetailPage {
         if (page >= result.pagination.total_pages) break;
       }
       if (request !== this.loading) return;
-      this.points.set(points.sort((a, b) => a.date.localeCompare(b.date)));
+      points.sort((a, b) => a.date.localeCompare(b.date));
+      // Balances start at the account's opening anchor, often well before its first movement:
+      // «Todo» starts where this account's own history does.
+      this.points.set(range === 'all' ? trimLeadingFlat(points) : points);
     } catch (err) {
       if (request === this.loading) this.balanceError.set(errorMessage(err));
     }

@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-export type QueryParams = Record<string, string | number | boolean | null | undefined>;
+export type QueryParams = Record<string, string | number | boolean | readonly string[] | null | undefined>;
 
 export const API_BASE = '/api/v1';
 
@@ -10,6 +10,11 @@ function toParams(query: QueryParams = {}): HttpParams {
   let params = new HttpParams();
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === '') continue;
+    // Arrays go as Rails expects them: key[]=a&key[]=b.
+    if (Array.isArray(value)) {
+      for (const item of value) params = params.append(`${key}[]`, item);
+      continue;
+    }
     params = params.set(key, String(value));
   }
   return params;

@@ -13,6 +13,9 @@ import { Callout, CardHead, SettingsHead, SettingsSkeleton, toneVar } from './se
 
 type Filter = 'all' | 'pending' | 'complete' | 'failed';
 
+/** Imports per page of the history. */
+export const IMPORTS_PAGE_SIZE = 10;
+
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'Todas' },
   { id: 'pending', label: 'En preparación' },
@@ -53,6 +56,7 @@ export function matchesFilter(item: Pick<ImportRecord, 'status'>, filter: Filter
       .item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto 16px; align-items: center; gap: 14px; padding: 12px 16px;
         border: 0; border-top: 1px solid var(--border-primary); text-align: left; color: var(--text-primary); background-color: transparent; cursor: pointer;
         transition: background-color 120ms ease; }
+      .item:first-child { border-top: 0; }
       .item:hover { background-color: var(--color-container-hover); }
       .item-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; font-size: 18px;
         color: var(--tone); background-color: color-mix(in oklab, var(--tone) 13%, transparent); }
@@ -65,6 +69,11 @@ export function matchesFilter(item: Pick<ImportRecord, 'status'>, filter: Filter
         font-weight: var(--font-weight-medium); color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
       .status relay-icon { font-size: 13px; }
       .chev { color: var(--text-subdued); }
+      .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -16px; padding: 10px 16px;
+        border-top: 1px solid var(--border-primary); font-size: 13px; color: var(--text-secondary); }
+      .pager-buttons { display: flex; align-items: center; gap: 6px; }
+      .pager-buttons span { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; }
+      .list:has(+ .pager) { margin-bottom: 0; }
       .empty-state { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 16px; text-align: center; }
       .empty-state .item-icon { width: 56px; height: 56px; font-size: 26px; border-radius: 16px; }
       .empty-state strong { font-size: 16px; font-weight: var(--font-weight-semibold); }
@@ -109,14 +118,14 @@ export function matchesFilter(item: Pick<ImportRecord, 'status'>, filter: Filter
             <relay-card-head icon="list-checks" tone="blue" title="Historial" [count]="visible().length" [divided]="true">
               <div class="filters" role="group" aria-label="Filtrar importaciones">
                 @for (option of filters; track option.id) {
-                  <button type="button" class="chip" [attr.aria-pressed]="filter() === option.id" (click)="filter.set(option.id)">
+                  <button type="button" class="chip" [attr.aria-pressed]="filter() === option.id" (click)="filter.set(option.id); page.set(0)">
                     {{ option.label }} <em>{{ count(option.id) }}</em>
                   </button>
                 }
               </div>
             </relay-card-head>
             <div class="list">
-              @for (item of visible(); track item.id) {
+              @for (item of pageItems(); track item.id) {
                 <button type="button" class="item" [style.--tone]="tone(item.type)" (click)="open(item.id)">
                   <span class="item-icon" aria-hidden="true"><relay-icon [name]="info(item.type).icon" /></span>
                   <span class="item-text">
@@ -141,6 +150,20 @@ export function matchesFilter(item: Pick<ImportRecord, 'status'>, filter: Filter
                 </div>
               }
             </div>
+            @if (pages() > 1) {
+              <nav class="pager" aria-label="Páginas del historial">
+                <span>{{ range() }} de {{ visible().length }}</span>
+                <span class="pager-buttons">
+                  <button type="button" class="icon-button" aria-label="Más recientes" [disabled]="page() === 0" (click)="page.set(page() - 1)">
+                    <relay-icon name="chevron-left" />
+                  </button>
+                  <span>{{ page() + 1 }} / {{ pages() }}</span>
+                  <button type="button" class="icon-button" aria-label="Más antiguas" [disabled]="page() >= pages() - 1" (click)="page.set(page() + 1)">
+                    <relay-icon name="chevron-right" />
+                  </button>
+                </span>
+              </nav>
+            }
           </section>
         } @else {
           <relay-settings-skeleton shape="stats:4 card:4" />
@@ -163,7 +186,23 @@ export class ImportsPage {
   protected readonly status = statusInfo;
   protected readonly openId = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('import'))), { initialValue: null });
   protected readonly view = computed(() => (this.openId() === 'new' ? 'new' : this.openId() ? 'detail' : 'list'));
-  protected readonly visible = computed(() => (this.imports() ?? []).filter((item) => matchesFilter(item, this.filter())));
+  /** Newest first. */
+  protected readonly visible = computed(() =>
+    (this.imports() ?? [])
+      .filter((item) => matchesFilter(item, this.filter()))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+  );
+  protected readonly page = signal(0);
+  protected readonly pages = computed(() => Math.max(1, Math.ceil(this.visible().length / IMPORTS_PAGE_SIZE)));
+  protected readonly pageItems = computed(() => {
+    const page = Math.min(this.page(), this.pages() - 1);
+    return this.visible().slice(page * IMPORTS_PAGE_SIZE, (page + 1) * IMPORTS_PAGE_SIZE);
+  });
+  protected readonly range = computed(() => {
+    const page = Math.min(this.page(), this.pages() - 1);
+    const first = page * IMPORTS_PAGE_SIZE + 1;
+    return `${first}–${Math.min(this.visible().length, first + IMPORTS_PAGE_SIZE - 1)}`;
+  });
   protected readonly pendingCount = computed(() => (this.imports() ?? []).filter((item) => matchesFilter(item, 'pending')).length);
   protected readonly failedCount = computed(() => (this.imports() ?? []).filter((item) => matchesFilter(item, 'failed')).length);
   protected readonly importedRows = computed(() =>

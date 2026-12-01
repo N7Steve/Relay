@@ -70,6 +70,11 @@ class Api::V1::ReportingOperationsTest < ActionDispatch::IntegrationTest
     invoke("get_net_worth_series", @period)
     assert_response :success, response.body
     assert response.parsed_body.fetch("points").is_a?(Array)
+    invoke("get_net_worth_series", start_date: 9.years.ago.to_date.iso8601, end_date: Date.current.iso8601)
+    assert_response :success, response.body
+    assert_operator response.parsed_body.fetch("points").size, :<=, 9 * 12 + 2, "a nine-year series is monthly"
+    invoke("get_net_worth_series", start_date: 11.years.ago.to_date.iso8601, end_date: Date.current.iso8601)
+    assert_response :unprocessable_entity
     invoke("get_account_balance_series", @period.merge(account_id: accounts(:depository).id))
     assert_response :success, response.body
     assert_equal "USD", response.parsed_body.fetch("currency")

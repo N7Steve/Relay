@@ -194,6 +194,80 @@ class Api::V1::TransactionsControllerTest < ActionDispatch::IntegrationTest
     assert_includes transaction_ids, disabled_transaction.id
   end
 
+  test "should filter transactions by types with transfers apart from income and expenses" do
+    expense = @account.entries.create!(name: "Types Expense", amount: 40, currency: "USD", date: Date.current,
+      entryable: Transaction.new(kind: "standard"))
+    income = @account.entries.create!(name: "Types Income", amount: -60, currency: "USD", date: Date.current,
+      entryable: Transaction.new(kind: "standard"))
+    transfer = @account.entries.create!(name: "Types Transfer", amount: 25, currency: "USD", date: Date.current,
+      entryable: Transaction.new(kind: "funds_movement"))
+
+    get api_v1_transactions_url, params: { types: [ "transfer" ], per_page: 100 }, headers: api_headers(@api_key)
+    assert_response :success
+    ids = JSON.parse(response.body)["transactions"].map { |row| row["id"] }
+    assert_includes ids, transfer.entryable_id
+    assert_not_includes ids, expense.entryable_id
+    assert_not_includes ids, income.entryable_id
+
+    get api_v1_transactions_url, params: { types: [ "expense", "income" ], per_page: 100 }, headers: api_headers(@api_key)
+    assert_response :success
+    ids = JSON.parse(response.body)["transactions"].map { |row| row["id"] }
+    assert_includes ids, expense.entryable_id
+    assert_includes ids, income.entryable_id
+    assert_not_includes ids, transfer.entryable_id
+
+    get api_v1_transactions_url, params: { types: [ "refund" ] }, headers: api_headers(@api_key)
+    assert_response :unprocessable_entity
+  end
+
+  test "should filter transactions by absolute amount range" do
+    small = @account.entries.create!(name: "Small Movement", amount: -5, currency: "USD", date: Date.current, entryable: Transaction.new)
+    inflow = @account.entries.create!(name: "Medium Inflow", amount: -150, currency: "USD", date: Date.current, entryable: Transaction.new)
+    outflow = @account.entries.create!(name: "Medium Outflow", amount: 120, currency: "USD", date: Date.current, entryable: Transaction.new)
+    large = @account.entries.create!(name: "Large Movement", amount: 900, currency: "USD", date: Date.current, entryable: Transaction.new)
+
+    get api_v1_transactions_url,
+        params: { min_absolute_amount: "100", max_absolute_amount: "200", per_page: 100 },
+        headers: api_headers(@api_key)
+    assert_response :success
+    ids = JSON.parse(response.body)["transactions"].map { |row| row["id"] }
+    assert_includes ids, inflow.entryable_id
+    assert_includes ids, outflow.entryable_id
+    assert_not_includes ids, small.entryable_id
+    assert_not_includes ids, large.entryable_id
+  end
+
+  test "should filter transactions by categories including uncategorized" do
+    category = categories(:food_and_drink)
+    categorized = @account.entries.create!(name: "Categorized Meal", amount: 30, currency: "USD", date: Date.current,
+      entryable: Transaction.new(category: category))
+    other = @account.entries.create!(name: "Other Category", amount: 30, currency: "USD", date: Date.current,
+      entryable: Transaction.new(category: categories(:income)))
+    uncategorized = @account.entries.create!(name: "No Category", amount: 30, currency: "USD", date: Date.current,
+      entryable: Transaction.new)
+    transfer = @account.entries.create!(name: "Uncategorized Transfer", amount: 30, currency: "USD", date: Date.current,
+      entryable: Transaction.new(kind: "funds_movement"))
+
+    get api_v1_transactions_url,
+        params: { category_ids: [ category.id, "uncategorized" ], per_page: 100 },
+        headers: api_headers(@api_key)
+    assert_response :success
+    ids = JSON.parse(response.body)["transactions"].map { |row| row["id"] }
+    assert_includes ids, categorized.entryable_id
+    assert_includes ids, uncategorized.entryable_id
+    assert_not_includes ids, other.entryable_id
+    assert_not_includes ids, transfer.entryable_id
+
+    get api_v1_transactions_url, params: { category_ids: [ "uncategorized" ], per_page: 100 }, headers: api_headers(@api_key)
+    assert_response :success
+    ids = JSON.parse(response.body)["transactions"].map { |row| row["id"] }
+    assert_includes ids, uncategorized.entryable_id
+    assert_not_includes ids, categorized.entryable_id
+
+    get api_v1_transactions_url, params: { category_ids: [ "not-a-category" ] }, headers: api_headers(@api_key)
+    assert_response :unprocessable_entity
+  end
+
   test "should search transactions" do
     # Create a transaction with a specific name for testing
     entry = @account.entries.create!(

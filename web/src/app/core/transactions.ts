@@ -79,16 +79,6 @@ interface TransactionPage {
   pagination: { page: number; total_pages: number; total_count: number };
 }
 
-export interface TransactionQuery {
-  accountId?: string;
-  search?: string;
-  type?: 'income' | 'expense' | '';
-  categoryId?: string;
-  tagId?: string;
-  startDate?: string;
-  endDate?: string;
-}
-
 export interface TransactionChanges {
   name?: string;
   date?: string;
@@ -122,19 +112,9 @@ export class Transactions {
   readonly revision = signal(0);
   private references: Promise<void> | null = null;
 
-  async list(query: TransactionQuery, page: number): Promise<Page<Transaction>> {
-    const params: QueryParams = {
-      page,
-      per_page: PAGE_SIZE,
-      account_id: query.accountId,
-      search: query.search?.trim(),
-      type: query.type,
-      category_id: query.categoryId,
-      tag_ids: query.tagId,
-      start_date: query.startDate,
-      end_date: query.endDate,
-    };
-    const result = await this.api.get<TransactionPage>('/transactions', params);
+  /** One page of GET /api/v1/transactions; `query` comes from `filtersToQuery` (or is empty for the latest). */
+  async list(query: QueryParams, page: number, perPage = PAGE_SIZE): Promise<Page<Transaction>> {
+    const result = await this.api.get<TransactionPage>('/transactions', { ...query, page, per_page: perPage });
     return {
       items: result.transactions,
       page: result.pagination.page,

@@ -111,16 +111,23 @@ RSpec.describe 'API V1 Transactions', type: :request do
                 description: 'Filter by minimum amount'
       parameter name: :max_amount, in: :query, type: :number, required: false,
                 description: 'Filter by maximum amount'
+      parameter name: :min_absolute_amount, in: :query, type: :number, required: false,
+                description: 'Filter by minimum size of the movement, whatever its direction'
+      parameter name: :max_absolute_amount, in: :query, type: :number, required: false,
+                description: 'Filter by maximum size of the movement, whatever its direction'
       parameter name: :type, in: :query, required: false,
                 description: 'Filter by transaction type',
                 schema: { type: :string, enum: %w[income expense] }
+      parameter name: :types, in: :query, required: false,
+                description: 'Any of these types; transfer kinds count as transfers, never as income or expenses',
+                schema: { type: :array, items: { type: :string, enum: %w[income expense transfer] } }
       parameter name: :search, in: :query, type: :string, required: false,
                 description: 'Search by name, notes, or merchant name'
       parameter name: :account_ids, in: :query, required: false,
                 description: 'Filter by multiple account IDs',
                 schema: { type: :array, items: { type: :string } }
       parameter name: :category_ids, in: :query, required: false,
-                description: 'Filter by multiple category IDs',
+                description: 'Filter by multiple category IDs; `uncategorized` adds transactions without a category',
                 schema: { type: :array, items: { type: :string } }
       parameter name: :merchant_ids, in: :query, required: false,
                 description: 'Filter by multiple merchant IDs',

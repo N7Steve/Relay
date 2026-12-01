@@ -385,7 +385,7 @@ module Api::ReportingOperations
   end
 
   def get_net_worth_series(args)
-    period = report_period(args, max_days: 731)
+    period = report_period(args)
     series = BalanceSheet.new(family, user: user).net_worth_series(period: period)
     report_envelope(period, access.accounts).merge(points: financial_series(series))
   end

@@ -7,7 +7,6 @@ import { Disclosures, storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
 import { AccountLogo } from '../shared/account-logo';
 import { Icon } from '../shared/icon';
-import { Sparkline } from '../shared/sparkline';
 import { TabIndicator } from '../shared/tab-indicator';
 
 type Tab = 'all' | 'asset' | 'liability';
@@ -15,7 +14,7 @@ type Tab = 'all' | 'asset' | 'liability';
 /** Second sidebar: the user's accounts by type and, for family managers, the family's. */
 @Component({
   selector: 'relay-accounts-panel',
-  imports: [NgTemplateOutlet, RouterLink, RouterLinkActive, Icon, AccountLogo, Sparkline, TabIndicator],
+  imports: [NgTemplateOutlet, RouterLink, RouterLinkActive, Icon, AccountLogo, TabIndicator],
   template: `
     <div class="tabs" role="tablist" aria-label="Cuentas" relayTabIndicator>
       @for (option of tabs; track option.value) {
@@ -100,7 +99,6 @@ type Tab = 'all' | 'asset' | 'liability';
           <strong class="privacy-sensitive">{{ money(account) }}</strong>
           @if (account.sparkline?.percent !== null && account.sparkline?.percent !== undefined) {
             <span class="side-trend" [attr.data-tone]="account.sparkline.tone">
-              <relay-sparkline [points]="account.sparkline.points" />
               <span>{{ percent(account.sparkline.percent) }}</span>
             </span>
           }

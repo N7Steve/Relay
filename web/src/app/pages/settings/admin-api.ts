@@ -1,3 +1,4 @@
+import { saveFile } from '../../core/transaction-csv';
 import { Injectable, inject } from '@angular/core';
 import { Api, newIdempotencyKey } from '../../core/api';
 import type { Paged } from '../../core/planning';
@@ -70,40 +71,6 @@ export interface SyncRecord {
   created_at: string;
   completed_at: string | null;
   failed: boolean;
-}
-
-export interface DriveConnection {
-  connected: boolean;
-  external_access: boolean;
-  connection: { id: string; email: string | null; status: string | null; connected_at: string | null } | null;
-}
-
-export type DriveFrequency = 'daily' | 'weekly' | 'monthly';
-export type DriveDateRange = 'all_history' | 'fixed_start' | 'rolling_days' | 'current_year';
-
-export interface DriveSchedule {
-  id: string;
-  name: string;
-  filename: string;
-  status: 'active' | 'paused' | 'needs_attention';
-  frequency: DriveFrequency;
-  run_at: string;
-  weekday: number | null;
-  day_of_month: number | null;
-  timezone: string;
-  date_range: DriveDateRange;
-  fixed_start_date: string | null;
-  rolling_days: number | null;
-  filters: {
-    account_ids: string[];
-    excluded_category_ids?: string[];
-    excluded_tag_ids?: string[];
-    export_format?: 'clean' | 'detailed' | 'snapshot';
-    include_category?: boolean;
-    include_tags?: boolean;
-  };
-  next_run_at: string | null;
-  last_error_code: string | null;
 }
 
 export interface Statement {
@@ -212,18 +179,6 @@ async function digest(data: Uint8Array): Promise<string> {
     return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
   }
   return sha256Hex(data);
-}
-
-/** Joins paginated CSV pages, keeping the header of the first one only. */
-export function joinCsvPages(pages: readonly string[]): string {
-  return pages
-    .map((page, index) => {
-      const text = page.replace(/\r?\n$/, '');
-      return index === 0 ? text : text.split(/\r?\n/).slice(1).join('\n');
-    })
-    .filter(Boolean)
-    .join('\n')
-    .concat('\n');
 }
 
 // ── Service ────────────────────────────────────────────────────
@@ -346,58 +301,13 @@ export class SettingsAdminApi {
     return this.api.write('cancel_sync', { sync_id: id });
   }
 
-  // Google Drive exports
-  driveConnection(): Promise<DriveConnection> {
-    return this.api.cachedAction('get_drive_connection');
-  }
-
-  disconnectDrive(): Promise<unknown> {
-    return this.api.write('disconnect_drive');
-  }
-
-  driveSchedules(): Promise<DriveSchedule[]> {
-    return this.all<DriveSchedule>('list_drive_schedules');
-  }
-
-  createDriveSchedule(schedule: Omit<DriveSchedule, 'id' | 'next_run_at' | 'last_error_code' | 'status'> & { status?: string }): Promise<DriveSchedule> {
-    return this.api.write('create_drive_schedule', schedule);
-  }
-
-  updateDriveSchedule(id: string, changes: Partial<DriveSchedule>): Promise<DriveSchedule> {
-    const { id: _id, next_run_at: _next, last_error_code: _error, ...rest } = changes;
-    return this.api.write('update_drive_schedule', { schedule_id: id, ...rest });
-  }
-
-  deleteDriveSchedule(id: string): Promise<unknown> {
-    return this.api.write('delete_drive_schedule', { schedule_id: id });
-  }
-
-  runDriveExport(id: string): Promise<unknown> {
-    return this.api.write('run_drive_export', { schedule_id: id });
-  }
-
-  // Statements, CSV export
+  // Statements
   statements(): Promise<Statement[]> {
     return this.all<Statement>('list_statements');
   }
 
   deleteStatement(id: string): Promise<unknown> {
     return this.api.write('delete_statement', { statement_id: id });
-  }
-
-  /** Every page of export_transactions joined into one CSV. */
-  async exportTransactionsCsv(filters: { start_date: string; end_date: string; account_ids?: string[] }): Promise<string> {
-    const pages: string[] = [];
-    for (let page = 1; page <= 200; page++) {
-      const result = await this.api.action<{ csv: string; pagination: { next_page: number | null } }>('export_transactions', {
-        ...filters,
-        page,
-        per_page: 100,
-      });
-      pages.push(result.csv);
-      if (!result.pagination.next_page) break;
-    }
-    return joinCsvPages(pages);
   }
 
   // Profile image and danger zone
@@ -431,10 +341,5 @@ export class SettingsAdminApi {
 
 /** Saves text as a file in the browser. */
 export function downloadText(filename: string, text: string, type = 'text/csv'): void {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveFile(filename, text, type);
 }

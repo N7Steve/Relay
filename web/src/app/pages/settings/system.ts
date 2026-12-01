@@ -494,7 +494,6 @@ interface ExternalService {
 const SERVICES: { key: string; setting: string; label: string; hint: string }[] = [
   { key: 'bank_sync', setting: 'external_bank_sync_enabled', label: 'Sincronización bancaria', hint: 'Conexiones con bancos a través de proveedores externos.' },
   { key: 'logos', setting: 'external_logos_enabled', label: 'Logos de comercios e instituciones', hint: 'Descarga logotipos desde un servicio externo.' },
-  { key: 'google_drive', setting: 'external_google_drive_enabled', label: 'Google Drive', hint: 'Exportaciones automáticas a tu Drive.' },
   { key: 'reference_rates', setting: 'external_reference_rates_enabled', label: 'Tipos de referencia', hint: 'Euríbor y otros índices para préstamos.' },
 ];
 
@@ -913,7 +912,7 @@ export class SystemSection {
   protected syncZone = '';
 
   protected serviceIcon(key: string): string {
-    return ({ bank_sync: 'landmark', logos: 'store', google_drive: 'database', reference_rates: 'percent' } as Record<string, string>)[key] ?? 'globe';
+    return ({ bank_sync: 'landmark', logos: 'store', reference_rates: 'percent' } as Record<string, string>)[key] ?? 'globe';
   }
 
   /** Tile colour: green when on, orange when on but not configured, grey when off. */

@@ -3,6 +3,9 @@
 class Api::V1::TransactionsController < Api::V1::BaseController
   include Pagy::Backend
 
+  TRANSACTION_TYPES = %w[income expense transfer].freeze
+  UNCATEGORIZED_CATEGORY_FILTER = "uncategorized"
+
   # Ensure proper scope authorization for read vs write access
   before_action :ensure_read_scope, only: [ :index, :show ]
   before_action :ensure_write_scope, only: [ :create, :update, :destroy ]
@@ -289,8 +292,7 @@ class Api::V1::TransactionsController < Api::V1::BaseController
       end
 
       if params[:category_ids].present?
-        category_ids = Array(params[:category_ids])
-        query = query.where(category_id: category_ids)
+        query = apply_category_ids_filter(query, Array(params[:category_ids]))
       end
 
       # Merchant filtering
@@ -323,6 +325,17 @@ class Api::V1::TransactionsController < Api::V1::BaseController
         query = query.where("entries.amount <= ?", max_amount)
       end
 
+      # Size of the movement, whatever its direction
+      if params[:min_absolute_amount].present?
+        min_absolute = Api::Input.decimal(params[:min_absolute_amount], name: "min_absolute_amount")
+        query = query.where("ABS(entries.amount) >= ?", min_absolute)
+      end
+
+      if params[:max_absolute_amount].present?
+        max_absolute = Api::Input.decimal(params[:max_absolute_amount], name: "max_absolute_amount")
+        query = query.where("ABS(entries.amount) <= ?", max_absolute)
+      end
+
       # Tag filtering
       if params[:tag_ids].present?
         tag_ids = Array(params[:tag_ids])
@@ -341,7 +354,41 @@ class Api::V1::TransactionsController < Api::V1::BaseController
         end
       end
 
+      query = apply_types_filter(query, Array(params[:types])) if params[:types].present?
+
       query
+    end
+
+    # Any of the given categories; "uncategorized" adds the rows with nothing
+    # to categorize, as the classic list's Uncategorized bucket.
+    def apply_category_ids_filter(query, category_ids)
+      ids = category_ids.map(&:to_s).uniq
+      uncategorized = ids.delete(UNCATEGORIZED_CATEGORY_FILTER).present?
+      raise Api::Input::Invalid, "category_ids must be category UUIDs or #{UNCATEGORIZED_CATEGORY_FILTER}" unless ids.all? { |id| valid_uuid?(id) }
+      return query.where(category_id: ids) unless uncategorized
+
+      uncategorized_sql = ActiveRecord::Base.sanitize_sql_array([
+        "(transactions.category_id IS NULL AND transactions.kind NOT IN (?) AND "         "transactions.extra->>'native_managed_operation' IS NULL AND #{Transaction::WITHOUT_HOUSEHOLD_CONTRIBUTION_SQL})",
+        Transaction::UNCATEGORIZED_EXCLUDED_KINDS
+      ])
+      return query.where(uncategorized_sql) if ids.empty?
+
+      query.where("transactions.category_id IN (?) OR #{uncategorized_sql}", ids)
+    end
+
+    # Income, expenses and transfers as the classic list counts them: transfer
+    # kinds are transfers whatever their sign, never income or expenses.
+    def apply_types_filter(query, types)
+      types = types.map { |type| type.to_s.downcase }.uniq
+      invalid = types - TRANSACTION_TYPES
+      raise Api::Input::Invalid, "types must be any of #{TRANSACTION_TYPES.join(', ')}" if invalid.any?
+
+      conditions = {
+        "income" => "(entries.amount < 0 AND transactions.kind NOT IN (:transfer_kinds))",
+        "expense" => "(entries.amount >= 0 AND transactions.kind NOT IN (:transfer_kinds))",
+        "transfer" => "transactions.kind IN (:transfer_kinds)"
+      }.values_at(*types)
+      query.where(conditions.join(" OR "), transfer_kinds: Transaction::TRANSFER_KINDS)
     end
 
     def apply_search(query)

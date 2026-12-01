@@ -1,23 +1,16 @@
-import { Component, type OnDestroy, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, type OnDestroy, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api';
 import { classicUrl } from '../../core/classic';
 import { isoDate } from '../../core/format';
 import { Session } from '../../core/session';
 import { type Backup, SettingsApi, backupDownloadUrl } from '../../core/settings';
+import { CSV_FORMATS, type CsvFormat, fetchAllTransactions, saveFile, transactionsCsv } from '../../core/transaction-csv';
+import { type TransactionFilters, emptyFilters, filtersToQuery } from '../../core/transaction-filters';
+import { Transactions } from '../../core/transactions';
 import { Icon } from '../../shared/icon';
-import {
-  type DriveConnection,
-  type DriveDateRange,
-  type DriveFrequency,
-  type DriveSchedule,
-  type ManagedAccount,
-  SettingsAdminApi,
-  type Statement,
-  downloadText,
-} from './admin-api';
-import { ConfirmDialog } from './confirm-dialog';
+import { TransactionFiltersBar } from '../../shared/transaction-filters';
+import { SettingsAdminApi, type Statement } from './admin-api';
 import { Feedback, SECTION_STYLES, formatDateTime, formatDay } from './shared';
 import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
 
@@ -28,43 +21,11 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   failed: { label: 'Error', tone: 'var(--color-destructive)' },
 };
 
-const FREQUENCIES: { value: DriveFrequency; label: string }[] = [
-  { value: 'daily', label: 'Cada día' },
-  { value: 'weekly', label: 'Cada semana' },
-  { value: 'monthly', label: 'Cada mes' },
-];
-
-const RANGES: { value: DriveDateRange; label: string }[] = [
-  { value: 'all_history', label: 'Todo el historial' },
-  { value: 'current_year', label: 'Año en curso' },
-  { value: 'rolling_days', label: 'Últimos N días' },
-  { value: 'fixed_start', label: 'Desde una fecha' },
-];
-
-const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-
-interface ScheduleForm {
-  id: string | null;
-  name: string;
-  filename: string;
-  frequency: DriveFrequency;
-  run_at: string;
-  weekday: number;
-  day_of_month: number;
-  date_range: DriveDateRange;
-  rolling_days: number;
-  fixed_start_date: string;
-  account_ids: Set<string>;
-  export_format: 'clean' | 'detailed' | 'snapshot';
-  include_category: boolean;
-  include_tags: boolean;
-}
-
-/** Data: backups, CSV export, Google Drive exports, statements vault and import links (classic Exportaciones). */
+/** Data: backups, CSV export with the transaction filters, statements vault and import links (classic Exportaciones). */
 @Component({
   selector: 'relay-settings-data',
   host: { '[class.is-loading]': '!ready()' },
-  imports: [FormsModule, Icon, RouterLink, ConfirmDialog, SettingsHead, CardHead, Callout, SettingsSkeleton],
+  imports: [Icon, RouterLink, SettingsHead, CardHead, Callout, SettingsSkeleton, TransactionFiltersBar],
   styles: [
     SECTION_STYLES,
     `
@@ -76,21 +37,15 @@ interface ScheduleForm {
       .hero-value { font-size: 22px; font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; }
       .hero-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
       .set-text strong .tag-soft { margin-left: 6px; vertical-align: 1px; }
-      .mini-label { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: var(--font-weight-semibold); letter-spacing: 0.06em;
-        text-transform: uppercase; color: var(--text-subdued); }
-      .list-label { display: flex; justify-content: space-between; align-items: center; }
-      .accounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; max-height: 220px; overflow-y: auto;
-        padding: 8px; border-radius: 12px; background-color: var(--color-surface-inset); }
-      .check { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; font-size: 13px; cursor: pointer; }
-      .check:hover { background-color: var(--color-surface-hover); }
-      .check--on { background-color: var(--color-container); box-shadow: var(--shadow-border-xs); font-weight: var(--font-weight-medium); }
-      .check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .editor { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px;
-        background-color: color-mix(in oklab, var(--color-violet-500) 5%, var(--color-surface-inset));
-        box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-violet-500) 20%, transparent); }
-      .editor .accounts { background-color: var(--color-container); }
-      .toggles { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
-      .tag-soft relay-icon { font-size: 11px; }
+      .formats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .format { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--border-secondary); border-radius: 12px;
+        font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+      .format strong { display: block; font-size: 14px; font-weight: var(--font-weight-medium); color: var(--text-primary); }
+      .format.on { border-color: var(--border-primary); background-color: var(--color-container-inset); }
+      .format input { margin-top: 3px; }
+      .export-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      .export-foot p { flex: 1; min-width: 220px; font-size: 13px; color: var(--text-secondary); }
+      @media (max-width: 720px) { .formats { grid-template-columns: minmax(0, 1fr); } }
       .link-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
       .link-tile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px; border-radius: 14px;
         color: inherit; text-decoration: none; background-color: var(--color-container); box-shadow: var(--shadow-border-xs);
@@ -163,170 +118,23 @@ interface ScheduleForm {
 
     <p class="group-label">Exportar</p>
     <section class="card">
-      <relay-card-head icon="download" tone="blue" title="Movimientos a CSV" subtitle="En su moneda original; los importes positivos son salidas." [divided]="true" />
-      <div class="fields">
-        <label class="form-field">
-          <span class="form-field__label">Desde</span>
-          <input class="form-field__input" type="date" name="export_start" [(ngModel)]="exportStart" />
-        </label>
-        <label class="form-field">
-          <span class="form-field__label">Hasta</span>
-          <input class="form-field__input" type="date" name="export_end" [(ngModel)]="exportEnd" />
-        </label>
-      </div>
-      <div class="list-label">
-        <span class="mini-label"><relay-icon name="wallet" />Cuentas · {{ exportAccounts().size || 'todas' }}</span>
-        <button type="button" class="link-button small" (click)="clearExportAccounts()">Todas</button>
-      </div>
-      <div class="accounts">
-        @for (account of accounts(); track account.id) {
-          <label class="check" [class.check--on]="exportAccounts().has(account.id)">
-            <input type="checkbox" [checked]="exportAccounts().has(account.id)" (change)="toggleExportAccount(account.id)" />
-            <span>{{ account.name }}</span>
+      <relay-card-head icon="download" tone="blue" title="Movimientos a CSV" [divided]="true"
+        subtitle="Elige qué movimientos exportar con los mismos filtros que la lista de transacciones." />
+      <relay-transaction-filters [(filters)]="exportFilters" [summary]="exportSummary()" />
+      <div class="formats" role="radiogroup" aria-label="Formato del archivo">
+        @for (option of formats; track option.value) {
+          <label class="format" [class.on]="exportFormat() === option.value">
+            <input type="radio" name="csv_format" [checked]="exportFormat() === option.value" (change)="exportFormat.set(option.value)" />
+            <span><strong>{{ option.label }}</strong>{{ option.hint }}</span>
           </label>
         }
       </div>
-      <div class="actions">
-        <button type="button" class="button button--primary" [disabled]="feedback.busy() || !exportStart || !exportEnd" (click)="exportCsv()">
-          <relay-icon name="download" />Descargar CSV
+      <div class="export-foot">
+        <p>Fecha, cuenta, concepto, comercio, categoría y subcategoría, etiquetas, tipo, importe con signo (ingresos en positivo), moneda y notas.</p>
+        <button type="button" class="button button--primary" [disabled]="exporting() !== null || exportCount() === 0" (click)="exportCsv()">
+          <relay-icon [name]="exporting() !== null ? 'loader-circle' : 'download'" [class.spin]="exporting() !== null" />{{ exporting() ?? 'Descargar CSV' }}
         </button>
       </div>
-    </section>
-
-    <section class="card">
-      <relay-card-head icon="upload" tone="violet" title="Exportaciones a Google Drive" [divided]="true"
-        [subtitle]="drive()?.connected ? 'Conectado como ' + (drive()?.connection?.email || 'tu cuenta de Google') + '.' : 'Conecta tu cuenta de Google para enviar hojas de cálculo periódicas.'">
-        @if (drive()?.connected) {
-          <span class="tag-soft tone-green"><relay-icon name="circle-check" />Conectado</span>
-          <button type="button" class="button button--primary button--small" [disabled]="feedback.busy() || !!editing()" (click)="newSchedule()">
-            <relay-icon name="plus" />Nueva
-          </button>
-          <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="disconnectingDrive.set(true)">Desconectar</button>
-        } @else {
-          <a class="button button--outline button--small" [href]="classic('/family_exports')"><relay-icon name="external-link" />Conectar Google Drive</a>
-        }
-      </relay-card-head>
-      @if (drive() && !drive()!.external_access) {
-        <relay-callout kind="info" icon="globe">Google Drive está desactivado en este servidor (Conexiones y sistema → Servicios externos).</relay-callout>
-      }
-
-      @if (editing(); as form) {
-        <form class="editor" (ngSubmit)="saveSchedule(form)">
-          <span class="mini-label"><relay-icon name="calendar-clock" />{{ form.id ? 'Editar exportación' : 'Nueva exportación' }}</span>
-          <div class="fields">
-            <label class="form-field">
-              <span class="form-field__label">Nombre</span>
-              <input class="form-field__input" name="sched_name" required [(ngModel)]="form.name" />
-            </label>
-            <label class="form-field">
-              <span class="form-field__label">Archivo en Drive</span>
-              <input class="form-field__input" name="sched_file" required [(ngModel)]="form.filename" />
-            </label>
-            <label class="form-field">
-              <span class="form-field__label">Frecuencia</span>
-              <select class="form-field__input" name="sched_freq" [(ngModel)]="form.frequency">
-                @for (option of frequencies; track option.value) {
-                  <option [value]="option.value">{{ option.label }}</option>
-                }
-              </select>
-            </label>
-            <label class="form-field">
-              <span class="form-field__label">Hora</span>
-              <input class="form-field__input" type="time" name="sched_time" [(ngModel)]="form.run_at" />
-            </label>
-            @if (form.frequency === 'weekly') {
-              <label class="form-field">
-                <span class="form-field__label">Día de la semana</span>
-                <select class="form-field__input" name="sched_weekday" [(ngModel)]="form.weekday">
-                  @for (name of weekdays; track $index) {
-                    <option [ngValue]="$index">{{ name }}</option>
-                  }
-                </select>
-              </label>
-            }
-            @if (form.frequency === 'monthly') {
-              <label class="form-field">
-                <span class="form-field__label">Día del mes</span>
-                <input class="form-field__input" type="number" min="1" max="31" name="sched_dom" [(ngModel)]="form.day_of_month" />
-              </label>
-            }
-            <label class="form-field">
-              <span class="form-field__label">Periodo</span>
-              <select class="form-field__input" name="sched_range" [(ngModel)]="form.date_range">
-                @for (option of ranges; track option.value) {
-                  <option [value]="option.value">{{ option.label }}</option>
-                }
-              </select>
-            </label>
-            @if (form.date_range === 'rolling_days') {
-              <label class="form-field">
-                <span class="form-field__label">Días</span>
-                <input class="form-field__input" type="number" min="1" max="3650" name="sched_days" [(ngModel)]="form.rolling_days" />
-              </label>
-            }
-            @if (form.date_range === 'fixed_start') {
-              <label class="form-field">
-                <span class="form-field__label">Desde</span>
-                <input class="form-field__input" type="date" name="sched_start" [(ngModel)]="form.fixed_start_date" />
-              </label>
-            }
-            <label class="form-field">
-              <span class="form-field__label">Formato</span>
-              <select class="form-field__input" name="sched_format" [(ngModel)]="form.export_format">
-                <option value="detailed">Detallado</option>
-                <option value="clean">Limpio</option>
-                <option value="snapshot">Instantánea de saldos</option>
-              </select>
-            </label>
-          </div>
-          <div class="toggles">
-            <label class="check"><input type="checkbox" name="sched_cat" [(ngModel)]="form.include_category" />Incluir categoría</label>
-            <label class="check"><input type="checkbox" name="sched_tags" [(ngModel)]="form.include_tags" />Incluir etiquetas</label>
-          </div>
-          <span class="mini-label"><relay-icon name="wallet" />Cuentas · {{ form.account_ids.size }}</span>
-          <div class="accounts">
-            @for (account of accounts(); track account.id) {
-              <label class="check" [class.check--on]="form.account_ids.has(account.id)">
-                <input type="checkbox" [checked]="form.account_ids.has(account.id)" (change)="toggleAccount(form, account.id)" />
-                <span>{{ account.name }}</span>
-              </label>
-            }
-          </div>
-          <div class="actions">
-            <button type="button" class="button button--secondary" (click)="editing.set(null)">Cancelar</button>
-            <button type="submit" class="button button--primary" [disabled]="feedback.busy() || !form.account_ids.size || !form.name.trim() || !form.filename.trim()">
-              <relay-icon name="check" />Guardar
-            </button>
-          </div>
-        </form>
-      }
-
-      @if (drive()?.connected) {
-        <div class="set-list">
-          @for (schedule of schedules(); track schedule.id) {
-            <div class="set-row" [style.--tone]="scheduleTone(schedule)">
-              <span class="set-icon"><relay-icon name="calendar-clock" /></span>
-              <span class="set-text">
-                <strong>{{ schedule.name }} <span class="tag-soft">{{ scheduleLabel(schedule) }}</span></strong>
-                <small>{{ frequencyLabel(schedule) }} · {{ schedule.filename }}
-                  @if (schedule.next_run_at) { · próxima {{ dateTime(schedule.next_run_at) }} }</small>
-              </span>
-              <span class="set-control">
-                <button type="button" class="icon-button" title="Ejecutar ahora" aria-label="Ejecutar ahora" [disabled]="feedback.busy()" (click)="runSchedule(schedule)"><relay-icon name="play" /></button>
-                <button type="button" class="icon-button" [attr.aria-label]="schedule.status === 'paused' ? 'Reanudar' : 'Pausar'" [disabled]="feedback.busy()"
-                  (click)="pauseSchedule(schedule)"><relay-icon [name]="schedule.status === 'paused' ? 'play' : 'pause'" /></button>
-                <button type="button" class="icon-button" aria-label="Editar" [disabled]="feedback.busy()" (click)="editSchedule(schedule)"><relay-icon name="pencil-line" /></button>
-                <button type="button" class="icon-button" [attr.aria-label]="confirming() === schedule.id ? 'Confirmar borrado' : 'Eliminar'" [disabled]="feedback.busy()"
-                  (click)="removeSchedule(schedule)"><relay-icon [name]="confirming() === schedule.id ? 'check' : 'trash-2'" /></button>
-              </span>
-            </div>
-          } @empty {
-            @if (!editing()) {
-              <p class="empty" style="padding: 14px 16px">No hay exportaciones programadas.</p>
-            }
-          }
-        </div>
-      }
     </section>
 
     <p class="group-label">Documentos e importación</p>
@@ -378,26 +186,31 @@ interface ScheduleForm {
       }
     </div>
 
-    @if (disconnectingDrive()) {
-      <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Desconectar Google Drive?" action="Desconectar" [busy]="feedback.busy()"
-        body="Las exportaciones programadas dejarán de ejecutarse hasta que vuelvas a conectar Drive."
-        (confirmed)="disconnectDrive()" (cancelled)="disconnectingDrive.set(false)" />
-    }
   `,
 })
 export class DataSection implements OnDestroy {
   private readonly api = inject(SettingsApi);
   private readonly admin$ = inject(SettingsAdminApi);
   private readonly session = inject(Session);
+  private readonly tx = inject(Transactions);
   protected readonly feedback = new Feedback();
   protected readonly backups = signal<Backup[]>([]);
-  protected readonly accounts = signal<ManagedAccount[]>([]);
   protected readonly statements = signal<Statement[]>([]);
-  protected readonly drive = signal<DriveConnection | null>(null);
-  protected readonly schedules = signal<DriveSchedule[]>([]);
-  protected readonly editing = signal<ScheduleForm | null>(null);
-  protected readonly disconnectingDrive = signal(false);
-  protected readonly exportAccounts = signal(new Set<string>());
+  /** CSV export: this year's movements unless the filters say otherwise. */
+  protected readonly exportFilters = signal<TransactionFilters>({ ...emptyFilters(), period: 'year' });
+  protected readonly exportFormat = signal<CsvFormat>('excel');
+  protected readonly exportCount = signal<number | null>(null);
+  /** Progress text while the export runs. */
+  protected readonly exporting = signal<string | null>(null);
+  protected readonly formats = CSV_FORMATS;
+  private readonly exportQuery = computed(() => filtersToQuery(this.exportFilters(), this.tx.categories()), {
+    equal: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
+  protected readonly exportSummary = computed(() => {
+    const count = this.exportCount();
+    if (count === null) return 'Contando…';
+    return count === 0 ? 'Ningún movimiento con estos filtros' : `Se exportarán ${count.toLocaleString('es-ES')} ${count === 1 ? 'movimiento' : 'movimientos'}`;
+  });
   protected readonly loaded = signal(false);
   /** Set once every first request settled: the section shows its content at once. */
   protected readonly ready = this.loaded;
@@ -408,67 +221,40 @@ export class DataSection implements OnDestroy {
   protected readonly dateTime = formatDateTime;
   protected readonly day = formatDay;
   protected readonly download = backupDownloadUrl;
-  protected readonly frequencies = FREQUENCIES;
-  protected readonly ranges = RANGES;
-  protected readonly weekdays = WEEKDAYS;
-  protected exportStart = isoDate(new Date(new Date().getFullYear(), 0, 1));
-  protected exportEnd = isoDate(new Date());
   protected readonly links = [
     { label: 'Importaciones', hint: 'Extractos CSV, QIF, OFX y otras aplicaciones', icon: 'file-up', section: 'imports', path: '', tone: 'tone-blue', external: false },
     { label: 'Reglas', hint: 'Categoriza y etiqueta automáticamente lo importado', icon: 'workflow', section: 'rules', path: '', tone: 'tone-indigo', external: false },
     { label: 'Hoja de Google con informes', hint: 'Plantilla conectada a la API de Relay', icon: 'chart-column', section: '', path: '/reports/google_sheets_instructions', tone: 'tone-green', external: true },
   ];
   private poll: ReturnType<typeof setTimeout> | undefined;
+  private countTimer: ReturnType<typeof setTimeout> | undefined;
+  private countRequest = 0;
 
   constructor() {
     void this.load();
+    void this.tx.loadReferences().catch(() => undefined);
+    // How many movements the export would contain, shortly after the filters change.
+    effect(() => {
+      const query = this.exportQuery();
+      untracked(() => {
+        clearTimeout(this.countTimer);
+        this.exportCount.set(null);
+        const request = ++this.countRequest;
+        this.countTimer = setTimeout(async () => {
+          const page = await this.tx.list(query, 1, 1).catch(() => null);
+          if (request === this.countRequest) this.exportCount.set(page?.totalCount ?? 0);
+        }, 300);
+      });
+    });
   }
 
   ngOnDestroy(): void {
     clearTimeout(this.poll);
+    clearTimeout(this.countTimer);
   }
 
   protected status(backup: Backup): { label: string; tone: string } {
     return STATUS[backup.status] ?? { label: backup.status, tone: 'var(--text-secondary)' };
-  }
-
-  protected clearExportAccounts(): void {
-    this.exportAccounts.set(new Set());
-  }
-
-  protected toggleExportAccount(id: string): void {
-    this.exportAccounts.update((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  protected toggleAccount(form: ScheduleForm, id: string): void {
-    const next = new Set(form.account_ids);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    this.editing.set({ ...form, account_ids: next });
-  }
-
-  protected frequencyLabel(schedule: DriveSchedule): string {
-    const time = schedule.run_at?.slice(0, 5) ?? '';
-    if (schedule.frequency === 'weekly') return `Cada ${WEEKDAYS[schedule.weekday ?? 1]?.toLowerCase()} a las ${time}`;
-    if (schedule.frequency === 'monthly') return `El día ${schedule.day_of_month ?? 1} de cada mes a las ${time}`;
-    return `Cada día a las ${time}`;
-  }
-
-  protected scheduleLabel(schedule: DriveSchedule): string {
-    if (schedule.status === 'paused') return 'En pausa';
-    if (schedule.status === 'needs_attention' || schedule.last_error_code) return 'Revisar';
-    return 'Activa';
-  }
-
-  protected scheduleTone(schedule: DriveSchedule): string {
-    if (schedule.status === 'paused') return 'var(--text-secondary)';
-    if (schedule.status === 'needs_attention' || schedule.last_error_code) return 'var(--color-warning)';
-    return 'var(--color-success)';
   }
 
   protected async createBackup(): Promise<void> {
@@ -487,113 +273,19 @@ export class DataSection implements OnDestroy {
   }
 
   protected async exportCsv(): Promise<void> {
-    await this.feedback.run('CSV descargado', async () => {
-      const ids = [...this.exportAccounts()];
-      const csv = await this.admin$.exportTransactionsCsv({
-        start_date: this.exportStart,
-        end_date: this.exportEnd,
-        ...(ids.length ? { account_ids: ids } : {}),
-      });
-      downloadText(`relay-movimientos-${this.exportStart}-${this.exportEnd}.csv`, csv);
-    });
-  }
-
-  protected newSchedule(): void {
-    this.editing.set({
-      id: null,
-      name: 'Movimientos de Relay',
-      filename: 'relay-movimientos',
-      frequency: 'weekly',
-      run_at: '07:00',
-      weekday: 1,
-      day_of_month: 1,
-      date_range: 'current_year',
-      rolling_days: 90,
-      fixed_start_date: isoDate(new Date(new Date().getFullYear(), 0, 1)),
-      account_ids: new Set(this.accounts().map((account) => account.id)),
-      export_format: 'detailed',
-      include_category: true,
-      include_tags: true,
-    });
-  }
-
-  protected editSchedule(schedule: DriveSchedule): void {
-    this.editing.set({
-      id: schedule.id,
-      name: schedule.name,
-      filename: schedule.filename,
-      frequency: schedule.frequency,
-      run_at: schedule.run_at?.slice(0, 5) ?? '07:00',
-      weekday: schedule.weekday ?? 1,
-      day_of_month: schedule.day_of_month ?? 1,
-      date_range: schedule.date_range,
-      rolling_days: schedule.rolling_days ?? 90,
-      fixed_start_date: schedule.fixed_start_date ?? '',
-      account_ids: new Set(schedule.filters?.account_ids ?? []),
-      export_format: schedule.filters?.export_format ?? 'detailed',
-      include_category: schedule.filters?.include_category ?? true,
-      include_tags: schedule.filters?.include_tags ?? true,
-    });
-  }
-
-  protected async saveSchedule(form: ScheduleForm): Promise<void> {
-    const attrs = {
-      name: form.name.trim(),
-      filename: form.filename.trim(),
-      frequency: form.frequency,
-      run_at: form.run_at,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      date_range: form.date_range,
-      weekday: form.frequency === 'weekly' ? Number(form.weekday) : null,
-      day_of_month: form.frequency === 'monthly' ? Number(form.day_of_month) : null,
-      rolling_days: form.date_range === 'rolling_days' ? Number(form.rolling_days) : null,
-      fixed_start_date: form.date_range === 'fixed_start' ? form.fixed_start_date : null,
-      filters: {
-        account_ids: [...form.account_ids],
-        export_format: form.export_format,
-        include_category: form.include_category,
-        include_tags: form.include_tags,
-      },
-    };
-    // Optional attributes left empty are not sent (the API schema rejects nulls).
-    const clean = Object.fromEntries(Object.entries(attrs).filter(([, value]) => value !== null)) as unknown as DriveSchedule;
-    const ok = await this.feedback.run(form.id ? 'Exportación actualizada' : 'Exportación creada', async () => {
-      if (form.id) await this.admin$.updateDriveSchedule(form.id, clean);
-      else await this.admin$.createDriveSchedule(clean);
-      this.schedules.set(await this.admin$.driveSchedules());
-    });
-    if (ok) this.editing.set(null);
-  }
-
-  protected async runSchedule(schedule: DriveSchedule): Promise<void> {
-    await this.feedback.run('Exportación en marcha', async () => {
-      await this.admin$.runDriveExport(schedule.id);
-    });
-  }
-
-  protected async pauseSchedule(schedule: DriveSchedule): Promise<void> {
-    const status = schedule.status === 'paused' ? 'active' : 'paused';
-    await this.feedback.run(status === 'paused' ? 'Exportación en pausa' : 'Exportación reanudada', async () => {
-      await this.admin$.updateDriveSchedule(schedule.id, { status });
-      this.schedules.set(await this.admin$.driveSchedules());
-    });
-  }
-
-  protected async removeSchedule(schedule: DriveSchedule): Promise<void> {
-    if (!this.confirm(schedule.id)) return;
-    await this.feedback.run('Exportación eliminada', async () => {
-      await this.admin$.deleteDriveSchedule(schedule.id);
-      this.schedules.set(await this.admin$.driveSchedules());
-    });
-  }
-
-  protected async disconnectDrive(): Promise<void> {
-    await this.feedback.run('Google Drive desconectado', async () => {
-      await this.admin$.disconnectDrive();
-      this.drive.set(await this.admin$.driveConnection());
-      this.schedules.set([]);
-    });
-    this.disconnectingDrive.set(false);
+    this.feedback.error.set(null);
+    this.exporting.set('Preparando…');
+    try {
+      const rows = await fetchAllTransactions(this.tx, this.exportQuery(), (loaded, total) =>
+        this.exporting.set(`Exportando ${loaded.toLocaleString('es-ES')} / ${total.toLocaleString('es-ES')}`),
+      );
+      saveFile(`relay-movimientos-${isoDate(new Date())}.csv`, transactionsCsv(rows, this.tx.categories(), this.exportFormat()));
+      this.feedback.flash(`CSV descargado: ${rows.length.toLocaleString('es-ES')} movimientos`);
+    } catch (err) {
+      this.feedback.error.set(errorMessage(err));
+    } finally {
+      this.exporting.set(null);
+    }
   }
 
   protected async removeStatement(statement: Statement): Promise<void> {
@@ -625,14 +317,7 @@ export class DataSection implements OnDestroy {
   }
 
   private async load(): Promise<void> {
-    const tasks: Promise<unknown>[] = [
-      this.admin$.accounts().then((accounts) => this.accounts.set(accounts.filter((account) => account.status === 'active' && !account.archived))),
-      this.admin$.statements().then((items) => this.statements.set(items)),
-      this.admin$.driveConnection().then(async (drive) => {
-        this.drive.set(drive);
-        if (drive.connected) this.schedules.set(await this.admin$.driveSchedules());
-      }),
-    ];
+    const tasks: Promise<unknown>[] = [this.admin$.statements().then((items) => this.statements.set(items))];
     if (this.admin()) tasks.push(this.loadBackups());
     const results = await Promise.allSettled(tasks);
     const failed = results.find((result) => result.status === 'rejected');

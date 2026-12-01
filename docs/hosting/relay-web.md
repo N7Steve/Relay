@@ -90,8 +90,26 @@ Loans stay read-only here: contract changes are made in
 `Loan::ContractWrites`, never from the interface.
 
 Then the classic layout itself: the icon rail and the resizable accounts panel
-(groups by type with totals, 30-day sparklines from `include_sparkline`, and
+(groups by type with totals, the 30-day change from `include_sparkline`, and
 the Family section from `family_managed`), the account page (chart with period
 picker and trend, activity feed with daily closing balances, holdings and loan
 tabs) and the right-hand transaction drawer that saves each field as it
 changes. Navigation lives in `web/src/app/layout/nav.ts`.
+
+## Transaction filters and CSV export
+
+Transactions, the account activity feed and the CSV export in settings share
+one filter component (`web/src/app/shared/transaction-filters.ts`, model in
+`core/transaction-filters.ts`): search, dates (presets or a custom range),
+type (expense, income, transfer), amount size, categories (a parent includes
+its subcategories, plus «Sin categoría»), tags, merchants and accounts, all
+combinable. They map to `GET /api/v1/transactions` (`types[]`,
+`category_ids[]` with `uncategorized`, `min_absolute_amount`,
+`max_absolute_amount`, `tag_ids[]`, `merchant_ids[]`, `account_ids[]`).
+
+On the transactions page the filters live in the URL (`?merchant=…&tag=…&type=expense&from=…&to=…&min=…&max=…&q=…`),
+so Informes links each merchant and tag row to its movements in that period.
+The CSV is built in the browser from the same query (semicolon and decimal
+comma for Spanish Excel, or the standard format). Google Drive exports are not
+offered in Relay web.
+

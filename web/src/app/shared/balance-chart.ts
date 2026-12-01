@@ -31,6 +31,18 @@ export function chartPath(points: readonly BalancePoint[]): {
   return { line, area, x, y, baseline: scale(values[0]) };
 }
 
+/**
+ * Drops the flat run before a series' first change, keeping the point just before it, so an
+ * all-time chart starts where its accounts started moving instead of at an early opening date.
+ * A series that never changes keeps its last month. Exported for tests.
+ */
+export function trimLeadingFlat(points: readonly BalancePoint[]): BalancePoint[] {
+  if (points.length < 2) return [...points];
+  const first = points.findIndex((point) => point.cents !== points[0].cents);
+  if (first === -1) return points.slice(-31);
+  return points.slice(Math.max(0, first - 1));
+}
+
 let chartId = 0;
 
 /** Balance line like the classic time-series chart: trend-coloured gradient, dashed start line, hover readout. */

@@ -1,7 +1,7 @@
 import { dayLabel, formatMoney, normalizeAmount, toDecimal } from '../core/format';
 import { type Category, type Transaction, categoryOptions, groupByDay } from '../core/transactions';
 import { chartPath } from './balance-chart';
-import { periodStart } from './transaction-list';
+import { periodRange } from '../core/transaction-filters';
 
 function tx(id: string, date: string, cents: number, extra: Partial<Transaction> = {}): Transaction {
   return {
@@ -84,11 +84,14 @@ describe('dates', () => {
     expect(dayLabel('2025-01-02', today)).toContain('2025');
   });
 
-  it('computes period starts', () => {
-    expect(periodStart('month', today)).toBe('2026-11-01');
-    expect(periodStart('30d', today)).toBe('2026-11-01');
-    expect(periodStart('year', today)).toBe('2026-01-01');
-    expect(periodStart('all', today)).toBeUndefined();
+  it('computes period ranges', () => {
+    const range = (period: Parameters<typeof periodRange>[0]['period']) => periodRange({ period, from: '', to: '' }, today);
+    expect(range('month')).toEqual({ start: '2026-11-01' });
+    expect(range('30d')).toEqual({ start: '2026-11-01' });
+    expect(range('year')).toEqual({ start: '2026-01-01' });
+    expect(range('last_month')).toEqual({ start: '2026-10-01', end: '2026-10-31' });
+    expect(range('last_year')).toEqual({ start: '2025-01-01', end: '2025-12-31' });
+    expect(range('all')).toEqual({});
   });
 });
 

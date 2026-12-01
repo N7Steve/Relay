@@ -5,7 +5,7 @@ import { TransactionList } from '../shared/transaction-list';
   selector: 'relay-transactions',
   imports: [TransactionList],
   template: `
-    <relay-transaction-list />
+    <relay-transaction-list [syncUrl]="true" />
   `,
 })
 export class TransactionsPage {}

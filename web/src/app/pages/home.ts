@@ -8,6 +8,7 @@ import { type FinancialOverview, Overview, percentChange } from '../core/overvie
 import {
   type AgendaOccurrence,
   FREQUENCY_LABELS,
+  type NetWorthSeries,
   Planning,
   type ScheduledPayment,
   isOpen,
@@ -15,9 +16,10 @@ import {
   toCents,
 } from '../core/planning';
 import { Reports, type SpendingTrend } from '../core/reports';
+import { storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
 import { type Transaction, Transactions } from '../core/transactions';
-import { type BalancePoint, BalanceChart } from '../shared/balance-chart';
+import { type BalancePoint, BalanceChart, trimLeadingFlat } from '../shared/balance-chart';
 import { Icon } from '../shared/icon';
 import { CategoryPill, TransactionAvatar } from '../shared/pills';
 import { ReportSpendingTrend } from '../shared/report-charts';
@@ -29,13 +31,19 @@ import { type ArrangeItem, type ArrangeResult, SectionArranger } from '../shared
 import { SectionLayout } from '../shared/section-order';
 import { DEFAULT_HOME_ORDER, HOME_WIDGETS, type HomeWidgetKey, fullRowWidgets } from './home-layout';
 
-type Range = '1m' | '3m' | '6m' | '1y';
+type Range = '1m' | '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y' | 'all';
 
-const RANGES: { value: Range; label: string; days: number; caption: string }[] = [
+/** Net worth chart periods; `days: null` is this year and `all` starts at the first record. */
+const RANGES: { value: Range; label: string; days: number | null; caption: string }[] = [
   { value: '1m', label: '1M', days: 30, caption: 'últimos 30 días' },
   { value: '3m', label: '3M', days: 90, caption: 'últimos 3 meses' },
   { value: '6m', label: '6M', days: 182, caption: 'últimos 6 meses' },
+  { value: 'ytd', label: 'Año', days: null, caption: 'este año' },
   { value: '1y', label: '1A', days: 365, caption: 'último año' },
+  { value: '3y', label: '3A', days: 1096, caption: 'últimos 3 años' },
+  { value: '5y', label: '5A', days: 1826, caption: 'últimos 5 años' },
+  // get_net_worth_series reaches back at most 3660 days.
+  { value: 'all', label: 'Todo', days: 3650, caption: 'desde el inicio' },
 ];
 
 const shortMonth = new Intl.DateTimeFormat('es-ES', { month: 'short' });
@@ -155,7 +163,6 @@ export function upcomingItems(
           @if (finance.balanceSheet(); as sheet) {
             <dl class="sheet-totals">
               <div><dt>Activos</dt><dd class="privacy-sensitive">{{ money(sheet.assets) }}</dd></div>
-              <div><dt>Deudas</dt><dd class="privacy-sensitive">{{ money(sheet.liabilities) }}</dd></div>
             </dl>
           }
         </div>
@@ -467,7 +474,7 @@ export function upcomingItems(
     .home-today::first-letter { text-transform: uppercase; }
     .home-actions { display: flex; gap: 8px; }
     .home-chart-side { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
-    .home-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    .home-kpis { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .home-kpi { position: relative; gap: 4px; }
     .home-kpi-icon {
       --tone: var(--text-secondary);
@@ -484,7 +491,9 @@ export function upcomingItems(
     .home-delta[data-tone='positive'], .home-badge[data-tone='positive'] { color: var(--amount-in); }
     .home-delta[data-tone='negative'], .home-badge[data-tone='negative'] { color: var(--amount-out); }
     .home-kpi .progress { margin-top: 6px; }
-    .home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    /* One wide column; two only when the page has real room (container width, not viewport). */
+    :host { display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
+    .home-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .home-slot { display: grid; min-width: 0; }
     .home-slot--full { grid-column: 1 / -1; }
     .home-empty-layout { grid-column: 1 / -1; padding: 24px; text-align: center; }
@@ -542,14 +551,15 @@ export function upcomingItems(
     .home-month-bars .bar { width: 12px; min-height: 2px; border-radius: 4px 4px 0 0; }
     .home-month-net { font-size: 11px; font-weight: var(--font-weight-medium); white-space: nowrap; }
     .feed-row--compact { grid-template-columns: minmax(0, 8fr) minmax(0, 3fr) minmax(0, 2fr); }
-    @media (max-width: 1100px) { .home-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 900px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
-    @media (max-width: 1100px) { .home-hide-sm { display: none; } }
-    @media (max-width: 560px) {
-      .home-kpis { grid-template-columns: minmax(0, 1fr); }
+    @container (min-width: 480px) { .home-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @container (min-width: 860px) { .home-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @container (min-width: 1180px) { .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @container (max-width: 1100px) { .home-hide-sm { display: none; } }
+    @container (max-width: 560px) {
       .home-actions .button--outline { display: none; }
       .home-chart-side { align-items: flex-start; }
     }
+    .home-chart-side .segmented { flex-wrap: wrap; justify-content: flex-end; }
   `,
 })
 export class HomePage {
@@ -576,7 +586,7 @@ export class HomePage {
   });
   protected readonly message = errorMessage;
   protected readonly ranges = RANGES;
-  protected readonly range = signal<Range>('1m');
+  protected readonly range = storedSignal<Range>('home-networth-range', '1m');
   protected readonly series = signal<{ points: BalancePoint[]; currency: string } | null>(null);
   protected readonly recent = signal<Transaction[]>([]);
   protected readonly overview = signal<FinancialOverview | null>(null);
@@ -775,20 +785,33 @@ export class HomePage {
   }
 
   private async loadSeries(range: Range): Promise<void> {
-    const days = RANGES.find((item) => item.value === range)?.days ?? 30;
     const end = new Date();
-    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
+    const days = RANGES.find((item) => item.value === range)?.days;
+    const start = days === null ? new Date(end.getFullYear(), 0, 1) : new Date(end.getFullYear(), end.getMonth(), end.getDate() - (days ?? 30));
     try {
-      const series = await this.planning.netWorthSeries(start, end);
+      let series = await this.planning.netWorthSeries(start, end);
+      let points = this.toPoints(series);
+      if (range === 'all') {
+        // The long first request is coarse (monthly); ask again from the first record so
+        // the series gets the granularity of its real span, then drop the empty lead-in.
+        const first = trimLeadingFlat(points)[0]?.date;
+        if (first && first > isoDate(start)) {
+          const [year, month, day] = first.split('-').map(Number);
+          series = await this.planning.netWorthSeries(new Date(year, month - 1, day), end);
+          points = this.toPoints(series);
+        }
+        points = trimLeadingFlat(points);
+      }
       if (range !== this.range()) return;
-      const units = minorUnits(series.currency);
-      this.series.set({
-        currency: series.currency,
-        points: series.points.map((point) => ({ date: point.date, cents: toCents(point.value.amount, units) })),
-      });
+      this.series.set({ currency: series.currency, points });
     } catch {
       /* the chart keeps its skeleton; the overview error is shown above */
     }
+  }
+
+  private toPoints(series: NetWorthSeries): BalancePoint[] {
+    const units = minorUnits(series.currency);
+    return series.points.map((point) => ({ date: point.date, cents: toCents(point.value.amount, units) }));
   }
 
   private async loadRecent(): Promise<void> {

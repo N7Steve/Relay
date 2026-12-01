@@ -39,7 +39,7 @@ class Mcp::ReportingCatalog
       c.definition("get_net_worth", {}, read: true,
         description: "Current balance sheet snapshot in family currency: net worth, total assets, total liabilities, and their totals per account type across finance-eligible accounts."),
       c.definition("get_net_worth_series", period, required: %w[start_date end_date], read: true,
-        description: "Historical daily net worth time series in family currency for up to 731 days."),
+        description: "Historical net worth time series in family currency for up to 3660 days: daily up to one year, weekly up to five, monthly beyond."),
       c.definition("get_account_balance_series", period.merge(account_id: c::ID, view: { type: "string", enum: %w[balance cash_balance holdings_balance gains] }), required: %w[account_id start_date end_date], read: true,
         description: "Historical daily series for one account in its native currency (up to 731 days): balance, cash_balance, holdings_balance, or gains."),
       c.definition("export_transactions", c.transaction_search_properties, required: %w[start_date end_date], read: true,

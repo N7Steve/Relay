@@ -9,45 +9,27 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { Api, errorMessage } from '../core/api';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, type Params, Router } from '@angular/router';
+import { Api, type QueryParams, errorMessage } from '../core/api';
 import { Finance } from '../core/finance';
 import { formatMoney, isoDate } from '../core/format';
-import { type Transaction, type TransactionQuery, Transactions, categoryOptions, groupByDay } from '../core/transactions';
+import { fetchAllTransactions, saveFile, transactionsCsv } from '../core/transaction-csv';
+import {
+  type TransactionFilters,
+  activeFilterCount,
+  emptyFilters,
+  filtersFromParams,
+  filtersToParams,
+  filtersToQuery,
+  sameFilters,
+} from '../core/transaction-filters';
+import { type Transaction, Transactions, groupByDay } from '../core/transactions';
 import { Icon } from './icon';
 import { CategoryPicker } from './category-picker';
 import { CategoryPill, TagPill, TransactionAvatar } from './pills';
 import { type DrawerResult, TransactionDrawer } from './transaction-drawer';
-import { TabIndicator } from './tab-indicator';
-
-export type Period = '30d' | 'month' | '90d' | 'year' | 'all';
-
-export const PERIODS: { value: Period; label: string }[] = [
-  { value: '30d', label: 'Últimos 30 días' },
-  { value: 'month', label: 'Este mes' },
-  { value: '90d', label: 'Últimos 90 días' },
-  { value: 'year', label: 'Este año' },
-  { value: 'all', label: 'Todo' },
-];
-
-export function periodStart(period: Period, today = new Date()): string | undefined {
-  const day = (offset: number) => isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset));
-  switch (period) {
-    case '30d':
-      return day(29);
-    case '90d':
-      return day(89);
-    case 'month':
-      return isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
-    case 'year':
-      return isoDate(new Date(today.getFullYear(), 0, 1));
-    default:
-      return undefined;
-  }
-}
-
-type FilterKey = 'tag' | 'category' | 'type' | 'period';
-const NEUTRAL = '#737373';
+import { TransactionFiltersBar } from './transaction-filters';
 
 const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -63,85 +45,29 @@ interface BalancePage {
  */
 @Component({
   selector: 'relay-transaction-list',
-  imports: [FormsModule, Icon, CategoryPicker, CategoryPill, TagPill, TransactionAvatar, TransactionDrawer, TabIndicator],
+  styles: `
+    .feed-actions { display: flex; gap: 8px; }
+    .feed-filters { margin-bottom: 16px; }
+    @media (max-width: 560px) { .feed-action-label { display: none; } }
+  `,
+  imports: [Icon, CategoryPicker, CategoryPill, TagPill, TransactionAvatar, TransactionDrawer, TransactionFiltersBar],
   template: `
     <section class="card feed">
       <header class="feed-header">
         <h2>{{ heading() }}</h2>
-        <button type="button" class="button button--secondary" (click)="editing.set('new')">
-          <relay-icon name="plus" />Nueva
-        </button>
+        <div class="feed-actions">
+          <button type="button" class="button button--outline" [disabled]="exporting() !== null || !totalCount()"
+            title="Descarga en CSV los movimientos que muestra la lista, con sus filtros" (click)="exportCsv()">
+            <relay-icon [name]="exporting() !== null ? 'loader-circle' : 'download'" [class.spin]="exporting() !== null" />
+            <span class="feed-action-label">{{ exporting() ?? 'Exportar' }}</span>
+          </button>
+          <button type="button" class="button button--secondary" (click)="editing.set('new')">
+            <relay-icon name="plus" />Nueva
+          </button>
+        </div>
       </header>
 
-      <div class="feed-toolbar">
-        <label class="search">
-          <relay-icon name="search" />
-          <input type="search" placeholder="Buscar transacciones…" aria-label="Buscar transacciones"
-            [ngModel]="searchInput()" (ngModelChange)="onSearch($event)" />
-        </label>
-        <div class="popover-anchor">
-          <button type="button" class="button button--outline" [class.has-filters]="activeFilters() > 0"
-            [attr.aria-expanded]="filtersOpen()" (click)="filtersOpen.set(!filtersOpen())">
-            <relay-icon name="list-filter" />Filtrar
-            @if (activeFilters()) {
-              <span class="count">{{ activeFilters() }}</span>
-            }
-          </button>
-          @if (filtersOpen()) {
-            <div class="popover" role="dialog" aria-label="Filtros" animate.leave="motion-pop-out">
-              <p class="popover-title">Periodo</p>
-              <select class="select" aria-label="Periodo" [ngModel]="period()" (ngModelChange)="period.set($event)">
-                @for (option of periods; track option.value) {
-                  <option [value]="option.value">{{ option.label }}</option>
-                }
-              </select>
-              <p class="popover-title">Tipo</p>
-              <div class="tabs tabs--compact" role="radiogroup" aria-label="Tipo" relayTabIndicator>
-                @for (option of types; track option.value) {
-                  <button type="button" role="radio" class="tab" [class.active]="type() === option.value"
-                    [attr.aria-checked]="type() === option.value" (click)="type.set(option.value)">{{ option.label }}</button>
-                }
-              </div>
-              <p class="popover-title">Categoría</p>
-              <select class="select" aria-label="Categoría" [ngModel]="categoryId()" (ngModelChange)="categoryId.set($event)">
-                <option value="">Todas</option>
-                @for (option of categories(); track option.category.id) {
-                  <option [value]="option.category.id">{{ option.depth ? '— ' : '' }}{{ option.category.name }}</option>
-                }
-              </select>
-              <p class="popover-title">Etiqueta</p>
-              <select class="select" aria-label="Etiqueta" [ngModel]="tagId()" (ngModelChange)="tagId.set($event)">
-                <option value="">Todas</option>
-                @for (tag of tx.tags(); track tag.id) {
-                  <option [value]="tag.id">{{ tag.name }}</option>
-                }
-              </select>
-              @if (activeFilters()) {
-                <button type="button" class="link-button" (click)="clearFilters()">Quitar filtros</button>
-              }
-            </div>
-            <div class="menu-scrim" (click)="filtersOpen.set(false)"></div>
-          }
-        </div>
-      </div>
-
-      @if (chips().length) {
-        <div class="filter-chips" aria-label="Filtros activos">
-          @for (chip of chips(); track chip.key) {
-            <button type="button" class="filter-chip" [style.--pill]="chip.color" (click)="removeChip(chip.key)"
-              [attr.aria-label]="'Quitar filtro ' + chip.label">
-              @if (chip.icon) {
-                <relay-icon [name]="chip.icon" />
-              }
-              <span class="truncate">{{ chip.label }}</span>
-              <relay-icon name="x" class="filter-chip-x" />
-            </button>
-          }
-          @if (chips().length > 1) {
-            <button type="button" class="link-button small" (click)="clearFilters()">Quitar todo</button>
-          }
-        </div>
-      }
+      <relay-transaction-filters class="feed-filters" [(filters)]="filters" [hideAccounts]="!!accountId()" [summary]="summary()" />
 
       <div class="feed-columns">
         <span class="col-name">Fecha</span>
@@ -193,7 +119,7 @@ interface BalancePage {
                   </span>
                   <span class="col-tags feed-tags">
                     @for (tag of transaction.tags.slice(0, 2); track tag.id) {
-                      <button type="button" class="pill-button" [class.pill-button--active]="tagId() === tag.id"
+                      <button type="button" class="pill-button" [class.pill-button--active]="filters().tagIds.includes(tag.id)"
                         [title]="'Filtrar por ' + tag.name" (click)="$event.stopPropagation(); filterByTag(tag.id)"
                         (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()">
                         <relay-tag-pill [tag]="tag" />
@@ -264,49 +190,23 @@ export class TransactionList {
   /** Limit the list to one account (account page). */
   readonly accountId = input<string | undefined>();
   readonly title = input<string | undefined>();
+  /** Transactions page: the filters live in the URL (`?merchant=…&from=…`), so links can open a filtered list. */
+  readonly syncUrl = input(false);
 
-  protected readonly periods = PERIODS;
-  protected readonly types: { value: '' | 'expense' | 'income'; label: string }[] = [
-    { value: '', label: 'Todo' },
-    { value: 'expense', label: 'Gastos' },
-    { value: 'income', label: 'Ingresos' },
-  ];
-  protected readonly searchInput = signal('');
-  private readonly search = signal('');
-  protected readonly period = signal<Period>('all');
-  protected readonly categoryId = signal('');
-  protected readonly type = signal<'' | 'expense' | 'income'>('');
-  protected readonly tagId = signal('');
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly urlParams = toSignal(this.route.queryParams, { initialValue: {} as Params });
+  protected readonly filters = signal<TransactionFilters>(emptyFilters());
   protected readonly picking = signal<{ transaction: Transaction; anchor: HTMLElement } | null>(null);
   protected readonly categorizing = signal<string | null>(null);
-  protected readonly filtersOpen = signal(false);
-  protected readonly categories = computed(() => categoryOptions(this.tx.categories()));
+  /** Progress text while a CSV export runs. */
+  protected readonly exporting = signal<string | null>(null);
   protected readonly heading = computed(() => this.title() ?? (this.accountId() ? 'Actividad' : 'Transacciones'));
-  protected readonly activeFilters = computed(
-    () => Number(this.period() !== 'all') + Number(!!this.categoryId()) + Number(!!this.type()) + Number(!!this.tagId()),
-  );
-  /** Active filters as removable chips above the list. */
-  protected readonly chips = computed(() => {
-    const chips: { key: FilterKey; label: string; color: string; icon?: string }[] = [];
-    if (this.tagId()) {
-      const tag = this.tx.tags().find((item) => item.id === this.tagId());
-      chips.push({ key: 'tag', label: tag?.name ?? 'Etiqueta', color: tag?.color || NEUTRAL, icon: 'tag' });
-    }
-    if (this.categoryId()) {
-      const category = this.tx.categories().find((item) => item.id === this.categoryId());
-      chips.push({
-        key: 'category',
-        label: category?.name ?? 'Categoría',
-        color: category?.color || NEUTRAL,
-        icon: category?.icon || 'shapes',
-      });
-    }
-    if (this.type()) chips.push({ key: 'type', label: this.type() === 'income' ? 'Ingresos' : 'Gastos', color: NEUTRAL });
-    if (this.period() !== 'all') {
-      const label = PERIODS.find((item) => item.value === this.period())?.label ?? '';
-      chips.push({ key: 'period', label, color: NEUTRAL, icon: 'calendar' });
-    }
-    return chips;
+  protected readonly summary = computed(() => {
+    const filtered = activeFilterCount(this.filters()) > 0 || !!this.filters().search;
+    if (!filtered || (this.loading() && !this.items().length)) return null;
+    const count = this.totalCount();
+    return `${count.toLocaleString('es-ES')} ${count === 1 ? 'movimiento' : 'movimientos'}`;
   });
 
   protected readonly items = signal<Transaction[]>([]);
@@ -324,21 +224,40 @@ export class TransactionList {
   protected readonly dayBalances = signal(new Map<string, { cents: number; currency: string }>());
   private balancesFrom: string | null = null;
 
-  private readonly query = computed<TransactionQuery>(() => ({
-    accountId: this.accountId(),
-    search: this.search(),
-    type: this.type(),
-    categoryId: this.categoryId() || undefined,
-    tagId: this.tagId() || undefined,
-    startDate: periodStart(this.period()),
-  }));
+  private readonly query = computed<QueryParams>(
+    () => filtersToQuery(this.filters(), this.tx.categories(), { accountId: this.accountId() }),
+    { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
 
   private readonly sentinel = viewChild.required<ElementRef<HTMLElement>>('sentinel');
   private generation = 0;
-  private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     void this.tx.loadReferences().catch(() => undefined);
+    // Another account starts unfiltered.
+    effect(() => {
+      this.accountId();
+      untracked(() => {
+        if (!this.syncUrl()) this.filters.set(emptyFilters());
+      });
+    });
+    // URL ⇄ filters on the transactions page.
+    effect(() => {
+      const params = this.urlParams();
+      if (!this.syncUrl()) return;
+      untracked(() => {
+        const next = filtersFromParams(params);
+        if (!sameFilters(next, this.filters())) this.filters.set(next);
+      });
+    });
+    effect(() => {
+      const filters = this.filters();
+      if (!untracked(() => this.syncUrl())) return;
+      untracked(() => {
+        if (sameFilters(filters, filtersFromParams(this.route.snapshot.queryParams))) return;
+        void this.router.navigate([], { relativeTo: this.route, queryParams: filtersToParams(filters), replaceUrl: true });
+      });
+    });
     effect(() => {
       this.query();
       untracked(() => this.reload());
@@ -382,29 +301,30 @@ export class TransactionList {
     return parts.join(' • ') || (this.accountId() ? '' : transaction.account.name);
   }
 
-  protected onSearch(value: string): void {
-    this.searchInput.set(value);
-    clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => this.search.set(value.trim()), 250);
-  }
-
-  protected clearFilters(): void {
-    this.period.set('all');
-    this.categoryId.set('');
-    this.type.set('');
-    this.tagId.set('');
-  }
-
-  /** Clicking a tag in a row filters by it; clicking the active tag clears it. */
+  /** Clicking a tag in a row filters by it; clicking it again removes it. */
   protected filterByTag(id: string): void {
-    this.tagId.set(this.tagId() === id ? '' : id);
+    this.filters.update((filters) => ({
+      ...filters,
+      tagIds: filters.tagIds.includes(id) ? filters.tagIds.filter((tag) => tag !== id) : [...filters.tagIds, id],
+    }));
   }
 
-  protected removeChip(key: FilterKey): void {
-    if (key === 'tag') this.tagId.set('');
-    else if (key === 'category') this.categoryId.set('');
-    else if (key === 'type') this.type.set('');
-    else this.period.set('all');
+  /** Every transaction the list matches (all pages), as a CSV file. */
+  protected async exportCsv(): Promise<void> {
+    this.exporting.set('Preparando…');
+    this.error.set(null);
+    try {
+      const rows = await fetchAllTransactions(this.tx, this.query(), (loaded, total) =>
+        this.exporting.set(`${loaded.toLocaleString('es-ES')} / ${total.toLocaleString('es-ES')}`),
+      );
+      const name = this.accountId() ? (this.finance.allAccounts().find((a) => a.id === this.accountId())?.name ?? 'cuenta') : 'movimientos';
+      const slug = name.normalize('NFD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+      saveFile(`relay-${slug}-${isoDate(new Date())}.csv`, transactionsCsv(rows, this.tx.categories()));
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    } finally {
+      this.exporting.set(null);
+    }
   }
 
   protected canCategorize(transaction: Transaction): boolean {
