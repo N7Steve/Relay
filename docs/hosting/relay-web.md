@@ -1,13 +1,16 @@
-# Relay web (Angular) next to classic Relay
+# Relay web (Angular), the official interface
 
-Relay web is the new interface, built with Angular in [`web/`](../../web). It is
-being migrated section by section while classic Relay (Rails views) keeps working.
+Relay web, built with Angular in [`web/`](../../web), is the **official Relay
+app** since 1 December 2026 and takes the main port. Classic Relay (Rails views)
+is **deprecated**: it stays on its own port only for what Relay web does not
+cover yet (SSO, passkeys and a few settings), shows a notice linking to Relay web
+on every signed-in page, and will be retired. New interface work goes to `web/`.
 Both run on the **same server, database and session**:
 
-| Interface   | TrueNAS URL                  | Served by                         |
-| ----------- | ---------------------------- | --------------------------------- |
-| Classic     | `http://TRUENAS-IP:3002`     | Rails views                       |
-| Relay web   | `http://TRUENAS-IP:3003`     | `WebFrontend` + `web/dist/browser` |
+| Interface              | TrueNAS URL              | Served by                          |
+| ---------------------- | ------------------------ | ---------------------------------- |
+| Relay web (official)   | `http://TRUENAS-IP:3002` | `WebFrontend` + `web/dist/browser` |
+| Classic (deprecated)   | `http://TRUENAS-IP:3003` | Rails views                        |
 
 ## How it is served
 
@@ -15,15 +18,25 @@ Both run on the **same server, database and session**:
   `/rails/web/dist/browser`. No extra container or proxy is involved.
 - The TrueNAS YAML publishes host ports 3002 and 3003 to the same container port.
   [`WebFrontend`](../../app/middleware/web_frontend.rb) recognises requests whose
-  `Host` port is `RELAY_WEB_PORT` (default 3003) and serves the Angular build:
+  `Host` port is `RELAY_WEB_PORT` (default 3002) and serves the Angular build:
   hashed bundles are cached permanently, every client route gets `index.html`.
   `/api`, `/up`, `/rails`, `/oauth`, `/auth`, `/cable`, `/.well-known`,
-  `/android/relay.apk` and `/reports/export_transactions.csv` (the Google
-  Sheets feed) still reach Rails on that port. Other ports never see the web app.
+  `/android/relay.apk`, `/reports/export_transactions.csv` (the Google
+  Sheets feed), `/email_confirmation/new` and the Enable Banking and Google
+  Drive authorization callbacks still reach Rails on that port, so the Android
+  app, sheets and provider redirects registered with port 3002 keep working.
+  Other ports (classic) never see the web app.
+- Behind a reverse proxy the `Host` port is the proxy's (80/443): set
+  `RELAY_WEB_PORT` to that port so Relay web is served there.
+- Relay web links to classic pages through `web/src/app/core/classic.ts`
+  (`CLASSIC_PORT`, 3003).
 - `RELAY_WEB_ROOT` overrides the build folder. Without an `index.html` the
   middleware does nothing.
-- The updater adds the `3003:3000` mapping to installations created from an
-  earlier YAML ([TrueNAS](truenas.md)).
+- The updater adds the `3003:3000` (classic) mapping to installations created
+  from an earlier YAML ([TrueNAS](truenas.md)).
+- Before 1 December 2026 the ports were the other way round (classic on 3002,
+  Relay web on 3003); browser preferences stored per origin (theme, rail) start
+  fresh on the new port.
 
 ## Authentication
 
@@ -46,8 +59,8 @@ port, so signing in or out on 3002 or 3003 applies to both.
   with CSRF and Rack::Attack limits on every pre-login write. The web pages
   use the classic paths (`/registration/new`, `/password_reset/new|edit`,
   `/invitations/:token/accept`), so emailed links work on either port.
-- SSO and passkeys stay in classic Relay for now; after signing in there, the
-  web app is already signed in.
+- SSO and passkeys stay in deprecated classic Relay (3003) for now; after
+  signing in there, the web app is already signed in.
 
 ## Development
 
@@ -59,7 +72,7 @@ is needed to see a change:
 .\bin\app-docker.ps1 seed-web           # demo family (re-run to reset it)
 cd web
 npm ci
-npm start          # http://localhost:4200, hot reload, /api proxied to :3002
+npm start          # http://localhost:4200, hot reload, /api proxied to :3002 (classic links: :3003)
 npm test           # Vitest unit tests
 npm run build      # production build in web/dist/browser
 ```
@@ -80,7 +93,8 @@ the build fails while `web/src/styles/tokens.css` is stale.
 
 ## Migration phases
 
-0. Shared session, shell, theme, home (net worth) and accounts, deployed on 3003.
+0. Shared session, shell, theme, home (net worth) and accounts, deployed on 3003
+   (the main port 3002 since Relay web became the official app).
 1. Account detail (balance chart from `/api/v1/balances`) and transactions:
    search, filters, infinite scroll, create, edit (only the `editable_fields`
    the API returns) and delete. Uses the existing `/api/v1` endpoints unchanged.

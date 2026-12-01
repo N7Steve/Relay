@@ -46,8 +46,9 @@ RUN bundle exec bootsnap precompile -j 0 app/ lib/
 # Precompiling assets for production without requiring secret RAILS_MASTER_KEY
 RUN SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile
 
-# Relay web (web/, Angular). WebFrontend serves this build on its own port
-# (RELAY_WEB_PORT, 3003) next to the classic interface.
+# Relay web (web/, Angular), the official interface. WebFrontend serves this
+# build on the main port (RELAY_WEB_PORT, 3002); the deprecated classic
+# interface answers on any other published port (3003 on TrueNAS).
 FROM node:24.22.0-alpine3.24 AS web-build
 WORKDIR /relay/web
 COPY web/package.json web/package-lock.json ./

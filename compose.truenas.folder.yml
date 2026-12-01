@@ -1,6 +1,7 @@
 # TrueNAS 25.10: Apps > Discover Apps > Install via YAML. App name: relay.
-# Persistent application data: /mnt/AppsPool/relay. UI: http://<TRUENAS-IP>:3002
-# Relay web (new interface, same server and session): http://<TRUENAS-IP>:3003
+# Persistent application data: /mnt/AppsPool/relay.
+# Relay web (official interface): http://<TRUENAS-IP>:3002
+# Classic Relay (deprecated, same server and session): http://<TRUENAS-IP>:3003
 # Uses the image published by the local release (script/release_local.py) to Gitea.
 # Fresh installation only; import the complete family backup afterwards.
 # Subsequent updates (by hand or from a TrueNAS cron job with --cron):
@@ -128,8 +129,9 @@ services:
         set +a
         exec /rails/bin/docker-entrypoint ./bin/rails server
     ports:
+      # Relay web (official): WebFrontend answers requests for this port.
       - "3002:3000"
-      # Relay web: same container; WebFrontend answers requests for this port.
+      # Classic Relay (deprecated): same container, Rails views.
       - "3003:3000"
     volumes:
       - /mnt/AppsPool/relay/config:/config:ro
@@ -339,9 +341,10 @@ configs:
       require(services["db"].get("environment", {}).get("POSTGRES_USER") == "relay_user", "Usuario PostgreSQL inesperado")
       if "x-relay-image" in config:
           config["x-relay-image"] = {"image": image, "pull_policy": "missing"}
-      # Relay web shares the web container on its own host port (see
-      # compose.truenas.folder.yml); installations from earlier YAML gain it here.
-      WEB_PORT = "3003:3000"
+      # Relay web (official) answers on host port 3002 and the deprecated classic
+      # interface on 3003, both on the web container (see compose.truenas.folder.yml);
+      # installations from earlier YAML gain the second port here.
+      CLASSIC_PORT = "3003:3000"
       def published_port(item):
           if isinstance(item, dict):
               return str(item.get("published", ""))
@@ -349,8 +352,8 @@ configs:
           return parts[-2] if len(parts) >= 2 else ""
       ports = services["web"].setdefault("ports", [])
       if not any(published_port(item) == "3003" for item in ports):
-          ports.append(WEB_PORT)
-          (work / "config-changed").write_text("web port")
+          ports.append(CLASSIC_PORT)
+          (work / "config-changed").write_text("classic port")
       (work / "after.json").write_text(json.dumps(config))
       (work / "payload.json").write_text(json.dumps({"custom_compose_config": config}))
       PY

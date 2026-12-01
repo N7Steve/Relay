@@ -26,6 +26,10 @@ en:
       sign_in: Sign in
       sign_up: Create account
     shared:
+      classic_deprecation:
+        title: Classic Relay is deprecated
+        body: Relay web is now the official app. This interface stays available only for what Relay web does not cover yet (single sign-on, passkeys and a few settings) and will be retired.
+        cta: Open Relay web
       footer:
         privacy_policy: Privacy Policy
         terms_of_service: Terms of Service

@@ -25,7 +25,9 @@ services:
       RELAY_MCP_API_KEYS_ENABLED: ${RELAY_MCP_API_KEYS_ENABLED:-false}
       PORT: "3000"
     ports:
+      # Relay web when the image has its build; classic Relay (deprecated) on 3003.
       - "127.0.0.1:3002:3000"
+      - "127.0.0.1:3003:3000"
     volumes:
       - local-storage:/rails/storage
     depends_on:

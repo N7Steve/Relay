@@ -44,6 +44,14 @@ acepta la cookie de sesión clásica con CSRF (`Api::V1::BaseController`,
 sesión compartida entre ambos puertos, prioridad de credenciales explícitas,
 CSRF en escrituras y el actualizador que publica `3003:3000`.
 
+**1 de diciembre de 2026:** Relay web pasa a ser la aplicación oficial y ocupa el
+puerto principal 3002 (`WebFrontend::DEFAULT_PORT`); Relay clásico queda obsoleto
+en el 3003, con un aviso en cada página que enlaza a Relay web. Solo se mantiene
+para lo que Relay web todavía no cubre (SSO, passkeys y algunos ajustes). Preservar
+el paso directo a Rails de la API, `/auth`, el APK, el feed CSV de Google Sheets,
+la confirmación de correo y los retornos de Enable Banking y Google Drive en el
+puerto de Relay web.
+
 ## Nuevo proyecto API/MCP — 21 de octubre de 2026
 
 Steve autoriza una API completa y un MCP propio, empezando por las fases 0–1 del

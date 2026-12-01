@@ -28,7 +28,8 @@ REGISTRY = "100.81.25.109:30008"
 REPOSITORY = "n7steve/relay"
 IMAGE = f"{REGISTRY}/{REPOSITORY}"
 CHANNEL = "stable"
-WEB_PORT = 3003
+WEB_PORT = 3002
+CLASSIC_PORT = 3003
 APPLICATION_ID = "app.relay.android"
 ANDROID = ROOT / "android"
 SIGNING_DIR = Path.home() / ".android" / "relay"
@@ -142,10 +143,16 @@ def wait_until(check, seconds=180, message="Tiempo agotado esperando la comproba
     raise RuntimeError(message)
 
 
-def http(url, headers=None):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def http(url, headers=None, follow=True):
     request = urllib.request.Request(url, headers={"User-Agent": "relay-release-smoke", **(headers or {})})
+    opener = urllib.request.build_opener() if follow else urllib.request.build_opener(_NoRedirect)
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with opener.open(request, timeout=30) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
@@ -212,7 +219,8 @@ def verify_image(image, folder, commit, release):
         status, _ = http(base + "/up")
         if status != 200:
             raise RuntimeError(f"/up respondio {status}")
-        # Relay web answers on its own published port (WebFrontend keys on the Host port).
+        # Relay web, the official interface, answers on the main published port and
+        # deprecated classic Relay on its own one (WebFrontend keys on the Host port).
         web_host = {"Host": f"127.0.0.1:{WEB_PORT}"}
         status, page = http(base + "/accounts", web_host)
         if status != 200 or b"<relay-root" not in page:
@@ -220,9 +228,10 @@ def verify_image(image, folder, commit, release):
         status, body = http(base + "/api/v1/web_session", web_host)
         if status != 200 or json.loads(body).get("authenticated") is not False:
             raise RuntimeError("Relay web no puede consultar su sesion")
-        status, page = http(base + "/accounts")
-        if b"<relay-root" in page:
-            raise RuntimeError("Relay web sustituye a Relay clasico en su puerto")
+        # Without following redirects: they would point at the classic port on this machine.
+        status, page = http(base + "/accounts", {"Host": f"127.0.0.1:{CLASSIC_PORT}"}, follow=False)
+        if status not in (200, 302) or b"<relay-root" in page:
+            raise RuntimeError(f"Relay clasico no se sirve en el puerto {CLASSIC_PORT} ({status})")
         status, _ = http(base + "/api/v1/android/updates/latest")
         if status != 401:
             raise RuntimeError("El canal Android no exige autenticacion")

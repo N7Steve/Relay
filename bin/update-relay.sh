@@ -162,9 +162,10 @@ require(services["db"].get("environment", {}).get("POSTGRES_DB") == "relay_produ
 require(services["db"].get("environment", {}).get("POSTGRES_USER") == "relay_user", "Usuario PostgreSQL inesperado")
 if "x-relay-image" in config:
     config["x-relay-image"] = {"image": image, "pull_policy": "missing"}
-# Relay web shares the web container on its own host port (see
-# compose.truenas.folder.yml); installations from earlier YAML gain it here.
-WEB_PORT = "3003:3000"
+# Relay web (official) answers on host port 3002 and the deprecated classic
+# interface on 3003, both on the web container (see compose.truenas.folder.yml);
+# installations from earlier YAML gain the second port here.
+CLASSIC_PORT = "3003:3000"
 def published_port(item):
     if isinstance(item, dict):
         return str(item.get("published", ""))
@@ -172,8 +173,8 @@ def published_port(item):
     return parts[-2] if len(parts) >= 2 else ""
 ports = services["web"].setdefault("ports", [])
 if not any(published_port(item) == "3003" for item in ports):
-    ports.append(WEB_PORT)
-    (work / "config-changed").write_text("web port")
+    ports.append(CLASSIC_PORT)
+    (work / "config-changed").write_text("classic port")
 (work / "after.json").write_text(json.dumps(config))
 (work / "payload.json").write_text(json.dumps({"custom_compose_config": config}))
 PY

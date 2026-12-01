@@ -44,14 +44,14 @@ describe('groupAccounts', () => {
 
 describe('classicUrl', () => {
   it('points to the classic port on the same host', () => {
-    expect(classicUrl('/accounts', { protocol: 'http:', hostname: '192.168.1.200', port: '3003' })).toBe(
-      'http://192.168.1.200:3002/accounts',
+    expect(classicUrl('/accounts', { protocol: 'http:', hostname: '192.168.1.200', port: '3002' })).toBe(
+      'http://192.168.1.200:3003/accounts',
     );
   });
 
   it('uses the local Docker app while running ng serve', () => {
     expect(classicUrl('/', { protocol: 'http:', hostname: 'localhost', port: '4200' })).toBe(
-      'http://localhost:3002/',
+      'http://localhost:3003/',
     );
   });
 });

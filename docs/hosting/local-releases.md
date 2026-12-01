@@ -58,7 +58,7 @@ be published. `--skip-rails-tests` (preview only) skips the long Rails suites.
 - Relay web (`web/`) unit tests; the image build compiles it.
 - A `linux/amd64` image with the APK bundled through the `android-release`
   build context, booted with disposable PostgreSQL and Redis: migrations, health,
-  Relay web on its port (3003) without replacing classic Relay, user, worker,
+  Relay web on the main port (3002), deprecated classic Relay on 3003, user, worker,
   restart, the authenticated Android channel and an APK download whose size and
   SHA-256 match.
 

@@ -33,8 +33,8 @@ Discover Apps → ⋮ → Install via YAML**, with app name **relay**. Paste the
 YAML, including its `x-*` anchors. No `.env`, manually supplied passwords,
 checkout or SHA is required. The Apps pool must already be configured,
 `/mnt/AppsPool` must exist and host ports 3002 and 3003 must be free. The app publishes
-**http://TRUENAS-IP:3002** (classic Relay) and **http://TRUENAS-IP:3003**
-([Relay web](relay-web.md), same container and session). Create your account, then import the complete family
+**http://TRUENAS-IP:3002** ([Relay web](relay-web.md), the official interface) and
+**http://TRUENAS-IP:3003** (classic Relay, deprecated; same container and session). Create your account, then import the complete family
 backup ZIP through Relay.
 
 ## Folder layout
@@ -66,8 +66,9 @@ single user, or replace `config` when reinstalling.
 
 Web loads `/config/relay.env` and uses the Docker entrypoint's `db:prepare`.
 Worker starts after web becomes healthy. Database/user remain
-`relay_production`/`relay_user`, PostgreSQL stays on major version 16 and HTTP
-remains on host port 3002; Relay web uses host port 3003 on the same container. Container stdout logs are capped at three 10 MB files
+`relay_production`/`relay_user`, PostgreSQL stays on major version 16 and Relay web,
+the official interface, answers on host port 3002 and deprecated classic Relay on
+host port 3003, both on the same container. Container stdout logs are capped at three 10 MB files
 per service.
 
 ## Automatic updates (cron)
@@ -95,7 +96,7 @@ Each run:
 5. Stops web/worker gracefully and saves PostgreSQL, config/keys, attachments,
    Redis and the before/after app configuration to a private backup directory.
 6. Pins the image **by digest** through TrueNAS `app.update`, preserving
-   environment, ports and mounts. It adds the Relay web port (`3003:3000`) when
+   environment, ports and mounts. It adds the classic Relay port (`3003:3000`) when
    an earlier installation lacks it, even if the image is already current. The configuration is sent over the middleware
    socket with TrueNAS's Python client, never as a command-line argument: TrueNAS
    audits commands run through `sudo` (cron jobs included), and sudo kills a

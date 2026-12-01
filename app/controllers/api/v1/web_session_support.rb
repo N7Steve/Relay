@@ -91,8 +91,6 @@ module Api::V1::WebSessionSupport
     end
 
     def web_app_port
-      Integer(ENV.fetch("RELAY_WEB_PORT", WebFrontend::DEFAULT_PORT))
-    rescue ArgumentError, TypeError
-      WebFrontend::DEFAULT_PORT
+      WebFrontend.port
     end
 end

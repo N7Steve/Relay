@@ -33,6 +33,12 @@
     <%= render "impersonation_sessions/super_admin_bar" if super_admin_bar_visible %>
     <%= render "impersonation_sessions/approval_bar" if approval_bar_visible %>
 
+    <% if sidebar_aware && Current.user %>
+      <% content_for :system_alerts do %>
+        <%= render "layouts/shared/classic_deprecation" %>
+      <% end %>
+    <% end %>
+
     <%# Only surface the Sidekiq nudge to operators who can act on it. The
         Redis round-trip and banner render are both skipped for non-super-admins. %>
     <% if Current.user&.super_admin? && current_sidekiq_health && !current_sidekiq_health.healthy? %>

@@ -20,6 +20,10 @@ es:
       sign_in: Iniciar sesión
       sign_up: Crear cuenta
     shared:
+      classic_deprecation:
+        title: Relay clásico está obsoleto
+        body: Relay web es ahora la aplicación oficial. Esta interfaz solo se mantiene para lo que Relay web todavía no cubre (inicio de sesión único, passkeys y algunos ajustes) y se retirará.
+        cta: Abrir Relay web
       footer:
         privacy_policy: Política de privacidad
         terms_of_service: Términos de servicio

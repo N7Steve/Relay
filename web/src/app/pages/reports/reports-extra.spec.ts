@@ -85,9 +85,9 @@ describe('transactions breakdown helpers', () => {
   it('builds the Google Sheets feed on the web origin without any key', () => {
     const url = sheetsFeedUrl(
       { type: 'monthly', start: new Date(2026, 10, 25), end: new Date(2026, 11, 24) },
-      { protocol: 'http:', host: '192.168.1.200:3003' },
+      { protocol: 'http:', host: '192.168.1.200:3002' },
     );
-    expect(url).toBe('http://192.168.1.200:3003/reports/export_transactions.csv?period_type=monthly&start_date=2026-11-25&end_date=2026-12-24');
+    expect(url).toBe('http://192.168.1.200:3002/reports/export_transactions.csv?period_type=monthly&start_date=2026-11-25&end_date=2026-12-24');
     expect(url).not.toContain('api_key');
   });
 

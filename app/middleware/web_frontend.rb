@@ -1,14 +1,20 @@
 # frozen_string_literal: true
 
-# Serves the Relay web app (the Angular build of web/) on its own port while
-# the classic interface keeps working on the usual one. Both ports reach the
-# same Rails process, so the web app talks to /api/v1 on its own origin with
-# the shared session cookie. Requests on other ports pass through untouched.
+# Serves Relay web, the official interface (the Angular build of web/), on
+# the main port. The deprecated classic interface (Rails views) stays reachable
+# on any other published port (3003 on TrueNAS) until it is retired. Both ports
+# reach the same Rails process, so the web app talks to /api/v1 on its own
+# origin with the shared session cookie. Requests on other ports pass through
+# untouched.
 class WebFrontend
-  DEFAULT_PORT = 3003
+  DEFAULT_PORT = 3002
   # Rails endpoints the web app uses or must not shadow on its port: the APK
-  # download linked from settings and the CSV feed Google Sheets reads.
-  PASSTHROUGH = %r{\A/(?:api|rails|oauth|auth|cable|\.well-known)(?:/|\z)|\A/(?:up|android/relay\.apk|reports/export_transactions\.csv)\z}
+  # download linked from settings, the CSV feed Google Sheets reads, the
+  # emailed address confirmation and the bank and Google Drive authorization
+  # callbacks registered with providers on this (main) port.
+  PASSTHROUGH = %r{\A/(?:api|rails|oauth|auth|cable|\.well-known)(?:/|\z)|
+    \A/(?:up|android/relay\.apk|reports/export_transactions\.csv|email_confirmation/new|
+    enable_banking_items/callback|google_drive_connection/callback)\z}x
   # Angular's content-hashed bundles (main-O52WBEKX.js, chunk-lhM-Nvii.js).
   HASHED_ASSET = /-[A-Za-z0-9_-]{8}\.(?:js|css)\z/
   SECURITY_HEADERS = {
@@ -21,11 +27,18 @@ class WebFrontend
   }.freeze
 
   def initialize(app, root: ENV.fetch("RELAY_WEB_ROOT") { File.expand_path("../../web/dist/browser", __dir__) },
-    port: ENV.fetch("RELAY_WEB_PORT", DEFAULT_PORT))
+    port: self.class.port)
     @app = app
     @root = File.expand_path(root)
     @port = Integer(port)
     @files = Rack::Files.new(@root)
+  end
+
+  # The host port that serves Relay web (RELAY_WEB_PORT, 3002 by default).
+  def self.port
+    Integer(ENV.fetch("RELAY_WEB_PORT", DEFAULT_PORT))
+  rescue ArgumentError, TypeError
+    DEFAULT_PORT
   end
 
   def call(env)

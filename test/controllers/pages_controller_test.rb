@@ -14,6 +14,15 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     assert_response :ok
   end
 
+  test "classic pages announce their deprecation and link to Relay web" do
+    get root_path
+
+    assert_response :ok
+    assert_select "[data-testid=classic-deprecation]" do
+      assert_select "a[href=?]", "http://www.example.com:#{WebFrontend.port}/"
+    end
+  end
+
   test "global navigation hides budgets goals and the Plan hub" do
     [ false, true ].each do |preview_enabled|
       @user.update!(preferences: (@user.preferences || {}).merge("preview_features_enabled" => preview_enabled))

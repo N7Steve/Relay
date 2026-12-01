@@ -1,0 +1,14 @@
+<%# Classic Relay is deprecated: Relay web (Angular) is the official interface
+    on the main port. Shown on every signed-in classic page until it retires. %>
+<div class="mx-auto w-full max-w-2xl mb-4" data-testid="classic-deprecation">
+  <%= render DS::Alert.new(title: t("layouts.shared.classic_deprecation.title"), variant: :warning) do %>
+    <p><%= t("layouts.shared.classic_deprecation.body") %></p>
+    <%= render DS::Link.new(
+      text: t("layouts.shared.classic_deprecation.cta"),
+      variant: :default,
+      href: relay_web_url,
+      icon: "arrow-right",
+      icon_position: "right"
+    ) %>
+  <% end %>
+</div>

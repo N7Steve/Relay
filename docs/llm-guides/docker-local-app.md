@@ -25,9 +25,12 @@ También se puede usar PowerShell:
 ```
 
 El proyecto Compose se llama `relay-local`, con base `relay_local` y volúmenes
-propios para PostgreSQL, Redis y archivos. Solo publica el puerto 3002 en
-`127.0.0.1`; no expone el servidor a la red doméstica. Si otra aplicación ocupa
-ese puerto, detenerla antes de arrancar este entorno.
+propios para PostgreSQL, Redis y archivos. Solo publica los puertos 3002 y 3003
+en `127.0.0.1`; no expone el servidor a la red doméstica. Si otra aplicación ocupa
+esos puertos, detenerla antes de arrancar este entorno. La imagen local no incluye
+la compilación de Relay web, así que ambos sirven Relay clásico; Relay web se
+prueba con `npm start` en `web/` ([guía](../hosting/relay-web.md#development)),
+y sus enlaces a Relay clásico apuntan al 3003 como en TrueNAS.
 
 Las pruebas usan el proyecto y base separados `relay-tests` / `relay_test`.
 Ejecutar pruebas no borra los datos de la aplicación local. Ambos entornos usan

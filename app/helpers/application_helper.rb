@@ -188,6 +188,12 @@ module ApplicationHelper
     markdown.render(text).html_safe
   end
 
+  # Relay web, the official interface, on this host's Relay web port: classic
+  # pages (now deprecated, on another port) send people there.
+  def relay_web_url(path = "/")
+    "#{request.protocol}#{request.host}:#{WebFrontend.port}#{path}"
+  end
+
   # Generate the callback URL for Enable Banking OAuth (used in views and controller).
   # In production, uses the standard Rails route.
   # In development, uses DEV_WEBHOOKS_URL if set (e.g., ngrok URL).
