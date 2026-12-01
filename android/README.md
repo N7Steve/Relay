@@ -41,23 +41,29 @@ y `am.sure.mobile`).
   (registrables, también las sugeridas), detalle de aportaciones (se pueden
   quitar) y la tarjeta de la hipoteca que paga la cuenta. Mismas operaciones que
   la web (`get_household_overview`, `get_household_report`, …).
-- **Editar movimiento:** además de los campos que permite el servidor, las
-  opciones del hogar se guardan al momento, como en el panel de la web:
-  «Aportación al hogar» (y quién aporta; desmarcarla la descarta para siempre),
-  «Ajuste del hogar» y «Reparto del hogar».
-- **Préstamos:** pestaña que aparece solo si hay alguna cuenta de préstamo; con
-  un único préstamo abre directamente su detalle. Muestra la deuda pendiente y
-  el porcentaje amortizado, la cuota actual dividida en capital, intereses y
-  seguro, el tipo de interés y su composición, la próxima revisión con el tipo y
-  la cuota estimados, bonificaciones, revisiones, condiciones y el cuadro de
-  amortización (cuotas pendientes y pagadas). Solo lectura; todas las cifras las
-  calcula el servidor (`GET /api/v1/loans` y `/api/v1/loans/<id>`). Se puede
-  actualizar deslizando hacia abajo.
+- **Editar movimiento:** solo los campos que el servidor permite para ese
+  movimiento (`editable_fields`, `locked_by` y `deletable` de
+  `Transaction::EditPolicy`), con el mismo criterio que el panel de la web: una
+  transferencia no se categoriza desde aquí, la cuota y los intereses de la
+  hipoteca solo admiten notas y etiquetas, un movimiento confirmado desde la
+  Agenda conserva nombre, importe y fecha, y una aportación al hogar conserva el
+  nombre que le pone Relay. El detalle explica el motivo del bloqueo. Las
+  opciones del hogar se guardan al momento: «Aportación al hogar» (y quién
+  aporta; desmarcarla la descarta para siempre), «Ajuste del hogar» y «Reparto
+  del hogar»; nunca en la cuota de la hipoteca.
+- **Intereses del préstamo:** tipo propio, con el icono de porcentaje en color
+  de aviso, como en la web; no cuentan como gasto (la cuota ya lo hace).
+- **Préstamo:** no tiene pestaña; se abre con «Ver hipoteca» / «Ver préstamo»
+  en la cuenta del préstamo o desde la tarjeta de la hipoteca en Hogar, y atrás
+  vuelve allí. Mismas pestañas que la web (Resumen, Cuadro de amortización,
+  Tipos de interés, Amortizaciones, Simulador y Contrato) y, con permiso de
+  edición, la gestión del contrato. Las cifras las calcula el servidor
+  (`/api/v1/loans/<id>`).
 - **Cuenta:** logo bancario o personalizado, saldo y movimientos de una cuenta.
 - **Ajustes:** tema, servidor, versión, búsqueda de actualizaciones, cierre de
-  sesión (revoca los tokens en el servidor) y olvido local. Con las pestañas
-  Hogar y Préstamos a la vez, Ajustes sale de la barra y se abre con el engranaje
-  del Resumen.
+  sesión (revoca los tokens en el servidor) y olvido local. Siempre es la última
+  pestaña de la barra (Resumen, Movimientos, Informe, Hogar si participas en una
+  cuenta de hogar, y Ajustes).
 - **Temas:** Claro, Oscuro, Relay (predeterminado), Ilos, Grafito, Aurora, Ocaso
   y Malva, con los colores de `web/src/styles/themes.css`. La elección es de
   este móvil (preferencias no cifradas `relay-ui`) y se conserva al cerrar

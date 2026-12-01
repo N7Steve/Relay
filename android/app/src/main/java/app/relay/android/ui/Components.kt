@@ -36,6 +36,8 @@ import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.House
+import androidx.compose.material.icons.outlined.Percent
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.RequestQuote
@@ -241,14 +243,31 @@ fun accountTypeName(type: String?): String = when (type) {
 fun transactionTone(transaction: Transaction): Color = when (transaction.type) {
     MovementType.Valuation -> if (transaction.isIncome) Relay.income else Relay.danger
     MovementType.Contribution, MovementType.Withdrawal -> Relay.cyan
+    MovementType.Interest -> Relay.warning
     else -> transaction.category?.color?.let(::parseHex) ?: if (transaction.type == MovementType.Transfer) Relay.cyan else Relay.secondary
+}
+
+/** What a movement is, in a word: its type, or «Aportación al hogar» for a household contribution. */
+fun movementLabel(transaction: Transaction): String =
+    if (transaction.isHouseholdContribution) "Aportación al hogar" else transaction.type.label
+
+/**
+ * Why part of a movement cannot change (the server's Transaction::EditPolicy), or null when nothing is locked.
+ */
+fun lockHint(transaction: Transaction): String? = when (transaction.lockedBy) {
+    "loan_contract" -> if (transaction.type == MovementType.Interest) "Intereses que calcula el préstamo: solo admiten notas y etiquetas."
+        else "Movimiento del contrato del préstamo: lo gestiona el préstamo y solo admite notas y etiquetas."
+    "scheduled" -> "Confirmado desde la Agenda: el nombre, el importe y la fecha son los del pago programado. Se deshace desde la Agenda."
+    "household_contribution" -> "Aportación al hogar: Relay le pone el nombre y no lleva categoría."
+    else -> null
 }
 
 fun transactionIcon(transaction: Transaction): ImageVector? = when (transaction.type) {
     MovementType.Valuation -> if (transaction.isIncome) Icons.Outlined.TrendingUp else Icons.Outlined.TrendingDown
     MovementType.Contribution -> Icons.Outlined.Savings
     MovementType.Withdrawal -> Icons.Outlined.AccountBalanceWallet
-    MovementType.Transfer -> Icons.Outlined.SwapHoriz
+    MovementType.Transfer -> if (transaction.isHouseholdContribution) Icons.Outlined.House else Icons.Outlined.SwapHoriz
+    MovementType.Interest -> Icons.Outlined.Percent
     else -> null
 }
 

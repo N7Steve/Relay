@@ -165,6 +165,13 @@ class Transaction < ApplicationRecord
   scope :budget_reportable, -> { where(budget_inclusion_sql) }
   scope :exceptional_for_forecast, -> { where(exceptional_forecast_sql) }
   scope :non_exceptional_for_forecast, -> { where.not(exceptional_forecast_sql) }
+  # The paying account's side of transfers into (or out of) a contract-managed
+  # loan: the instalment and prepayments leaving the account that pays them.
+  scope :loan_contract_payment_legs, -> {
+    loan_legs = Transaction.joins(:entry).where(entries: { account_id: Account.contract_managed_loans.select(:id) }).select(:id)
+    where(id: Transfer.where(inflow_transaction_id: loan_legs).select(:outflow_transaction_id))
+      .or(where(id: Transfer.where(outflow_transaction_id: loan_legs).select(:inflow_transaction_id)))
+  }
 
   # SQL aliases are supplied only by the internal report query builders.
   def self.budget_inclusion_sql(table_alias = "transactions")
@@ -547,10 +554,15 @@ class Transaction < ApplicationRecord
       FamilyMerchantAssociation.where(family: family, merchant: merchant).delete_all
     end
 
+    # A contract movement keeps its classification and stays part of its
+    # transfer: unlinking (kind back to standard) would orphan the instalment.
     def loan_contract_transaction_unchanged
       return if Loan::ContractWrites.allowed?
-      return unless (changes.keys & %w[category_id merchant_id]).any?
-      return unless loan_interest? || entry&.loan_contract_locked?
+      reclassified = (changes.keys & %w[category_id merchant_id]).any?
+      unlinked = will_save_change_to_kind? && kind == "standard"
+      return unless reclassified || unlinked
+      return unless kind_in_database == "loan_interest" || loan_interest? || entry&.loan_contract_locked? ||
+        (unlinked && entry&.loan_contract_payment_leg?)
 
       errors.add(:base, :loan_contract_closed)
     end

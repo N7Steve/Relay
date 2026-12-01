@@ -13,6 +13,11 @@ who shares it and by what weight; permissions stay in `AccountShare`.
   `delete_household_contribution`) stores
   `transactions.extra["household_contribution_declined"]`, so the transfer is
   never recorded or suggested again until someone records it by hand.
+- Relay names a recorded contribution (both legs, `normalize_legs!`) and leaves
+  it without a category: `Transaction::EditPolicy` reports
+  `locked_by: "household_contribution"` and keeps `name`, `category_id`,
+  `merchant_id` and `shared_expense` out of `editable_fields`, and every API
+  write refuses them. Notes, tags, the contributor and declining stay open.
 - **Specific contributions** fund one expense (`funded_transaction`) and belong
   to that expense's detail, not to the common fund.
 - **Compensations** are outflows that are not expenses and carry
@@ -68,5 +73,7 @@ actions as Relay web: the Hogar tab (`get_household_overview`,
 `delete_household_contribution`, `update_transaction`,
 `set_transaction_household_split`) and «Gastos del hogar» in its report
 (`get_transactions_breakdown`). Account totals use `finance_share` and
-`excluded_from_net_worth` from `/api/v1/accounts`, as the web sidebar. Keep
+`excluded_from_net_worth` from `/api/v1/accounts`, as the web sidebar. Both
+clients follow `editable_fields`, `deletable` and `locked_by` and never offer
+household options on the mortgage instalment (a `loan_contract` movement). Keep
 both clients aligned when these contracts change.

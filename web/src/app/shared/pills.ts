@@ -10,7 +10,19 @@ const OPERATIONS: Record<string, { name: string; color: string; icon: string }> 
   contribution: { name: 'Aportación', color: 'var(--color-blue-500)', icon: 'arrow-right-left' },
   withdrawal: { name: 'Retirada', color: 'var(--color-blue-500)', icon: 'arrow-right-left' },
   transfer: { name: 'Traspaso entre carteras', color: 'var(--color-blue-500)', icon: 'arrow-right-left' },
+  /** Interest a contract-managed loan posts to its own account (classic loans.interest_ledger.pill). */
+  loan_interest: { name: 'Intereses', color: 'var(--color-warning)', icon: 'percent' },
+  /** A member's contribution to a household account (classic households.contribution_badge). */
+  household_contribution: { name: 'Aportación al hogar', color: 'var(--color-blue-500)', icon: 'house' },
 };
+
+/** The fixed classification a movement shows instead of a category, if any. */
+export function operationOf(transaction: Pick<Transaction, 'native_operation' | 'kind' | 'locked_by'>): string | null {
+  if (transaction.native_operation) return transaction.native_operation;
+  if (transaction.kind === 'loan_interest') return 'loan_interest';
+  if (transaction.locked_by === 'household_contribution') return 'household_contribution';
+  return null;
+}
 
 /** Valuation avatar: up, down or flat by the change it records (classic investment_value_icon). */
 export function valuationLook(signedCents: number): { icon: string; tone: string; label: string } {
@@ -71,12 +83,15 @@ export class TransactionAvatar {
   readonly transaction = input.required<Transaction>();
   protected readonly logo = computed(() => {
     const transaction = this.transaction();
-    return transaction.transfer || transaction.counterparty_owner || transaction.native_operation === 'valuation' ? null : (transaction.merchant?.logo_url ?? null);
+    return transaction.transfer || transaction.counterparty_owner || transaction.native_operation === 'valuation' || transaction.kind === 'loan_interest'
+      ? null
+      : (transaction.merchant?.logo_url ?? null);
   });
   protected readonly initials = computed(() => this.transaction().counterparty_owner?.initials ?? null);
   protected readonly tone = computed(() => {
     const transaction = this.transaction();
     if (transaction.native_operation === 'valuation') return valuationLook(transaction.signed_amount_cents).tone;
+    if (transaction.kind === 'loan_interest') return OPERATIONS['loan_interest'].color;
     if (transaction.transfer) return TRANSFER.color;
     if (transaction.counterparty_owner) return '#737373';
     return transaction.category?.color || UNCATEGORIZED.color;
@@ -84,6 +99,7 @@ export class TransactionAvatar {
   protected readonly icon = computed(() => {
     const transaction = this.transaction();
     if (transaction.native_operation === 'valuation') return valuationLook(transaction.signed_amount_cents).icon;
+    if (transaction.kind === 'loan_interest') return OPERATIONS['loan_interest'].icon;
     if (transaction.transfer) return TRANSFER.icon;
     return transaction.category?.icon || 'shapes';
   });

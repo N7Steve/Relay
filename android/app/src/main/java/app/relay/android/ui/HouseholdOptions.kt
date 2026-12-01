@@ -52,11 +52,14 @@ import kotlinx.coroutines.launch
  * The household options of Relay web's transaction drawer, for a movement the user may write:
  * «Aportación al hogar» (an inflow of a household account, or a transfer into one) with who contributes,
  * and, on a household account, «Ajuste del hogar» and «Reparto del hogar». Each change saves at once.
+ * Never on a loan's contract movement (the mortgage instalment), as on the web.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun HouseholdOptions(transaction: Transaction, vm: AppViewModel, enabled: Boolean) {
     val session by vm.session.collectAsStateWithLifecycle()
     val account = session?.summary?.accounts?.find { it.id == transaction.account?.id }
+    // Writes need full control of the movement's account; a loan's contract movement keeps its household split.
+    if (account?.writable == false || transaction.lockedBy == "loan_contract") return
     var options by remember(transaction.id) { mutableStateOf<TransactionOptions?>(null) }
     var contributionMembers by remember(transaction.id) { mutableStateOf<List<HouseholdMemberRef>>(emptyList()) }
     var splitMembers by remember(transaction.id) { mutableStateOf<List<HouseholdMemberRef>>(emptyList()) }

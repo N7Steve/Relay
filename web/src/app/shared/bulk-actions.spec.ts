@@ -61,6 +61,7 @@ describe('bulk eligibility', () => {
     expect(canBulkDelete(transfer, (id) => id !== 'b')).toBe(false);
     expect(canBulkDelete(transfer, () => true)).toBe(true);
     expect(canBulkDelete(tx('child', { editable_fields: [] }))).toBe(false);
+    expect(canBulkDelete(tx('instalment', { deletable: false, locked_by: 'loan_contract' }))).toBe(false);
   });
 
   it('partitions rows', () => {

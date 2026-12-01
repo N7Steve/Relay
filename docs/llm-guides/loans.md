@@ -138,6 +138,26 @@ edits/deletions skip their contract entries and rules skip their transactions;
 turns any remaining rejected write into an alert. **A new case is added as code
 in `ContractWrites`, never opened up as a manual edit.**
 
+The paying account's side of the contract's transfers (the instalment and
+prepayments leaving e.g. the household account) is closed as well:
+`Entry#loan_contract_payment_leg?` keeps its name, amount, currency, date,
+exclusion and account and blocks its removal outside `ContractWrites` (deleting
+its whole account still works); `Transaction` refuses to unlink a contract
+movement (kind back to `standard`), so a transfer delete or unlink fails; rules
+skip it (`Transaction.loan_contract_payment_legs`).
+
+Clients learn this from [`Transaction::EditPolicy`](../../app/models/transaction/edit_policy.rb):
+the transaction JSON carries `locked_by: "loan_contract"`, `deletable: false`
+and `editable_fields: ["notes", "tag_ids"]` for both legs of the instalment,
+prepayments and posted interest, and the REST and action writes
+(`update_transaction`, `delete_transaction`, `update_transfer`,
+`unlink_transfer`, `delete_transfer`, bulk deletion, `protect_transaction`,
+`unlock_transaction`, `set_transaction_household_split`) refuse anything else
+with 403. Relay web and Android show interest with its own pill and avatar
+(`percent`, warning tone) and explain the lock in the movement's detail.
+Movements confirmed from any Agenda series are `locked_by: "scheduled"`: their
+name, date and amount are the series' and they are undone from Agenda.
+
 ### The instalment series
 
 `scheduled_payments.loan_id` (unique) marks the Agenda series the loan owns

@@ -168,6 +168,7 @@ class Api::DailyOperations
 
   def update_transaction(args)
     entry = transaction_entry(args.fetch("transaction_id"), :annotate)
+    edit_policy(entry).authorize_change!(args.keys)
     financial = (args.keys - %w[transaction_id idempotency_key category_id merchant_id tag_ids notes household_adjustment]).any?
     access.require_account!(entry.account, :write) if financial || args.key?("household_adjustment")
     invalid!("Use the split editor for split children") if entry.split_child?
@@ -187,6 +188,7 @@ class Api::DailyOperations
 
   def delete_transaction(args)
     entry = transaction_entry(args.fetch("transaction_id"), :write)
+    edit_policy(entry).authorize_destroy!
     transfer = entry.transaction.transfer
     related_accounts = [ entry.account ]
     if transfer
@@ -229,12 +231,15 @@ class Api::DailyOperations
 
   def protect_transaction(args)
     entry = transaction_entry(args.fetch("transaction_id"), :write)
+    edit_policy(entry).authorize_change!(%w[import_protected])
     entry.update!(import_protected: args.fetch("protected"))
     entry_json(entry)
   end
 
   def unlock_transaction(args)
     entry = transaction_entry(args.fetch("transaction_id"), :write)
+    # Unlocking hands the name, date and amount back to imports.
+    edit_policy(entry).authorize_change!(%w[name date amount])
     entry.unlock_for_sync!
     entry_json(entry)
   end
@@ -349,6 +354,7 @@ class Api::DailyOperations
 
   def update_transfer(args)
     transfer = find_transfer(args.fetch("transfer_id"))
+    transfer_policy(transfer).authorize_transfer_change!(args.keys)
     if args["status"] == "rejected"
       transfer.reject!
       transfer.sync_account_later
@@ -378,6 +384,7 @@ class Api::DailyOperations
 
   def unlink_transfer(args)
     transfer = find_transfer(args.fetch("transfer_id"))
+    transfer_policy(transfer).authorize_transfer_removal!
     transfer.destroy!
     transfer.sync_account_later
     { unlinked: true, movements_deleted: false }
@@ -385,6 +392,7 @@ class Api::DailyOperations
 
   def delete_transfer(args)
     transfer = find_transfer(args.fetch("transfer_id"))
+    transfer_policy(transfer).authorize_transfer_removal!
     movements = [ transfer.outflow_transaction.entry, transfer.inflow_transaction.entry ]
     transfer.destroy!
     movements.each { |entry| entry.destroy!; entry.sync_account_later }
@@ -491,6 +499,15 @@ class Api::DailyOperations
       family.entries.where(account_id: access.accounts.select(:id), entryable_type: "Transaction")
     end
 
+    def edit_policy(entry)
+      Transaction::EditPolicy.new(entry.transaction, access: access)
+    end
+
+    # Either leg answers for the transfer: a loan's contract or Agenda locks both.
+    def transfer_policy(transfer)
+      Transaction::EditPolicy.new(transfer.outflow_transaction, access: access)
+    end
+
     def transaction_entry(id, permission)
       entry = entries.find_by!(entryable_id: id)
       access.require_account!(entry.account, permission)
@@ -569,6 +586,7 @@ class Api::DailyOperations
     def bulk_delete_plan(ids)
       selected = ids.map { |id| transaction_entry(id, :write) }
       invalid!("Split children must be removed through their parent") if selected.any?(&:split_child?)
+      selected.each { |entry| edit_policy(entry).authorize_destroy! }
       transfers = selected.filter_map { |entry| entry.transaction.transfer }.uniq(&:id)
       transfers.each { |transfer| authorize_transfer!(transfer) }
       all_entries = (selected + transfers.flat_map { |transfer| [ transfer.outflow_transaction.entry, transfer.inflow_transaction.entry ] + transfer.fee_transactions.map(&:entry) }).uniq(&:id)
@@ -625,6 +643,7 @@ class Api::DailyOperations
         "transaction_id" => entry.entryable_id, "account_id" => entry.account_id,
         "account_name" => entry.account&.name,
         "amount" => entry.amount.to_s("F"), "protection" => entry.protection_reason,
+        "locked_by" => edit_policy(entry).locked_by,
         "transaction" => tx.as_json(only: %w[category_id merchant_id kind forecast_behavior shared_expense household_user_ids household_adjustment]).merge(
           "household_contribution" => tx.household_contribution?,
           "category_name" => tx.category&.name,

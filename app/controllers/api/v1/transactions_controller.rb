@@ -14,6 +14,7 @@ class Api::V1::TransactionsController < Api::V1::BaseController
   before_action -> { api_access.require_account!(@entry.account, :write) }, only: :destroy
   before_action -> { validate_api_references!(transaction_params) }, only: [ :create, :update ]
   before_action :authorize_transfer_write!, only: [ :update, :destroy ]
+  before_action :authorize_locked_movement!, only: [ :update, :destroy ]
 
   def index
     family = current_resource_owner.family
@@ -49,6 +50,7 @@ class Api::V1::TransactionsController < Api::V1::BaseController
     @per_page = safe_per_page_param
     @split_parent_ids = Entry.where(parent_entry_id: @transactions.map { |transaction| transaction.entry.id })
       .distinct.pluck(:parent_entry_id).to_set
+    @edit_locks = Transaction::EditPolicy.locks_for(@transactions)
 
     # Rails will automatically use app/views/api/v1/transactions/index.json.jbuilder
     render :index
@@ -230,6 +232,17 @@ class Api::V1::TransactionsController < Api::V1::BaseController
 
       [ transfer.inflow_transaction, transfer.outflow_transaction ].each do |transaction|
         api_access.require_account!(transaction.entry.account, financial_change ? :write : :annotate)
+      end
+    end
+
+    # Movements a loan's contract, Agenda or a household contribution owns
+    # keep what their owner sets (Transaction::EditPolicy).
+    def authorize_locked_movement!
+      policy = Transaction::EditPolicy.new(@transaction, access: api_access)
+      if action_name == "destroy"
+        policy.authorize_destroy!
+      else
+        policy.authorize_change!(params.require(:transaction).keys)
       end
     end
 

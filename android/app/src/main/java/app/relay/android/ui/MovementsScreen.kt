@@ -16,6 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -167,7 +170,7 @@ import app.relay.android.data.formatMoney
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun AccountScreen(account: Account, feed: Feed, onBack: () -> Unit, onTransaction: (Transaction) -> Unit) {
+@Composable fun AccountScreen(account: Account, feed: Feed, onBack: () -> Unit, onTransaction: (Transaction) -> Unit, onLoan: (() -> Unit)? = null) {
     val state by feed.state.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     LaunchedEffect(account.id) { feed.open(account.id) }
@@ -179,7 +182,18 @@ import app.relay.android.data.formatMoney
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp)) {
             item(key = "header") {
                 Column(Modifier.statusBarsPadding().padding(top = 8.dp)) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver", tint = Relay.text) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver", tint = Relay.text) }
+                        Spacer(Modifier.weight(1f))
+                        // A loan account leads to its loan: schedule, rates, contract (the movements here are the loan's).
+                        onLoan?.let { open ->
+                            TextButton(onClick = open) {
+                                Text(if (account.subtype == "mortgage") "Ver hipoteca" else "Ver préstamo", color = Relay.blue)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = Relay.blue, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
                     Panel(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).enter(0), padding = 20.dp) {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {

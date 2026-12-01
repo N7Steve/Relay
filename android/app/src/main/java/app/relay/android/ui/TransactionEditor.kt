@@ -85,7 +85,7 @@ internal enum class Picker { Category, Merchant, Tags }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun TransactionEditor(transaction: Transaction, state: TransactionEditState, vm: AppViewModel) {
-    val fields = transaction.editableFields
+    val fields = transaction.editorFields
     val originalAmount = minorToDecimal(transaction.amountCents, transaction.currency)
     var name by rememberSaveable(transaction.id) { mutableStateOf(transaction.name) }
     var amount by rememberSaveable(transaction.id) { mutableStateOf(originalAmount.toPlainString().replace('.', ',')) }
@@ -142,7 +142,8 @@ internal enum class Picker { Category, Merchant, Tags }
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(if (fields == listOf("notes")) "Notas" else "Editar movimiento", style = MaterialTheme.typography.titleLarge)
+            Text(if (fields == listOf("notes")) "Notas" else editLabel(fields), style = MaterialTheme.typography.titleLarge)
+            lockHint(transaction)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Relay.muted) }
             if ("name" in fields) OutlinedTextField(
                 value = name, onValueChange = { name = it }, label = { Text("Nombre") },
                 singleLine = true, enabled = !state.saving, isError = nameChanged && name.isBlank(),
@@ -174,7 +175,7 @@ internal enum class Picker { Category, Merchant, Tags }
             if ("tag_ids" in fields) TagsChoice(tagIds.mapNotNull(knownTags::get), state.saving) { picker = Picker.Tags }
             if ("shared_expense" in fields) SharedExpenseCheck(shared, !state.saving) { shared = it }
             // «Aportación al hogar», «Ajuste del hogar» and «Reparto del hogar» save at once, as in Relay web.
-            if ("name" in fields) HouseholdOptions(transaction, vm, enabled = !state.saving)
+            if (transaction.lockedBy != "loan_contract") HouseholdOptions(transaction, vm, enabled = !state.saving)
             if ("notes" in fields) NotesField(notes, !state.saving) { notes = it }
             state.error?.let { ErrorBanner(it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

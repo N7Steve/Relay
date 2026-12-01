@@ -27,7 +27,7 @@ import {
 import { AccountLogo } from './account-logo';
 import { CategoryPicker, MerchantMark, MerchantPicker } from './category-picker';
 import { Icon } from './icon';
-import { CategoryPill, TagPill, TransactionAvatar, valuationLook } from './pills';
+import { CategoryPill, TagPill, TransactionAvatar, operationOf, valuationLook } from './pills';
 import { TransactionMatchDialog, TransactionScheduleDialog, TransactionSplitDialog, TransactionTradeDialog } from './transaction-actions';
 import { TransactionAttachments } from './transaction-attachments';
 
@@ -143,6 +143,8 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
               <relay-icon name="arrow-left-right" />{{ transferKind() }}
             } @else if (current()!.native_operation === 'valuation') {
               <relay-icon name="chart-line" />Valoración
+            } @else if (current()!.kind === 'loan_interest') {
+              <relay-icon name="percent" />Intereses del préstamo
             } @else {
               {{ current()!.classification === 'income' ? 'Ingreso' : 'Gasto' }}
             }
@@ -354,7 +356,12 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                   <div><dt>Fecha</dt><dd>{{ dateLabel(tx.date) }}</dd></div>
                   <div><dt>Cuenta</dt><dd>{{ tx.account.name }}</dd></div>
                 </dl>
-                <p class="txd-hint small"><relay-icon name="lock" />Movimiento sincronizado: el importe y la fecha vienen del banco.</p>
+                @if (!tx.locked_by) {
+                  <p class="txd-hint small"><relay-icon name="lock" />Movimiento sincronizado: el importe y la fecha vienen del banco.</p>
+                }
+              }
+              @if (lockHint(tx); as hint) {
+                <p class="txd-hint small"><relay-icon name="lock" />{{ hint }}</p>
               }
             }
           </section>
@@ -363,7 +370,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
             <section class="txd-card">
               <h3 class="txd-card-title"><relay-icon name="shapes" />Clasificación</h3>
               @if (!transfer()) {
-                @if (current()?.native_operation; as operation) {
+                @if (fixedOperation(); as operation) {
                   <div class="txd-field">
                     <span class="txd-label">Tipo</span>
                     <relay-category-pill [operation]="operation" />
@@ -469,7 +476,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
             <relay-transaction-attachments [transactionId]="tx.id" [canAttach]="can('notes')" [canDelete]="accountWritable()" />
           }
 
-          @if (current() && options(); as extra) {
+          @if (current() && hasOptions() && options(); as extra) {
             <section class="txd-card txd-card--options">
               <button type="button" class="txd-disclosure" [attr.aria-expanded]="advancedOpen()" (click)="toggleAdvanced()">
                 <span class="txd-card-title"><relay-icon name="settings" />Más opciones</span>
@@ -478,7 +485,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
               </button>
               @if (advancedOpen()) {
                 <div class="txd-options motion-expand" animate.leave="motion-collapse">
-                  @if (!transfer()) {
+                  @if (can('shared_expense')) {
                     <label class="txd-option">
                       <span class="txd-option-text">
                         <strong>Gasto compartido</strong>
@@ -487,6 +494,8 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                       <input type="checkbox" class="txd-switch" [checked]="extra.shared_expense" [disabled]="saving()"
                         (change)="setOption({ shared_expense: $any($event.target).checked })" />
                     </label>
+                  }
+                  @if (can('forecast_behavior')) {
                     <label class="txd-option">
                       <span class="txd-option-text">
                         <strong>Comportamiento en previsiones</strong>
@@ -500,22 +509,26 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                       </select>
                     </label>
                   }
-                  <label class="txd-option">
-                    <span class="txd-option-text">
-                      <strong>Excluir de informes</strong>
-                      <small>No cuenta en cálculos, presupuestos ni informes.</small>
-                    </span>
-                    <input type="checkbox" class="txd-switch" [checked]="extra.excluded" [disabled]="saving()"
-                      (change)="setOption({ excluded: $any($event.target).checked })" />
-                  </label>
-                  <label class="txd-option">
-                    <span class="txd-option-text">
-                      <strong>Proteger frente a importaciones</strong>
-                      <small>Las sincronizaciones e importaciones no cambiarán este movimiento.</small>
-                    </span>
-                    <input type="checkbox" class="txd-switch" [checked]="extra.import_protected" [disabled]="saving()"
-                      (change)="setOption({ import_protected: $any($event.target).checked })" />
-                  </label>
+                  @if (can('excluded')) {
+                    <label class="txd-option">
+                      <span class="txd-option-text">
+                        <strong>Excluir de informes</strong>
+                        <small>No cuenta en cálculos, presupuestos ni informes.</small>
+                      </span>
+                      <input type="checkbox" class="txd-switch" [checked]="extra.excluded" [disabled]="saving()"
+                        (change)="setOption({ excluded: $any($event.target).checked })" />
+                    </label>
+                  }
+                  @if (can('import_protected')) {
+                    <label class="txd-option">
+                      <span class="txd-option-text">
+                        <strong>Proteger frente a importaciones</strong>
+                        <small>Las sincronizaciones e importaciones no cambiarán este movimiento.</small>
+                      </span>
+                      <input type="checkbox" class="txd-switch" [checked]="extra.import_protected" [disabled]="saving()"
+                        (change)="setOption({ import_protected: $any($event.target).checked })" />
+                    </label>
+                  }
                   @if (contribution(); as state) {
                     <div class="txd-option txd-option--stack">
                       <label class="txd-option txd-option--flat">
@@ -543,7 +556,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                       }
                     </div>
                   }
-                  @if (household(); as home) {
+                  @if (householdEditable() && household(); as home) {
                     <label class="txd-option">
                       <span class="txd-option-text">
                         <strong>Ajuste del hogar</strong>
@@ -716,6 +729,7 @@ export class TransactionDrawer {
   protected readonly actions = computed(() => {
     const current = this.current();
     if (!current || current.transfer || current.native_operation) return null;
+    if (current.locked_by === 'loan_contract' || current.locked_by === 'scheduled') return null;
     const splitParent = isSplitParent(current);
     const plain = !splitParent && !current.excluded;
     const available = {
@@ -747,7 +761,22 @@ export class TransactionDrawer {
       ? this.current()!.editable_fields
       : ['name', 'amount', 'date', 'category_id', 'merchant_id', 'tag_ids', 'notes'],
   );
-  protected readonly canDelete = computed(() => this.editable().includes('name'));
+  protected readonly canDelete = computed(() => this.current()?.deletable ?? this.editable().includes('name'));
+  /** The fixed classification shown instead of a category: a portfolio operation, loan interest or a contribution. */
+  protected readonly fixedOperation = computed(() => {
+    const current = this.current();
+    return current ? operationOf(current) : null;
+  });
+  /** «Ajuste» and «Reparto del hogar»: never on a loan's contract movement. */
+  protected readonly householdEditable = computed(() => this.current()?.locked_by !== 'loan_contract');
+  /** Whether «Más opciones» has anything to show for this movement. */
+  protected readonly hasOptions = computed(
+    () =>
+      (['shared_expense', 'forecast_behavior', 'excluded', 'import_protected'] as const).some((field) => this.can(field)) ||
+      !!this.contribution() ||
+      (this.householdEditable() && !!this.household()) ||
+      !!this.actions(),
+  );
   protected readonly selectedCategory = computed(
     () => this.tx.categories().find((category) => category.id === this.categoryId()) ?? null,
   );
@@ -982,6 +1011,22 @@ export class TransactionDrawer {
     });
   }
 
+  /** Why part of the movement cannot change (Transaction::EditPolicy). */
+  protected lockHint(transaction: Transaction): string | null {
+    switch (transaction.locked_by) {
+      case 'loan_contract':
+        return transaction.kind === 'loan_interest'
+          ? 'Intereses que calcula el préstamo: solo admiten notas y etiquetas.'
+          : 'Movimiento del contrato del préstamo: lo gestiona el préstamo y solo admite notas y etiquetas.';
+      case 'scheduled':
+        return 'Confirmado desde la Agenda: el nombre, el importe y la fecha son los del pago programado. Se deshace desde la Agenda.';
+      case 'household_contribution':
+        return 'Aportación al hogar: Relay le pone el nombre y no lleva categoría.';
+      default:
+        return null;
+    }
+  }
+
   protected contributorName(id: string | null): string | null {
     return this.contributionMembers().find((member) => member.user_id === id)?.name ?? null;
   }
@@ -1091,7 +1136,7 @@ export class TransactionDrawer {
     this.contribution.set(null);
     this.contributionMembers.set([]);
     this.pickingContributor.set(false);
-    if (!transaction || !transaction.editable_fields.includes('name')) return;
+    if (!transaction || !transaction.editable_fields.length) return;
     try {
       const detail = await this.api.action<TransactionDetail>('get_transaction', { transaction_id: transaction.id });
       if (request !== this.optionsRequest) return;

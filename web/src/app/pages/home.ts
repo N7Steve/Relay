@@ -21,7 +21,7 @@ import { Session } from '../core/session';
 import { type Transaction, Transactions } from '../core/transactions';
 import { type BalancePoint, BalanceChart, trimLeadingFlat } from '../shared/balance-chart';
 import { Icon } from '../shared/icon';
-import { CategoryPill, TransactionAvatar } from '../shared/pills';
+import { CategoryPill, TransactionAvatar, operationOf } from '../shared/pills';
 import { ReportSpendingTrend } from '../shared/report-charts';
 import { type DrawerResult, TransactionDrawer } from '../shared/transaction-drawer';
 import { trendTone } from './account-detail';
@@ -464,7 +464,7 @@ export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_o
                 <span class="feed-subtitle">{{ label(transaction.date) }} · {{ transaction.account.name }}</span>
               </span>
             </span>
-            <span class="col-category"><relay-category-pill [category]="transaction.category" [transfer]="!!transaction.transfer" /></span>
+            <span class="col-category"><relay-category-pill [category]="transaction.category" [transfer]="!!transaction.transfer" [operation]="operationOf(transaction)" /></span>
             <span class="col-amount amount privacy-sensitive" [class.amount--income]="transaction.signed_amount_cents > 0"
               [class.amount--expense]="transaction.signed_amount_cents < 0">{{ signed(transaction) }}</span>
           </button>
@@ -582,6 +582,7 @@ export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_o
   `,
 })
 export class HomePage {
+  protected readonly operationOf = operationOf;
   protected readonly finance = inject(Finance);
   private readonly session = inject(Session);
   private readonly planning = inject(Planning);

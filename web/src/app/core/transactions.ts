@@ -33,7 +33,17 @@ export type EditableField =
   | 'name'
   | 'date'
   | 'amount'
-  | 'shared_expense';
+  | 'shared_expense'
+  /** «Más opciones», set with update_transaction. */
+  | 'excluded'
+  | 'import_protected'
+  | 'forecast_behavior';
+
+/**
+ * Who owns a movement and keeps it closed (Transaction::EditPolicy): a loan's contract (its instalment, interest
+ * and prepayments), Agenda (a confirmed occurrence) or Relay's naming of a household contribution.
+ */
+export type LockedBy = 'loan_contract' | 'scheduled' | 'household_contribution';
 
 export interface Transaction {
   id: string;
@@ -54,6 +64,9 @@ export interface Transaction {
   excluded: boolean;
   shared_expense: boolean;
   editable_fields: EditableField[];
+  /** Whether the caller may delete it; a loan's or Agenda's movement is undone where it was made. */
+  deletable?: boolean;
+  locked_by?: LockedBy | null;
   account: { id: string; name: string; account_type: string };
   category: CategoryRef | null;
   merchant: { id: string; name: string; logo_url: string | null } | null;

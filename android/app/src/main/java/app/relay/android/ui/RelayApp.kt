@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.House
@@ -69,8 +68,6 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Reports("Informe", Icons.Outlined.Insights),
     /** Shown only while the user belongs to a household account. */
     Household("Hogar", Icons.Outlined.House),
-    /** Shown only while the user has a loan account. */
-    Loans("Préstamos", Icons.Outlined.AccountBalance),
     Settings("Ajustes", Icons.Outlined.Settings),
 }
 
@@ -100,6 +97,8 @@ enum class Tab(val label: String, val icon: ImageVector) {
 @Composable private fun Shell(vm: AppViewModel, session: DiskState) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var accountId by rememberSaveable { mutableStateOf<String?>(null) }
+    // A loan opens over everything else, from its account or from Hogar; back returns there.
+    var loanId by rememberSaveable { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<Transaction?>(null) }
     val notice by vm.notice.collectAsStateWithLifecycle()
     val editor by vm.editor.collectAsStateWithLifecycle()
@@ -108,28 +107,24 @@ enum class Tab(val label: String, val icon: ImageVector) {
     val accounts = session.summary?.accounts.orEmpty()
     val canCreate = remember(accounts) { creatableAccounts(accounts).isNotEmpty() }
     val account = accountId?.let { id -> session.summary?.accounts?.find { it.id == id } }
-    // The loans section appears once the cached summary lists a loan; net worth stays the server's figure.
-    val hasLoans = remember(accounts) { accounts.any { it.accountType == "loan" && it.status !in setOf("disabled", "pending_deletion") } }
-    // Hogar only for members of a household account, as in Relay web.
+    // Hogar only for members of a household account, as in Relay web. Loans have no tab: each opens from its
+    // account or from Hogar.
     val hasHousehold = remember(accounts) { accounts.any { it.household && it.status !in setOf("disabled", "pending_deletion") } }
-    val tabs = remember(hasLoans, hasHousehold) {
-        val sections = Tab.entries.filter { (it != Tab.Loans || hasLoans) && (it != Tab.Household || hasHousehold) }
-        // Five destinations at most: with Hogar and Préstamos, Ajustes moves to the gear on Resumen.
-        if (sections.size > 5) sections - Tab.Settings else sections
-    }
+    val tabs = remember(hasHousehold) { Tab.entries.filter { it != Tab.Household || hasHousehold } }
     LaunchedEffect(Unit) { vm.onForeground() }
-    LaunchedEffect(tabs) { if (tab !in tabs && tab != Tab.Settings) tab = Tab.Home }
+    LaunchedEffect(tabs) { if (tab !in tabs) tab = Tab.Home }
 
-    BackHandler(enabled = account != null) { accountId = null }
-    BackHandler(enabled = account == null && tab != Tab.Home) { tab = Tab.Home }
+    BackHandler(enabled = loanId == null && account == null && tab != Tab.Home) { tab = Tab.Home }
+    BackHandler(enabled = loanId == null && account != null) { accountId = null }
+    BackHandler(enabled = loanId != null) { loanId = null }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 AnimatedContent(
-                    targetState = account?.id ?: tab.name,
+                    targetState = loanId?.let { "loan-$it" } ?: account?.id ?: tab.name,
                     transitionSpec = {
-                        if (account != null && targetState == account.id) {
+                        if (targetState.length > 12 && targetState.length > initialState.length) {
                             (slideInHorizontally(tween(320, easing = Relay.easeOut)) { it / 3 } + fadeIn(tween(Relay.BASE))) togetherWith fadeOut(tween(Relay.FAST))
                         } else if (initialState.length > 12) {
                             fadeIn(tween(Relay.BASE)) togetherWith (slideOutHorizontally(tween(Relay.BASE)) { it / 3 } + fadeOut(tween(Relay.FAST)))
@@ -140,29 +135,33 @@ enum class Tab(val label: String, val icon: ImageVector) {
                     label = "screen",
                 ) { key ->
                     when {
-                        account != null && key == account.id -> AccountScreen(account, vm.accountMovements, onBack = { accountId = null }, onTransaction = { detail = it })
+                        key.startsWith("loan-") -> LoansScreen(vm, key.removePrefix("loan-"), onBack = { loanId = null },
+                            // «Movimientos»: the loan's account, which is often where the loan was opened from.
+                            onAccount = { id -> accountId = id; loanId = null })
+                        account != null && key == account.id -> AccountScreen(account, vm.accountMovements, onBack = { accountId = null },
+                            onTransaction = { detail = it }, onLoan = { loanId = account.id }.takeIf { account.accountType == "loan" })
                         key == Tab.Movements.name -> MovementsScreen(vm.movements, session.summary?.accounts, session.preferences.defaultAccountId,
                             onDefault = vm::setDefaultAccount) { detail = it }
                         key == Tab.Reports.name -> ReportsScreen(vm, session) { detail = it }
-                        key == Tab.Loans.name -> LoansScreen(vm, onAccount = { accountId = it })
-                        key == Tab.Household.name -> HouseholdScreen(vm, onLoan = { id -> vm.loans.show(id); tab = Tab.Loans })
+                        key == Tab.Household.name -> HouseholdScreen(vm, onLoan = { id -> loanId = id })
                         key == Tab.Settings.name -> SettingsScreen(vm, session)
                         else -> HomeScreen(vm, session, onAccount = { accountId = it.id }, onSeeAll = { tab = Tab.Movements }, onTransaction = { detail = it },
-                            onSettings = { tab = Tab.Settings }, onHousehold = { tab = Tab.Household }.takeIf { hasHousehold })
+                            onHousehold = { tab = Tab.Household }.takeIf { hasHousehold })
                     }
                 }
             }
-            if (account == null) BottomBar(tabs, tab) { tab = it }
+            if (account == null && loanId == null) BottomBar(tabs, tab) { tab = it }
         }
 
         // New movement: from the summary, the movements list (its selected account) or a day-to-day account.
         val createFor = when {
+            loanId != null -> null
             account != null -> account.id.takeIf { account.writable && account.accountType in setOf("depository", "credit_card") }
             tab == Tab.Movements -> movementsFeed.accountId ?: ""
             tab == Tab.Home -> ""
             else -> null
         }
-        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(end = 20.dp, bottom = if (account == null) 84.dp else 20.dp),
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(end = 20.dp, bottom = if (account == null && loanId == null) 84.dp else 20.dp),
             contentAlignment = Alignment.BottomEnd) {
             AnimatedVisibility(canCreate && createFor != null && !creator.open,
                 enter = fadeIn(tween(Relay.BASE)) + scaleIn(tween(Relay.BASE), 0.6f), exit = fadeOut(tween(Relay.FAST)) + scaleOut(tween(Relay.FAST), 0.6f)) {

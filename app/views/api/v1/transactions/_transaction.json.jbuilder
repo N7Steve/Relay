@@ -34,23 +34,14 @@ json.investment_value_target transaction.investment_value_target&.to_s("F")
 json.shared_expense transaction.shared_expense?
 json.excluded transaction.entry.excluded?
 
-editable_fields = []
-if !transaction.entry.split_child? && api_access.allowed?(account, :annotate)
-  editable_fields << "notes"
-  unless native_operation
-    editable_fields << "tag_ids"
-    editable_fields << "merchant_id" unless transfer
-    if !transfer || [ transfer.from_account, transfer.to_account ].all? { |leg| api_access.allowed?(leg, :annotate) }
-      editable_fields << "category_id"
-    end
-    if api_access.allowed?(account, :write)
-      editable_fields << "name"
-      split_parent = @split_parent_ids ? @split_parent_ids.include?(transaction.entry.id) : transaction.entry.split_parent?
-      editable_fields += %w[date amount shared_expense] unless split_parent || transfer
-    end
-  end
-end
-json.editable_fields editable_fields
+# What the caller may change, and why the rest is closed (Transaction::EditPolicy):
+# locked_by is loan_contract, scheduled or household_contribution, or nil.
+edit_policy = Transaction::EditPolicy.new(transaction, access: api_access,
+  locks: @edit_locks&.fetch(transaction.id, []),
+  split_parent: @split_parent_ids&.include?(transaction.entry.id))
+json.editable_fields edit_policy.editable_fields
+json.deletable edit_policy.deletable?
+json.locked_by edit_policy.locked_by
 
 # Account information
 json.account do

@@ -23,10 +23,12 @@ export function canBulkEdit(transaction: Transaction, field: BulkField): boolean
 
 /**
  * bulk_delete_transactions needs write access to the movement (and to both
- * accounts of a transfer); split parts go through their parent.
+ * accounts of a transfer); split parts go through their parent, and a loan's
+ * or Agenda's movements are undone where they were made (`deletable`).
  */
 export function canBulkDelete(transaction: Transaction, canWrite: (accountId: string) => boolean = () => true): boolean {
-  if (!transaction.editable_fields.includes('name')) return false;
+  if (transaction.deletable === false) return false;
+  if (transaction.deletable === undefined && !transaction.editable_fields.includes('name')) return false;
   const other = transaction.transfer?.other_account?.id;
   return !other || canWrite(other);
 }

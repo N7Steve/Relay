@@ -1,15 +1,11 @@
 package app.relay.android.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Repeat
@@ -71,7 +66,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.relay.android.data.Account
 import app.relay.android.data.LoanDetail
 import app.relay.android.data.LoanInstalment
-import app.relay.android.data.LoanListItem
 import app.relay.android.data.LoanPayment
 import app.relay.android.data.LoanSchedule
 import app.relay.android.data.LoanSummary
@@ -93,97 +87,17 @@ internal enum class LoanTab(val label: String) {
 }
 
 /**
- * The user's loans, as the web loan page: with a single loan the section opens on it; with several, on the list.
- * Every figure comes from Relay's loan engine. Owners and full-control users manage the contract here (terms, rate
- * periods, bonuses, revisions, prepayments, the instalment series); the loan account's movements are never edited by hand.
+ * One loan, as the web loan page. It opens from the loan's account or from Hogar (there is no loans tab); back returns
+ * there. Every figure comes from Relay's loan engine. Owners and full-control users manage the contract here (terms,
+ * rate periods, bonuses, revisions, prepayments, the instalment series); the loan account's movements are never edited
+ * by hand.
  */
-@Composable fun LoansScreen(vm: AppViewModel, onAccount: ((String) -> Unit)? = null) {
+@Composable fun LoansScreen(vm: AppViewModel, accountId: String, onBack: () -> Unit, onAccount: ((String) -> Unit)? = null) {
     val loans = vm.loans
     val state by loans.state.collectAsStateWithLifecycle()
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { loans.open() }
-    // Another section asked for one loan (Hogar's "Ver hipoteca").
-    LaunchedEffect(state.requestedId) {
-        state.requestedId?.let { selectedId = it; loans.clearRequest() }
-    }
-    val list = state.list
-    val many = (list?.size ?: 0) > 1
-    // A loan no longer listed (closed, or no longer shared) returns to the list.
-    val shownId = selectedId?.takeIf { id -> list == null || list.any { it.account.id == id } } ?: list?.singleOrNull()?.account?.id
-    BackHandler(enabled = selectedId != null && many) { selectedId = null }
-
-    AnimatedContent(
-        targetState = shownId,
-        transitionSpec = {
-            if (targetState != null && initialState == null) {
-                (slideInHorizontally(tween(320, easing = Relay.easeOut)) { it / 3 } + fadeIn(tween(Relay.BASE))) togetherWith fadeOut(tween(Relay.FAST))
-            } else {
-                fadeIn(tween(Relay.BASE)) togetherWith (slideOutHorizontally(tween(Relay.BASE)) { it / 3 } + fadeOut(tween(Relay.FAST)))
-            }
-        },
-        label = "loan",
-    ) { id ->
-        if (id == null) LoanList(state, loans) { selectedId = it }
-        else LoanDetailScreen(id, state, loans, onBack = if (many) ({ selectedId = null }) else null, onAccount = onAccount)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun LoanList(state: LoansState, loans: Loans, onOpen: (String) -> Unit) {
-    val list = state.list
-    PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { loans.refresh() }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp)) {
-            item(key = "title") {
-                Text("Préstamos", style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.statusBarsPadding().padding(top = 20.dp, bottom = 14.dp).enter(0))
-            }
-            state.error?.let { error -> item(key = "error") { ErrorBanner(error, Modifier.padding(bottom = 12.dp), loans::retry) } }
-            when {
-                list == null -> if (state.error == null) items(2) { Skeleton(Modifier.fillMaxWidth().padding(bottom = 12.dp), height = 150.dp) }
-                list.isEmpty() -> item(key = "empty") {
-                    EmptyState("No hay préstamos", "Las hipotecas y préstamos que tengas en Relay aparecerán aquí.")
-                }
-                else -> itemsIndexed(list, key = { _, item -> item.account.id }) { index, item ->
-                    LoanListCard(item, Modifier.padding(bottom = 12.dp).enter(index + 1)) { onOpen(item.account.id) }
-                }
-            }
-        }
-    }
-}
-
-@Composable private fun LoanListCard(item: LoanListItem, modifier: Modifier, onClick: () -> Unit) {
-    val summary = item.summary
-    Panel(modifier.fillMaxWidth(), onClick = onClick, padding = 18.dp) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AccountBadge(item.account, size = 44.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(item.account.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(loanSubtitle(item.account), style = MaterialTheme.typography.bodySmall, color = Relay.muted, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                }
-                Icon(Icons.Outlined.ChevronRight, null, tint = Relay.muted)
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("DEUDA PENDIENTE", style = eyebrow, color = Relay.muted)
-            Text(summary.currentDebt.loanText(), style = MaterialTheme.typography.headlineSmall.merge(tabular), color = Relay.text)
-            summary.repaidRatio?.let { ratio ->
-                Spacer(Modifier.height(10.dp))
-                ProgressBar(ratio.toFloat(), Relay.gradient, Relay.surface3)
-                Spacer(Modifier.height(6.dp))
-                Text("${percentText(ratio)} amortizado de ${summary.originalPrincipal.loanText()}", style = MaterialTheme.typography.labelMedium,
-                    color = Relay.muted)
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                summary.payment?.let { payment ->
-                    LoanTile("Próxima cuota", payment.loanText(), Modifier.weight(1f), hint = loanDate(summary.nextPaymentDate))
-                }
-                LoanTile("Tipo actual", formatRate(summary.currentRate), Modifier.weight(1f))
-            }
-        }
-    }
+    BackHandler(onBack = onBack)
+    LoanDetailScreen(accountId, state, loans, onBack = onBack, onAccount = onAccount)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

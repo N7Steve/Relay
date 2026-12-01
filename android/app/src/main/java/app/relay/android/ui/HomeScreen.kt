@@ -23,10 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -63,7 +61,6 @@ import java.util.Locale
     onAccount: (Account) -> Unit,
     onSeeAll: () -> Unit,
     onTransaction: (Transaction) -> Unit,
-    onSettings: () -> Unit,
     onHousehold: (() -> Unit)? = null,
 ) {
     val summaryState by vm.summary.collectAsStateWithLifecycle()
@@ -74,7 +71,7 @@ import java.util.Locale
 
     PullToRefreshBox(isRefreshing = summaryState.loading && summary != null, onRefresh = vm::refreshSummary, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp)) {
-            item(key = "greeting") { Greeting(session, Modifier.statusBarsPadding().padding(top = 20.dp, bottom = 18.dp).enter(0), onSettings) }
+            item(key = "greeting") { Greeting(session, Modifier.statusBarsPadding().padding(top = 20.dp, bottom = 18.dp).enter(0)) }
             summaryState.error?.let { error -> item(key = "error") { ErrorBanner(error, Modifier.padding(bottom = 14.dp), vm::refreshSummary) } }
             item(key = "net-worth") {
                 when {
@@ -132,7 +129,7 @@ import java.util.Locale
     }
 }
 
-@Composable private fun Greeting(session: DiskState, modifier: Modifier, onSettings: () -> Unit) {
+@Composable private fun Greeting(session: DiskState, modifier: Modifier) {
     val hour = LocalTime.now().hour
     val salute = when (hour) { in 6..13 -> "Buenos días"; in 14..20 -> "Buenas tardes"; else -> "Buenas noches" }
     val name = session.user?.firstName?.takeIf { it.isNotBlank() }
@@ -144,7 +141,6 @@ import java.util.Locale
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         RelayLogo(size = 36.dp)
-        IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Ajustes", tint = Relay.muted) }
     }
 }
 

@@ -331,6 +331,13 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     val transfer: TransferRef? = null,
     val tags: List<TagRef> = emptyList(),
     @SerialName("editable_fields") val editableFields: List<String> = emptyList(),
+    /** Whether the user may delete it; a loan's or Agenda's movement is undone where it was made. */
+    val deletable: Boolean = false,
+    /**
+     * Who keeps the rest closed (the server's Transaction::EditPolicy): "loan_contract" (the loan's instalment,
+     * interest and prepayments), "scheduled" (confirmed from Agenda) or "household_contribution" (named by Relay).
+     */
+    @SerialName("locked_by") val lockedBy: String? = null,
     val kind: String? = null,
     @SerialName("native_operation") val nativeOperation: String? = null,
     @SerialName("shared_expense") val sharedExpense: Boolean = false,
@@ -349,6 +356,7 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     /** What the movement is, which decides its icon, detail and editable fields. */
     val type: MovementType get() = when {
         nativeOperation == "valuation" || kind == "investment_value_adjustment" -> MovementType.Valuation
+        kind == "loan_interest" -> MovementType.Interest
         nativeOperation == "contribution" || kind == "investment_contribution" -> MovementType.Contribution
         nativeOperation == "withdrawal" -> MovementType.Withdrawal
         nativeOperation == "transfer" || transfer != null || kind in TRANSFER_KINDS -> MovementType.Transfer
@@ -362,16 +370,28 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
      */
     val countsInCategoryTotals: Boolean get() = !excluded && nativeOperation == null && kind !in UNCOUNTED_KINDS
 
+    /** A contribution to a household account (either leg), which Relay names and leaves without a category. */
+    val isHouseholdContribution: Boolean get() = lockedBy == "household_contribution"
+
+    /**
+     * The fields the editor offers. As in Relay web, a transfer or a portfolio operation is described by its route,
+     * never by a category, merchant or sharing, whatever else the server would accept.
+     */
+    val editorFields: List<String> get() =
+        if (type.ordinary) editableFields else editableFields - setOf("category_id", "merchant_id", "shared_expense")
+
     companion object {
         val TRANSFER_KINDS = setOf("funds_movement", "cc_payment", "loan_payment", "investment_contribution", "transfer_to_excluded", "transfer_from_excluded")
         private val UNCOUNTED_KINDS = setOf("funds_movement", "one_time", "cc_payment", "investment_contribution", "investment_value_adjustment",
-            "transfer_to_excluded", "transfer_from_excluded")
+            "transfer_to_excluded", "transfer_from_excluded", "loan_interest")
     }
 }
 
 enum class MovementType(val label: String) {
     Expense("Gasto"), Income("Ingreso"), Transfer("Transferencia"),
-    Contribution("Aportación"), Withdrawal("Retirada"), Valuation("Valoración");
+    Contribution("Aportación"), Withdrawal("Retirada"), Valuation("Valoración"),
+    /** Interest a loan posts to its own account: the loan's, read-only, never a category's expense. */
+    Interest("Intereses");
 
     /** Ordinary income and spending carry a category, merchant and tags. */
     val ordinary get() = this == Expense || this == Income

@@ -1,6 +1,7 @@
 import { dayLabel, formatMoney, normalizeAmount, toDecimal } from '../core/format';
 import { type Category, type Transaction, categoryOptions, groupByDay } from '../core/transactions';
 import { chartPath } from './balance-chart';
+import { operationOf } from './pills';
 import { periodRange } from '../core/transaction-filters';
 
 function tx(id: string, date: string, cents: number, extra: Partial<Transaction> = {}): Transaction {
@@ -104,5 +105,14 @@ describe('chartPath', () => {
     expect(path.x).toEqual([0, 800]);
     expect(path.y[0]).toBeGreaterThan(path.y[1]);
     expect(path.line.startsWith('M0.0,')).toBe(true);
+  });
+});
+
+describe('operationOf', () => {
+  it('shows loan interest and household contributions instead of a category', () => {
+    expect(operationOf(tx('i', '2026-12-12', -12000, { kind: 'loan_interest', locked_by: 'loan_contract' }))).toBe('loan_interest');
+    expect(operationOf(tx('c', '2026-12-02', 30000, { locked_by: 'household_contribution' }))).toBe('household_contribution');
+    expect(operationOf(tx('v', '2026-12-02', 100, { native_operation: 'valuation' }))).toBe('valuation');
+    expect(operationOf(tx('e', '2026-12-02', -100))).toBeNull();
   });
 });

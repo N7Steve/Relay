@@ -29,7 +29,7 @@ import { applyBulkAttributes, selectionState, toggleIds } from './bulk-actions';
 import { BulkBar, type BulkResult } from './bulk-bar';
 import { Icon } from './icon';
 import { CategoryPicker } from './category-picker';
-import { CategoryPill, TagPill, TransactionAvatar } from './pills';
+import { CategoryPill, TagPill, TransactionAvatar, operationOf } from './pills';
 import { type DrawerResult, TransactionDrawer } from './transaction-drawer';
 import { TransactionFiltersBar } from './transaction-filters';
 
@@ -164,7 +164,7 @@ interface BalancePage {
                         <relay-icon name="chevron-down" class="pill-caret" />
                       </button>
                     } @else {
-                      <relay-category-pill [category]="transaction.category" [transfer]="!!transaction.transfer" [operation]="transaction.native_operation" />
+                      <relay-category-pill [category]="transaction.category" [transfer]="!!transaction.transfer" [operation]="operationOf(transaction)" />
                     }
                   </span>
                   <span class="col-amount amount privacy-sensitive"
@@ -212,6 +212,7 @@ interface BalancePage {
 })
 export class TransactionList {
   protected readonly tx = inject(Transactions);
+  protected readonly operationOf = operationOf;
   private readonly finance = inject(Finance);
   private readonly api = inject(Api);
   /** Limit the list to one account (account page). */
@@ -330,6 +331,9 @@ export class TransactionList {
     }
     if (transaction.native_operation === 'valuation') {
       return this.accountId() ? 'Ajuste de valor de la cartera' : `${transaction.account.name} • Ajuste de valor de la cartera`;
+    }
+    if (transaction.kind === 'loan_interest') {
+      return this.accountId() ? 'Intereses del préstamo' : `${transaction.account.name} • Intereses del préstamo`;
     }
     const parts = [transaction.merchant?.name, this.accountId() ? null : transaction.account.name].filter(Boolean);
     return parts.join(' • ') || (this.accountId() ? '' : transaction.account.name);

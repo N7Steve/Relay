@@ -105,6 +105,7 @@ module Api::HouseholdOperations
   def set_transaction_household_split(args)
     entry = transaction_entry(args.fetch("transaction_id"), :write)
     household_account(entry.account_id)
+    edit_policy(entry).authorize_change!(%w[household_user_ids])
     transaction = entry.transaction
     invalid!(transaction.errors.full_messages.to_sentence) unless transaction.update(household_user_ids: args.fetch("user_ids"))
     entry_json(entry.reload)

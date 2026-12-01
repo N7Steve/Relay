@@ -31,8 +31,6 @@ data class LoansState(
     val notice: String? = null,
     /** Bumped per loan after each write, for the parts that load on their own (interest, simulator). */
     val versions: Map<String, Int> = emptyMap(),
-    /** A loan another section asked to open; LoansScreen shows it and clears the request. */
-    val requestedId: String? = null,
 )
 
 /**
@@ -77,14 +75,6 @@ class Loans(
     fun retry() { mutable.update { it.copy(error = null) }; loadList(refreshing = false) }
 
     fun retryDetail(accountId: String) = loadDetail(accountId)
-
-    /** Opens [accountId] the next time the loans section shows (e.g. from the household page). */
-    fun show(accountId: String) {
-        mutable.update { it.copy(requestedId = accountId) }
-        open()
-    }
-
-    fun clearRequest() { mutable.update { it.copy(requestedId = null) } }
 
     fun clearNotice() { mutable.update { it.copy(notice = null) } }
 

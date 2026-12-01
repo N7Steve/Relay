@@ -38,7 +38,9 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.Percent
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -146,7 +148,7 @@ fun dayLabel(date: String, today: LocalDate = LocalDate.now()): String {
             val type = transaction.type
             val detail = listOfNotNull(
                 shortDate(transaction.date).takeIf { showDate },
-                (if (type.ordinary) transaction.category?.name ?: "Sin categoría" else transaction.category?.name ?: type.label).takeIf { showCategory },
+                (if (type.ordinary) transaction.category?.name ?: "Sin categoría" else transaction.category?.name ?: movementLabel(transaction)).takeIf { showCategory },
                 transaction.account?.name?.takeIf { showAccount },
             ).joinToString(" · ")
             if (detail.isNotEmpty()) {
@@ -275,9 +277,11 @@ fun LazyListScope.feedFooter(state: FeedState, onRetry: () -> Unit, emptyTitle: 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (type) {
                     MovementType.Valuation -> ValuationDetail(transaction)
+                    MovementType.Interest -> InterestDetail(transaction)
                     MovementType.Contribution, MovementType.Withdrawal, MovementType.Transfer -> TransferDetail(transaction)
                     MovementType.Expense, MovementType.Income -> OrdinaryDetail(transaction)
                 }
+                lockHint(transaction)?.let { LockNote(it) }
                 MoreInfo(transaction)
             }
 
@@ -286,7 +290,7 @@ fun LazyListScope.feedFooter(state: FeedState, onRetry: () -> Unit, emptyTitle: 
                 GradientButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.Edit, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (transaction.editableFields == listOf("notes")) "Editar notas" else "Editar movimiento", color = Color.White)
+                    Text(editLabel(transaction.editorFields), color = Color.White)
                 }
             }
         }
@@ -295,12 +299,42 @@ fun LazyListScope.feedFooter(state: FeedState, onRetry: () -> Unit, emptyTitle: 
 
 private fun typeLabel(transaction: Transaction) = when (transaction.type) {
     MovementType.Valuation -> if (transaction.isIncome) "Valoración ↑" else "Valoración ↓"
-    else -> transaction.type.label
+    else -> movementLabel(transaction)
+}
+
+/** "Editar notas" when only the notes (and the user's tags) can change, as on a loan's movements. */
+internal fun editLabel(fields: List<String>): String = when {
+    fields == listOf("notes") -> "Editar notas"
+    fields.all { it == "notes" || it == "tag_ids" } -> "Notas y etiquetas"
+    else -> "Editar movimiento"
+}
+
+/** Why the movement is (partly) read-only. */
+@Composable private fun LockNote(text: String) {
+    Row(Modifier.fillMaxWidth().tile().padding(12.dp), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Outlined.Lock, null, tint = Relay.muted, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = Relay.secondary)
+    }
+}
+
+/** Interest a contract-managed loan posts: whose debt it raises, and why it is not an expense of its own. */
+@Composable private fun InterestDetail(transaction: Transaction) {
+    TileRow(
+        { modifier -> AccountTile("Préstamo", transaction.account, modifier) },
+        { modifier ->
+            InfoTile("Tipo", "Intereses del préstamo", modifier) {
+                IconBadge(Icons.Outlined.Percent, Relay.warning, size = 24.dp)
+            }
+        },
+    )
+    Note("El préstamo los calcula cada día sobre la deuda pendiente. La cuota ya cuenta como gasto, así que no se suman otra vez en tus informes.")
 }
 
 private fun typeTone(transaction: Transaction): Color = when (transaction.type) {
     MovementType.Valuation -> if (transaction.isIncome) Relay.income else Relay.danger
     MovementType.Contribution, MovementType.Withdrawal, MovementType.Transfer -> Relay.cyan
+    MovementType.Interest -> Relay.warning
     MovementType.Income -> Relay.income
     MovementType.Expense -> Relay.magenta
 }
@@ -448,6 +482,7 @@ private fun kindLabel(kind: String?): String? = when (kind) {
     "transfer_to_excluded" -> "Salida fuera de tus finanzas"
     "transfer_from_excluded" -> "Entrada desde fuera de tus finanzas"
     "investment_value_adjustment" -> "Ajuste de valor de cartera"
+    "loan_interest" -> "Intereses del préstamo"
     else -> null
 }
 

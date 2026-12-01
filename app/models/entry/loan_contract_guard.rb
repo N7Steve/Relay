@@ -9,17 +9,25 @@
 #   * removing an entry that is NOT part of the contract -- left over from
 #     before the loan was managed -- so the account can be cleaned up;
 #   * anything done while the whole account is being deleted.
+#
+# The other side of the contract's transfers -- the instalment or prepayment
+# leaving the paying account -- is closed too: it keeps its name, amount, date
+# and exclusion and is only removed by the loan (or with its account).
 module Entry::LoanContractGuard
   extend ActiveSupport::Concern
 
   # Columns a user edit may touch on a contract entry: the note, and the
   # bookkeeping an edit writes afterwards.
   FREE_COLUMNS = %w[notes updated_at locked_attributes user_modified import_protected].freeze
+  # What a payment leg may not change outside the loan's own flows.
+  PAYMENT_LEG_COLUMNS = %w[name amount currency date excluded account_id].freeze
 
   included do
     validate :loan_contract_accepts_creation, on: :create
     validate :loan_contract_accepts_change, on: :update
+    validate :loan_contract_payment_leg_unchanged, on: :update
     before_destroy :loan_contract_allows_removal, prepend: true
+    before_destroy :loan_contract_payment_leg_stays, prepend: true
   end
 
   def on_contract_managed_loan?
@@ -46,6 +54,18 @@ module Entry::LoanContractGuard
   # entry screens.
   def loan_contract_locked?
     on_contract_managed_loan? && loan_contract_entry?
+  end
+
+  # The paying account's side of a contract transfer (instalment or
+  # prepayment): its other leg is a locked entry of a contract-managed loan.
+  def loan_contract_payment_leg?
+    return false unless persisted? && entryable_type == "Transaction" && !on_contract_managed_loan?
+
+    transfer = entryable&.paired_transfer
+    return false unless transfer
+
+    other = transfer.inflow_transaction_id == entryable_id ? transfer.outflow_transaction : transfer.inflow_transaction
+    other&.entry.present? && other.entry.loan_contract_locked?
   end
 
   private
@@ -79,6 +99,21 @@ module Entry::LoanContractGuard
       return if (changes.keys - FREE_COLUMNS).empty?
 
       errors.add(:base, :loan_contract_closed)
+    end
+
+    def loan_contract_payment_leg_unchanged
+      return if Loan::ContractWrites.allowed? || (changes.keys & PAYMENT_LEG_COLUMNS).empty?
+      return unless loan_contract_payment_leg?
+
+      errors.add(:base, :loan_contract_closed)
+    end
+
+    def loan_contract_payment_leg_stays
+      return if Loan::ContractWrites.allowed? || destroyed_by_association
+      return unless loan_contract_payment_leg?
+
+      errors.add(:base, :loan_contract_closed)
+      throw :abort
     end
 
     def loan_contract_allows_removal

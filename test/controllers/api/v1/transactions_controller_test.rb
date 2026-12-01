@@ -4,6 +4,7 @@ require "test_helper"
 
 class Api::V1::TransactionsControllerTest < ActionDispatch::IntegrationTest
   include EntriesTestHelper
+  include StructuredLoanTestHelper
 
   setup do
     @user = users(:family_admin)
@@ -786,7 +787,10 @@ class Api::V1::TransactionsControllerTest < ActionDispatch::IntegrationTest
     assert_nil body["native_operation"]
     assert_equal false, body["shared_expense"]
     assert_equal false, body["excluded"]
-    assert_equal %w[amount category_id date merchant_id name notes shared_expense tag_ids], body["editable_fields"].sort
+    assert_equal %w[amount category_id date excluded forecast_behavior import_protected merchant_id name notes shared_expense tag_ids],
+      body["editable_fields"].sort
+    assert body["deletable"]
+    assert_nil body["locked_by"]
 
     patch api_v1_transaction_url(expense.transaction), params: { transaction: { shared_expense: true, notes: "Cena" } },
       headers: api_headers(@api_key), as: :json
@@ -1100,6 +1104,43 @@ end
     assert_empty queries.grep(/SELECT "transactions"\.\* FROM "transactions" WHERE "transactions"\."id" =/)
     assert_empty queries.grep(/SELECT "entries"\.\* FROM "entries" WHERE "entries"\."id" =/)
     assert_empty queries.grep(/SELECT "accounts"\.\* FROM "accounts" WHERE "accounts"\."id" =/)
+  end
+
+  test "the mortgage instalment and its interest are the loan's: notes and tags only, never deleted" do
+    travel_to Date.new(2026, 12, 13) do
+      ReferenceRate.delete_all
+      loan = build_structured_mortgage(family: @family, interest_tracking: true)
+      create_valuation(account: loan.account, date: MORTGAGE_START, amount: 157_500, currency: "EUR", kind: "opening_anchor")
+      payer = @family.accounts.create!(name: "Bankinter Hipoteca", owner: @user, balance: 5_000, currency: "EUR", accountable: Depository.new)
+      occurrence = loan.adopt_instalment_series!(source_account: payer).scheduled_payment_entries.create!(scheduled_date: Date.new(2026, 12, 12))
+      occurrence.confirm!
+      Loan::InterestLedger.new(loan.reload).refresh!
+      paying = occurrence.reload.entry
+      interest = loan.account.entries.find_by!(source: Loan::InterestLedger::SOURCE)
+
+      get api_v1_transactions_url, params: { account_id: payer.id }, headers: api_headers(@api_key)
+      assert_response :success
+      row = response.parsed_body["transactions"].find { |item| item["id"] == paying.entryable_id }
+      assert_equal "loan_contract", row["locked_by"]
+      assert_equal %w[notes tag_ids], row["editable_fields"]
+      assert_equal false, row["deletable"]
+
+      get api_v1_transaction_url(interest.entryable_id), headers: api_headers(@api_key)
+      assert_equal "loan_contract", response.parsed_body["locked_by"]
+      assert_equal %w[notes tag_ids], response.parsed_body["editable_fields"]
+
+      patch api_v1_transaction_url(paying.entryable_id), params: { transaction: { name: "Renombrada" } }, headers: api_headers(@api_key), as: :json
+      assert_response :forbidden
+      patch api_v1_transaction_url(interest.entryable_id), params: { transaction: { amount: "1" } }, headers: api_headers(@api_key), as: :json
+      assert_response :forbidden
+      delete api_v1_transaction_url(paying.entryable_id), headers: api_headers(@api_key)
+      assert_response :forbidden
+      assert Entry.exists?(paying.id)
+
+      patch api_v1_transaction_url(paying.entryable_id), params: { transaction: { notes: "Recibo" } }, headers: api_headers(@api_key), as: :json
+      assert_response :success
+      assert_equal "Recibo", paying.reload.notes
+    end
   end
 
   private
