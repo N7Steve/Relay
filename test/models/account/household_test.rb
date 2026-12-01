@@ -136,7 +136,7 @@ class Account::HouseholdTest < ActiveSupport::TestCase
     assert_equal "common", contribution.purpose
     [ transfer.inflow_transaction, transfer.outflow_transaction ].each do |transaction|
       transaction.reload
-      assert_equal "Contribution · Checking Account", transaction.entry.name
+      assert_equal "Contribution · Jakob", transaction.entry.name
       assert transaction.household_contribution?
       assert_empty transaction.tags
       assert_nil transaction.category_id

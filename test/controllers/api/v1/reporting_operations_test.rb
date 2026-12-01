@@ -54,9 +54,53 @@ class Api::V1::ReportingOperationsTest < ActionDispatch::IntegrationTest
     assert_equal "40.0", body.fetch("comparison_total")
     assert_equal "2026-02-05", body.fetch("comparison_end_date")
     assert_equal "-15.0", body.fetch("delta")
+    # Only February has history (from its first transaction's month) among the 12 previous months.
+    assert_equal 1, body.fetch("average_periods")
+    assert_equal %w[0.0 0.0 40.0 40.0 40.0], body.fetch("average").map { |point| point.fetch("amount") }
+    assert_equal "2026-03-01", body.fetch("average").first.fetch("date")
 
     invoke("get_spending_trend", start_date: "2026-01-01", end_date: "2026-04-30")
     assert_response :unprocessable_entity
+  end
+
+  test "spending trend averages the cumulative spending of the last 12 months on the period's days" do
+    user = users(:empty)
+    @key.update!(user: user)
+    account = user.family.accounts.create!(name: "Cash", balance: 0, currency: "USD", accountable: Depository.new)
+
+    invoke("get_spending_trend", start_date: "2026-03-01", end_date: "2026-03-05")
+    assert_response :success, response.body
+    assert_nil response.parsed_body.fetch("average"), "no history, no average"
+    assert_equal 0, response.parsed_body.fetch("average_periods")
+
+    { Date.new(2025, 9, 1) => 30, Date.new(2025, 10, 2) => 60, Date.new(2026, 2, 27) => 12 }.each do |date, amount|
+      account.entries.create!(name: "Average case", date: date, amount: amount, currency: "USD", entryable: Transaction.new)
+    end
+
+    # A month averages the previous 12 months that have history (September to February);
+    # February, shorter, keeps its total for the last days of March.
+    invoke("get_spending_trend", start_date: "2026-03-01", end_date: "2026-03-31")
+    assert_response :success, response.body
+    body = response.parsed_body
+    assert_equal 6, body.fetch("average_periods")
+    average = body.fetch("average").map { |point| point.fetch("amount") }
+    assert_equal 31, average.size
+    assert_equal [ "5.0", "15.0" ], average.first(2)
+    assert_equal [ "15.0", "17.0", "17.0", "17.0", "17.0", "17.0" ], average.last(6)
+    assert_equal "2026-03-31", body.fetch("average").last.fetch("date")
+
+    # A quarter moves back three months to end before it starts: October-December
+    # and September-November are the windows with history.
+    invoke("get_spending_trend", start_date: "2026-01-01", end_date: "2026-03-31")
+    assert_response :success, response.body
+    body = response.parsed_body
+    assert_equal 2, body.fetch("average_periods")
+    average = body.fetch("average").map { |point| point.fetch("amount") }
+    assert_equal 90, average.size
+    assert_equal [ "15.0", "45.0" ], average.first(2)
+    assert_equal "45.0", average[30]
+    assert_equal "75.0", average[31]
+    assert_equal "75.0", average.last
   end
 
   test "series and net worth preserve server values and currency" do

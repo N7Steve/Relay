@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../core/api';
 import { Phase3 } from '../../core/phase3';
+import { LayoutPrefs } from '../../core/prefs';
 import { Session } from '../../core/session';
 import {
   ACCOUNT_ORDER_OPTIONS,
@@ -20,7 +21,8 @@ import { ConfirmDialog } from './confirm-dialog';
 import { Feedback, SECTION_STYLES } from './shared';
 import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
 
-const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+/** What the server keeps (`User#ensure_valid_profile_image`); other types would be dropped. */
+const AVATAR_TYPES = ['image/jpeg', 'image/png'];
 
 /** Sign-in email and the change waiting for its confirmation link (GET/POST /api/v1/email_change). */
 interface EmailState {
@@ -87,14 +89,14 @@ interface EmailState {
       <div class="avatar-actions">
         <label class="button button--outline button--small" [class.disabled]="feedback.busy()">
           <relay-icon name="upload" />Cambiar foto
-          <input class="file-input" type="file" accept="image/jpeg,image/png,image/webp" [disabled]="feedback.busy()" (change)="pickAvatar($event)" />
+          <input class="file-input" type="file" accept="image/jpeg,image/png" [disabled]="feedback.busy()" (change)="pickAvatar($event)" />
         </label>
         @if (avatarUrl()) {
           <button type="button" class="button button--secondary button--small" [disabled]="feedback.busy()" (click)="removeAvatar()">
             <relay-icon name="trash-2" />Quitar
           </button>
         }
-        <span class="hint">JPEG, PNG o WebP · máx. 5 MB</span>
+        <span class="hint">JPEG o PNG · máx. 5 MB</span>
       </div>
     </section>
 
@@ -328,7 +330,7 @@ export class ProfileSection {
     input.value = '';
     if (!file) return;
     if (!AVATAR_TYPES.includes(file.type) || file.size > 5 * 1024 * 1024) {
-      this.feedback.error.set('La foto debe ser JPEG, PNG o WebP y ocupar como mucho 5 MB.');
+      this.feedback.error.set('La foto debe ser JPEG o PNG y ocupar como mucho 5 MB.');
       return;
     }
     await this.feedback.run('Foto actualizada', async () => {
@@ -389,6 +391,10 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
   aurora: ['#0a0f14', '#111921', '#e8eef2', 'linear-gradient(135deg, #6ee7b7, #a78bfa)'],
   ocaso: ['#120d0c', '#1a1412', '#f4ece7', 'linear-gradient(135deg, #fbbf77, #f472b6)'],
   malva: ['#131018', '#1c1623', '#f1ecf6', 'linear-gradient(135deg, #cdb1f5, #e7a8c8)'],
+  medianoche: ['#05060a', '#0d0f16', '#e9ebf2', 'linear-gradient(135deg, #7aa2ff, #b18cff)'],
+  abisal: ['#031019', '#091a25', '#e3eef4', 'linear-gradient(135deg, #5eead4, #60a5fa)'],
+  boreal: ['#060e0b', '#0d1713', '#e7f0ea', 'linear-gradient(135deg, #86efac, #f9a8d4)'],
+  nebulosa: ['#0c0919', '#151029', '#eceaf8', 'linear-gradient(135deg, #a5b4fc, #f0abfc)'],
 };
 
 /** Preferences: theme, defaults and interface (classic Preferencias + Apariencia). */
@@ -436,7 +442,7 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
     @if (prefs(); as current) {
       <p class="group-label">Apariencia</p>
       <section class="card">
-        <relay-card-head icon="sun-moon" tone="violet" title="Tema" subtitle="Aurora, Ocaso y Malva son oscuros, con color y degradados al estilo Ilos." />
+        <relay-card-head icon="sun-moon" tone="violet" title="Tema" subtitle="De Aurora a Nebulosa, todos oscuros, con color y degradados al estilo Ilos." />
         <div class="themes" role="radiogroup" aria-label="Tema">
           @for (option of themes; track option) {
             <button type="button" role="radio" class="theme" [attr.aria-checked]="current.theme === option"
@@ -505,6 +511,17 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
                 (click)="update({ show_sidebar: !current.show_sidebar })"></button>
             </span>
           </div>
+          <div class="set-row tone-blue">
+            <span class="set-icon"><relay-icon name="panel-left-close" /></span>
+            <span class="set-text">
+              <strong>Barra de secciones solo con iconos</strong>
+              <small>Oculta los nombres de Inicio, Transacciones, Agenda… para ganar espacio. Se guarda en este navegador.</small>
+            </span>
+            <span class="set-control">
+              <button type="button" role="switch" class="switch" aria-label="Barra de secciones solo con iconos"
+                [attr.aria-checked]="compactRail()" (click)="compactRail.set(!compactRail())"></button>
+            </span>
+          </div>
           <div class="set-row tone-orange">
             <span class="set-icon"><relay-icon name="sparkles" /></span>
             <span class="set-text">
@@ -531,6 +548,8 @@ export class PreferencesSection {
   protected readonly ready = this.feedback.ready;
   protected readonly prefs = signal<FullPreferences | null>(null);
   protected readonly themes = THEME_CHOICES;
+  /** This browser only, like the other shell layout choices. */
+  protected readonly compactRail = inject(LayoutPrefs).compactRail;
   protected readonly periods = PERIOD_OPTIONS;
   protected readonly orders = ACCOUNT_ORDER_OPTIONS;
 

@@ -1,35 +1,42 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import { formatMoney, minorUnits, shortDate } from '../../core/format';
-import type { HouseholdOverview } from '../../core/household';
+import { HISTORY_RANGES, type HistoryRange, type HouseholdOverview } from '../../core/household';
 import { toCents } from '../../core/planning';
-import { type BalancePoint, BalanceChart } from '../../shared/balance-chart';
+import { type BalancePoint, BalanceChart, trimLeadingFlat } from '../../shared/balance-chart';
 import { Icon } from '../../shared/icon';
+import { TabIndicator } from '../../shared/tab-indicator';
 
 function money(value: string, currency: string, sign = false): string {
   return formatMoney(toCents(value, minorUnits(currency)), currency, { sign });
 }
 
-/** Classic households/_portfolio: the members' combined wealth and its last year. */
+/** Classic households/_portfolio: the members' combined net worth and its evolution over the chosen period. */
 @Component({
   selector: 'relay-household-portfolio',
-  imports: [BalanceChart, Icon],
+  imports: [BalanceChart, Icon, TabIndicator],
   styles: `
-    .top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
-    h2 { font-size: 16px; font-weight: var(--font-weight-medium); }
-    .totals { display: flex; flex-wrap: wrap; gap: 20px; font-size: 14px; }
-    .totals dt { color: var(--text-secondary); }
-    .totals dd { font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; }
-    .history { font-size: 14px; font-weight: var(--font-weight-medium); color: var(--text-secondary); }
+    .chart-card { padding-bottom: 16px; }
+    .chart-card > .muted { padding: 0 16px; }
     .skeleton-hero { width: 12rem; height: 36px; }
+    .chart-body { transition: opacity 150ms ease; }
+    .chart-body .chart-skeleton { margin: 0 16px 16px; }
+    .chart-body[data-loading='true'] { opacity: 0.55; }
   `,
   template: `
-    <section class="card">
-      <div class="top">
+    <section class="card chart-card" aria-labelledby="household-wealth">
+      <div class="chart-card-top">
         <div>
-          <h2>Patrimonio conjunto</h2>
+          <h2 id="household-wealth" class="chart-title">Patrimonio conjunto</h2>
           @if (overview(); as data) {
             @if (data.portfolio; as portfolio) {
-              <p class="hero-value privacy-sensitive">{{ money(portfolio.net, data.currency) }}</p>
+              <p class="chart-value privacy-sensitive">{{ money(portfolio.net, data.currency) }}</p>
+              @if (trend(); as change) {
+                <p class="trend" [attr.data-tone]="change.tone">
+                  <span class="privacy-sensitive">{{ change.value }}</span>
+                  <span class="trend-percent">(<relay-icon [name]="change.icon" />{{ change.percent }})</span>
+                  <span class="muted">{{ caption() }}</span>
+                </p>
+              }
             } @else {
               <p class="muted small">{{ data.wealth_accounts ? missingRates : 'No hay cuentas incluidas en el patrimonio del hogar.' }}</p>
             }
@@ -37,45 +44,56 @@ function money(value: string, currency: string, sign = false): string {
             <p class="skeleton skeleton-hero"></p>
           }
         </div>
-        @if (overview()?.portfolio; as portfolio) {
-          <dl class="totals">
-            <div><dt>Activos del hogar</dt><dd class="privacy-sensitive">{{ money(portfolio.assets, overview()!.currency) }}</dd></div>
-            <div><dt>Deudas del hogar</dt><dd class="privacy-sensitive">{{ money(portfolio.liabilities, overview()!.currency) }}</dd></div>
-          </dl>
+        @if (overview()?.wealth_accounts) {
+          <div class="segmented segmented--small" role="radiogroup" aria-label="Periodo del gráfico" relayTabIndicator>
+            @for (option of ranges; track option.value) {
+              <button type="button" role="radio" [class.active]="range() === option.value" [attr.aria-checked]="range() === option.value"
+                (click)="rangeChange.emit(option.value)">{{ option.label }}</button>
+            }
+          </div>
         }
       </div>
 
       @if (overview(); as data) {
-        @if (data.history; as history) {
-          <p class="history">Evolución del último año</p>
-          @if (trend(); as change) {
-            <p class="trend" [attr.data-tone]="change.tone">
-              <span class="privacy-sensitive">{{ change.value }}</span>
-              <span class="trend-percent">(<relay-icon [name]="change.icon" />{{ change.percent }})</span>
-              <span class="muted">desde el {{ date(history.start_date) }}</span>
-            </p>
-          }
-          <relay-balance-chart [points]="points()" [currency]="data.currency" [tone]="trend()?.tone ?? 'neutral'" />
+        @if (data.history) {
+          <div class="chart-body" [attr.data-loading]="loading()" [attr.aria-busy]="loading()">
+            <relay-balance-chart [points]="points()" [currency]="data.currency" [tone]="trend()?.tone ?? 'neutral'" />
+          </div>
         } @else if (data.wealth_accounts) {
           <p class="muted small">Faltan saldos históricos o tipos de cambio para mostrar la gráfica.</p>
         }
       } @else {
-        <p class="skeleton chart-skeleton"></p>
+        <div class="chart-body"><p class="skeleton chart-skeleton"></p></div>
       }
-      <p class="muted small">Suma de activos menos deudas de los integrantes, sin hipotecas. Cada cuenta compartida se cuenta una vez.</p>
+      <p class="muted small">Activos menos deudas de los integrantes, sin hipotecas. Cada cuenta compartida se cuenta una vez.</p>
     </section>
   `,
 })
 export class HouseholdPortfolio {
   readonly overview = input.required<HouseholdOverview | null>();
+  /** The chart's period; the page reloads the history when it changes. */
+  readonly range = input<HistoryRange>('1y');
+  /** True while the history of a newly picked period is on its way. */
+  readonly loading = input(false);
+  readonly rangeChange = output<HistoryRange>();
+  protected readonly ranges = HISTORY_RANGES;
   protected readonly missingRates = 'Faltan tipos de cambio para parte de estos datos.';
   protected readonly money = money;
   protected readonly date = shortDate;
+  /** «último año», or «desde el 3 mar 2021» for all time (the first recorded balance). */
+  protected readonly caption = computed(() => {
+    const range = this.range();
+    const first = this.points()[0]?.date;
+    if (range === 'all' && first) return `desde el ${shortDate(first)}`;
+    return HISTORY_RANGES.find((option) => option.value === range)?.caption ?? '';
+  });
 
   protected readonly points = computed<BalancePoint[]>(() => {
     const data = this.overview();
     const units = minorUnits(data?.currency ?? 'EUR');
-    return (data?.history?.points ?? []).map((point) => ({ date: point.date, cents: toCents(point.value, units) }));
+    const points = (data?.history?.points ?? []).map((point) => ({ date: point.date, cents: toCents(point.value, units) }));
+    // All time starts where the accounts started moving, not at an early opening date.
+    return this.range() === 'all' ? trimLeadingFlat(points) : points;
   });
 
   protected readonly trend = computed(() => {

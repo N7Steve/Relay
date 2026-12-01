@@ -11,6 +11,10 @@ const WEB_THEME_MODES = {
   aurora: "dark",
   ocaso: "dark",
   malva: "dark",
+  medianoche: "dark",
+  abisal: "dark",
+  boreal: "dark",
+  nebulosa: "dark",
 };
 
 export default class extends Controller {

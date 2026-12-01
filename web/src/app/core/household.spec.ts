@@ -1,11 +1,13 @@
 import type { Account } from './finance';
 import { type FamilyAccounts, familyGroups } from './family';
 import {
+  HISTORY_RANGES,
   type HouseholdSetup,
   type MemberRow,
   contributionChart,
   fundPositions,
   fundingOptions,
+  historyStart,
   memberRows,
   membersError,
   sharePercents,
@@ -166,5 +168,24 @@ describe('contributionChart', () => {
     const chart = contributionChart([{ month: '2026-11-01', members: {} }], members);
     expect(chart.ticks).toEqual([]);
     expect(chart.columns[0].bars.every((bar) => bar.percent === 0)).toBe(true);
+  });
+});
+
+describe('historyStart', () => {
+  const today = new Date(2026, 11, 1);
+
+  it('starts the joint wealth chart where each period begins', () => {
+    expect(historyStart('1m', today)).toBe('2026-11-01');
+    expect(historyStart('3m', today)).toBe('2026-09-01');
+    expect(historyStart('6m', today)).toBe('2026-06-01');
+    expect(historyStart('ytd', today)).toBe('2026-01-01');
+    expect(historyStart('1y', today)).toBe('2025-12-01');
+    expect(historyStart('3y', today)).toBe('2023-12-01');
+    expect(historyStart('5y', today)).toBe('2021-12-01');
+  });
+
+  it('asks from far back for «Todo»; the server starts at the first balance', () => {
+    expect(historyStart('all', today)).toBe('1970-01-01');
+    expect(HISTORY_RANGES.at(-1)).toEqual(expect.objectContaining({ value: 'all', label: 'Todo' }));
   });
 });

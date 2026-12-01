@@ -20,10 +20,13 @@ module Api::HouseholdOperations
 
   # The household page: wealth of the members, each member's lifetime position
   # in the selected account's common fund, the common contributions month by
-  # month, and the month's adjustments and expenses.
+  # month, and the month's adjustments and expenses. history_start_date picks
+  # where the wealth history begins (default one year ago; an early date returns
+  # it from the first recorded balance).
   def get_household_overview(args)
     period = report_period(args)
-    dashboard = Account::Household::Dashboard.new(user, period: period, account_id: args["account_id"])
+    history_start = Api::Input.date(args["history_start_date"], name: "history_start_date") if args["history_start_date"].present?
+    dashboard = Account::Household::Dashboard.new(user, period: period, account_id: args["account_id"], history_start: history_start)
     accounts = dashboard.activity_accounts.select { |record| access.allowed?(record, :read) }
     selected = dashboard.account if dashboard.account && accounts.include?(dashboard.account)
     { currency: dashboard.currency, start_date: period.start_date.iso8601, end_date: period.end_date.iso8601,
@@ -142,14 +145,18 @@ module Api::HouseholdOperations
       family.users.where(id: [ record.owner_id, *record.account_shares.pluck(:user_id) ].compact).order(:created_at, :id).to_a
     end
 
+    # Contributions are named after their contributor ("Aportación · Daniel"),
+    # so there is no single contribution name to expose. avatar_key changes
+    # with the member's picture (GET /api/v1/users/:id/avatar?v=avatar_key).
     def household_json(record)
-      sample = HouseholdContribution.new(account: record)
       { account_id: record.id, account_name: record.name, currency: record.currency, household: record.household?,
-        members: record.household_members.includes(:user).map do |member|
-          { user_id: member.user_id, name: member.user.display_name, share_weight: member.share_weight }
+        members: record.household_members.includes(user: { profile_image_attachment: :blob }).map do |member|
+          avatar = member.user.profile_image
+          { user_id: member.user_id, name: member.user.display_name, initials: member.user.initials, share_weight: member.share_weight,
+            avatar_key: avatar.attached? ? avatar.blob.checksum : nil }
         end,
         eligible_users: household_eligible_users(record).map { |candidate| { user_id: candidate.id, name: candidate.display_name } },
-        contribution_name: sample.normalized_name, contribution_marker: I18n.t("households.contribution_marker", locale: record.family.locale),
+        contribution_marker: I18n.t("households.contribution_marker", locale: record.family.locale),
         capabilities: access.account_capabilities(record) }
     end
 

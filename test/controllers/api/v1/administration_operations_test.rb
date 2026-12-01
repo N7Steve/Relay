@@ -61,6 +61,27 @@ class Api::V1::AdministrationOperationsTest < ActionDispatch::IntegrationTest
     assert_response :forbidden
   end
 
+  test "members link their profile picture, or none so the initials show" do
+    member = users(:family_member)
+    member.profile_image.purge if member.profile_image.attached?
+    @user.profile_image.purge if @user.profile_image.attached?
+    file_fixture("profile_image.png").open("rb") do |image|
+      member.profile_image.attach(io: image, filename: "avatar.png", content_type: "image/png")
+    end
+
+    invoke("list_members", {})
+    assert_response :success, response.body
+    rows = response.parsed_body["data"].index_by { |row| row["id"] }
+    avatar_url = rows.dig(member.id, "avatar_url")
+    assert_equal api_v1_user_avatar_path(member, v: member.reload.profile_image.blob.created_at.to_i), avatar_url
+    assert_nil rows.dig(@user.id, "avatar_url")
+    assert_not response.body.include?(member.email)
+
+    get avatar_url, headers: { "X-Api-Key" => @key.display_key }
+    assert_response :success
+    assert_equal "image/webp", response.media_type
+  end
+
   test "family preferences require family admin and validate currency and timezone" do
     invoke("update_family_settings", name: "Relay group", timezone: "Europe/Madrid", month_start_day: 10, idempotency_key: "family")
     assert_response :success, response.body

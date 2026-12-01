@@ -4,17 +4,21 @@ import { errorMessage } from '../core/api';
 import { Finance } from '../core/finance';
 import { formatMoney, minorUnits, shortDate } from '../core/format';
 import {
+  type HistoryRange,
   type HouseholdCandidate,
   type HouseholdContribution,
   type HouseholdOverview,
   type HouseholdSetup,
   Households,
   fundPositions,
+  historyStart,
 } from '../core/household';
 import { type HouseholdReport, Phase3 } from '../core/phase3';
 import { monthEnd, monthStart, toCents } from '../core/planning';
+import { storedSignal } from '../core/prefs';
 import { Transactions } from '../core/transactions';
 import { Icon } from '../shared/icon';
+import { UserAvatar, userAvatarUrl } from '../shared/user-avatar';
 import { MonthSwitcher } from '../shared/month-switcher';
 import { TabIndicator } from '../shared/tab-indicator';
 import { HouseholdActivity } from './household/household-activity';
@@ -41,7 +45,7 @@ export interface CategoryLine {
 @Component({
   selector: 'relay-household',
   host: { class: 'motion-children' },
-  imports: [RouterLink, Icon, MonthSwitcher, LoanHouseholdCard, HouseholdPortfolio, HouseholdActivity, HouseholdContributionsChart, TabIndicator],
+  imports: [RouterLink, Icon, UserAvatar, MonthSwitcher, LoanHouseholdCard, HouseholdPortfolio, HouseholdActivity, HouseholdContributionsChart, TabIndicator],
   styles: `
     :host { display: flex; flex-direction: column; gap: 16px; }
     h2.title { font-size: 16px; font-weight: var(--font-weight-medium); }
@@ -62,7 +66,7 @@ export interface CategoryLine {
     .fund-member[data-state='pending'] { --tone: var(--color-warning); }
     .fund-member[data-state='ahead'] { --tone: var(--color-blue-500); }
     .fund-who { display: flex; align-items: center; gap: 10px; }
-    .fund-avatar { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 999px; font-size: 13px;
+    .fund-avatar { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; overflow: hidden; border-radius: 999px; font-size: 13px;
       font-weight: var(--font-weight-semibold); color: var(--member); background-color: color-mix(in oklab, var(--member) 14%, transparent); }
     .fund-who strong { flex: 1; min-width: 0; font-weight: var(--font-weight-medium); }
     .fund-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap;
@@ -129,7 +133,8 @@ export interface CategoryLine {
         <p class="alert alert--error" role="alert">{{ message }}</p>
       }
 
-      <relay-household-portfolio [overview]="overview()" />
+      <relay-household-portfolio [overview]="overview()" [range]="historyRange()" [loading]="historyLoading()"
+        (rangeChange)="pickHistoryRange($event)" />
 
       @if (overview(); as data) {
         @if (data.accounts.length > 1) {
@@ -168,7 +173,7 @@ export interface CategoryLine {
               @for (member of fund(); track member.user_id) {
                 <div class="fund-member" [attr.data-state]="member.state" [style.--member]="member.color">
                   <div class="fund-who">
-                    <span class="fund-avatar" aria-hidden="true">{{ member.initial }}</span>
+                    <span class="fund-avatar" aria-hidden="true"><relay-user-avatar [src]="memberPhoto(member.user_id)" [initials]="member.initial" /></span>
                     <strong class="truncate">{{ member.name }}</strong>
                     <span class="fund-pill privacy-sensitive"><relay-icon [name]="member.icon" />{{ member.status }}</span>
                   </div>
@@ -318,6 +323,9 @@ export class HouseholdPage {
   protected readonly candidates = signal<HouseholdCandidate[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
+  /** Period of the joint wealth chart. */
+  protected readonly historyRange = storedSignal<HistoryRange>('household-history-range', '1y');
+  protected readonly historyLoading = signal(false);
   /** Bumped after a write: reloads without blanking what is on screen. */
   private readonly version = signal(0);
 
@@ -338,6 +346,12 @@ export class HouseholdPage {
   protected readonly members = computed(() => this.setup()?.members ?? []);
   protected readonly monthLabel = computed(() => new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(this.month()));
   /** Each member's global position in the common fund (since the account's first movement). */
+  /** The member's profile picture (get_household carries avatar_key), null without one. */
+  protected memberPhoto(userId: string): string | null {
+    const member = this.members().find((row) => row.user_id === userId);
+    return member ? userAvatarUrl(member.user_id, member.avatar_key) : null;
+  }
+
   protected readonly fund = computed(() => {
     const lifetime = this.overview()?.lifetime;
     return lifetime ? fundPositions(lifetime.members, lifetime.currency) : [];
@@ -402,6 +416,31 @@ export class HouseholdPage {
     this.selected.set(id);
   }
 
+  /** Reloads only the wealth history for a new period, keeping the rest of the page in place. */
+  protected pickHistoryRange(range: HistoryRange): void {
+    if (range === this.historyRange()) return;
+    this.historyRange.set(range);
+    void this.loadHistory(range);
+  }
+
+  private historyRequested = 0;
+
+  private async loadHistory(range: HistoryRange): Promise<void> {
+    const shown = this.overview();
+    if (!shown) return;
+    const request = ++this.historyRequested;
+    this.historyLoading.set(true);
+    try {
+      const data = await this.households.overview(shown.account_id, this.month(), historyStart(range));
+      if (request !== this.historyRequested || range !== this.historyRange()) return;
+      this.overview.update((current) => (current ? { ...current, history: data.history } : current));
+    } catch {
+      /* the previous period stays on screen */
+    } finally {
+      if (request === this.historyRequested) this.historyLoading.set(false);
+    }
+  }
+
   protected changed(message: string): void {
     this.notice.set(message);
     this.version.update((value) => value + 1);
@@ -433,14 +472,17 @@ export class HouseholdPage {
     }
     this.overviewError.set(null);
     let overview: HouseholdOverview;
+    const range = this.historyRange();
     try {
-      overview = await this.households.overview(selected, month);
+      overview = await this.households.overview(selected, month, historyStart(range));
     } catch (err) {
       if (request === this.requested) this.overviewError.set(errorMessage(err));
       return;
     }
     if (request !== this.requested) return;
     this.overview.set(overview);
+    // The period changed while this load was on its way.
+    if (range !== this.historyRange()) void this.loadHistory(this.historyRange());
     const id = overview.account_id;
     if (!id) return;
     const end = monthEnd(month);

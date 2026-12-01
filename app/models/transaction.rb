@@ -150,6 +150,21 @@ class Transaction < ApplicationRecord
     household_contribution.present?
   end
 
+  # The member behind a movement, shown as its avatar. For money coming into a
+  # household account it is the contributor of a recorded contribution, or else
+  # the owner on the other side of a transfer, even when that is the viewer:
+  # every member's contributions must be told apart. Elsewhere (including the
+  # household's own payments out) it is only another member's side of a
+  # transfer (e.g. a partner paying into a shared account).
+  def counterparty_member_for(viewer)
+    if entry&.account&.household? && entry.amount.negative?
+      recorded_household_contribution&.contributor || transfer_counterparty_owner
+    else
+      owner = transfer_counterparty_owner
+      owner unless owner == viewer
+    end
+  end
+
   # All kinds where money moves between accounts (transfer? returns true).
   # Used for search filters, rule conditions, and UI display.
   TRANSFER_KINDS = %w[funds_movement cc_payment loan_payment investment_contribution transfer_to_excluded transfer_from_excluded].freeze

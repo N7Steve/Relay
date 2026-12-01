@@ -134,7 +134,6 @@ export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_o
               @case ('upcoming') { <ng-container [ngTemplateOutlet]="upcomingWidget" /> }
               @case ('distribution') { <ng-container [ngTemplateOutlet]="distributionWidget" /> }
               @case ('months') { <ng-container [ngTemplateOutlet]="monthsWidget" /> }
-              @case ('portfolio') { <ng-container [ngTemplateOutlet]="portfolioWidget" /> }
               @case ('activity') { <ng-container [ngTemplateOutlet]="activityWidget" /> }
             }
           </div>
@@ -406,48 +405,6 @@ export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_o
       </section>
     </ng-template>
 
-    <ng-template #portfolioWidget>
-      <section class="card">
-        <header class="card-header">
-          <h2>Hogar e inversiones</h2>
-        </header>
-        @if (overview(); as data) {
-          <ul class="home-list">
-            @for (household of data.households; track household.account_id) {
-              <li>
-                <span class="home-category-icon home-tone-household"><relay-icon name="users" /></span>
-                <span class="home-upcoming-text">
-                  <a [routerLink]="['/household']" class="truncate">{{ household.account_name }}</a>
-                  <small class="muted">Tu parte: <span class="privacy-sensitive">{{ amount(household.my_share, household.currency) }}</span>
-                    · aportado <span class="privacy-sensitive">{{ amount(household.contributed, household.currency) }}</span></small>
-                </span>
-                <span class="amount privacy-sensitive" [class.amount--debt]="Number(household.balance) < 0"
-                  [class.amount--income]="Number(household.balance) > 0">{{ signedAmount(household.balance, household.currency) }}</span>
-              </li>
-            }
-            @if (data.investments && Number(data.investments.portfolio_value.amount) > 0) {
-              <li>
-                <span class="home-category-icon home-tone-investment"><relay-icon name="chart-line" /></span>
-                <span class="home-upcoming-text">
-                  <a routerLink="/investments">Cartera de inversión</a>
-                  <small class="muted">Plusvalías latentes:
-                    <span class="privacy-sensitive">{{ amount(data.investments.unrealized_gains.amount, data.investments.unrealized_gains.currency) }}</span></small>
-                </span>
-                <span class="amount privacy-sensitive">{{ amount(data.investments.portfolio_value.amount, data.investments.portfolio_value.currency) }}</span>
-              </li>
-            }
-            @if (!data.households.length && !(data.investments && Number(data.investments.portfolio_value.amount) > 0)) {
-              <li class="muted home-empty">Sin cuentas de hogar ni inversiones.</li>
-            }
-          </ul>
-        } @else {
-          @for (row of [1, 2]; track row) {
-            <p class="skeleton skeleton-row"></p>
-          }
-        }
-      </section>
-    </ng-template>
-
     <ng-template #activityWidget>
     <section class="card feed">
       <header class="feed-header">
@@ -519,7 +476,7 @@ export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_o
     .home-legend-previous::before { background-color: var(--text-subdued) !important; }
     .home-stack { display: flex; gap: 2px; height: 10px; overflow: hidden; border-radius: 999px; background-color: var(--color-surface-inset); }
     .home-stack span { min-width: 3px; background-color: var(--tone); }
-    .home-categories, .home-upcoming, .home-dist-rows, .home-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+    .home-categories, .home-upcoming, .home-dist-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
     .home-categories li, .home-dist-rows li {
       display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 7px 0;
       border-top: 1px solid var(--divider); font-size: 14px;
@@ -531,15 +488,13 @@ export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_o
       color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent);
     }
     .home-category-icon .icon { width: 16px; height: 16px; }
-    .home-tone-household { --tone: var(--color-indigo-500); }
-    .home-tone-investment { --tone: var(--color-blue-500); }
     .home-agenda-summary { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--text-secondary); }
     .home-agenda-summary strong { color: var(--text-primary); }
-    .home-upcoming li, .home-list li {
+    .home-upcoming li {
       display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 0;
       border-top: 1px solid var(--divider);
     }
-    .home-upcoming li:first-child, .home-list li:first-child { border-top: 0; }
+    .home-upcoming li:first-child { border-top: 0; }
     .home-upcoming li { grid-template-columns: auto auto minmax(0, 1fr) auto; }
     .home-up-avatar {
       --tone: var(--text-secondary);
@@ -564,10 +519,11 @@ export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_o
     .home-dist + .home-dist { margin-top: 8px; }
     .home-dist-head { display: flex; justify-content: space-between; align-items: baseline; }
     .home-dot { width: 10px; height: 10px; border-radius: 999px; background-color: var(--tone); }
-    .home-months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; align-items: end; }
+    /* Own bar sizes (not the shared .bars of Informes): wide bars that fill most of each month's column. */
+    .home-months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; align-items: end; }
     .home-month { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
-    .home-month-bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
-    .home-month-bars .bar { width: 12px; min-height: 2px; border-radius: 4px 4px 0 0; }
+    .home-month-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; width: 86%; max-width: 120px; height: 120px; }
+    .home-month-bars .bar { flex: 1 1 0; width: auto; min-width: 0; min-height: 2px; border-radius: 5px 5px 0 0; }
     .home-month-net { font-size: 11px; font-weight: var(--font-weight-medium); white-space: nowrap; }
     .feed-row--compact { grid-template-columns: minmax(0, 8fr) minmax(0, 3fr) minmax(0, 2fr); }
     @container (min-width: 480px) { .home-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -742,10 +698,6 @@ export class HomePage {
 
   protected amount(value: string | null | undefined, currency: string): string {
     return formatMoney(toCents(value, minorUnits(currency)), currency);
-  }
-
-  protected signedAmount(value: string, currency: string): string {
-    return formatMoney(toCents(value, minorUnits(currency)), currency, { sign: true });
   }
 
   protected cents(value: number, currency: string): string {

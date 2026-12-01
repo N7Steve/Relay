@@ -33,8 +33,9 @@ class Api::V1::TransactionsController < Api::V1::BaseController
 
     # Include necessary associations for efficient queries
     transactions_query = transactions_query.includes(
-      { entry: :account },
+      { entry: { account: :household_members } },
       :category, :merchant, :tags,
+      { recorded_household_contribution: { contributor: { profile_image_attachment: :blob } } },
       transfer_as_outflow: { inflow_transaction: { entry: { account: { owner: { profile_image_attachment: :blob } } } } },
       transfer_as_inflow: { outflow_transaction: { entry: { account: { owner: { profile_image_attachment: :blob } } } } }
     ).reverse_chronological

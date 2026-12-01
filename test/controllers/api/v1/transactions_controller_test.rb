@@ -1084,6 +1084,48 @@ end
     assert_nil body["counterparty_owner"]
   end
 
+  test "a household account names the member behind each contribution, the caller included" do
+    member = users(:family_member)
+    household = @family.accounts.create!(name: "Hipoteca", balance: 0, currency: "USD", accountable: Depository.new, owner: @user)
+    household.share_with!(member, permission: "full_control")
+    household.replace_household_members!([ { user_id: @user.id }, { user_id: member.id } ])
+    mine = @family.accounts.create!(name: "Mine", balance: 1000, currency: "USD", accountable: Depository.new, owner: @user)
+    own = Transfer::Creator.new(family: @family, source_account_id: mine.id, destination_account_id: household.id,
+      date: Date.current, amount: 50).create
+    member.profile_image.attach(io: file_fixture("profile_image.png").open, filename: "avatar.png", content_type: "image/png")
+    record_deposit = lambda do
+      deposit = household.entries.create!(name: "Ingreso", date: Date.current, amount: -80, currency: "USD", entryable: Transaction.new)
+      household.household_contributions.create!(inflow_transaction: deposit.transaction, contributor: member, purpose: "common")
+      deposit
+    end
+    deposit = record_deposit.call
+    list = lambda do
+      queries = capture_sql_queries do
+        get api_v1_transactions_url, params: { account_id: household.id, per_page: 100 }, headers: api_headers(@api_key)
+      end
+      assert_response :success
+      [ response.parsed_body["transactions"].index_by { |row| row["id"] }, queries.grep(/household_members|household_contributions|active_storage/).size ]
+    end
+
+    rows, queries = list.call
+    mine_row = rows.fetch(own.inflow_transaction_id)
+    assert_equal "Contribution · Bob", mine_row["name"]
+    assert_equal [ @user.id, @user.initials ], mine_row["counterparty_owner"].values_at("id", "initials")
+    assert_nil mine_row.dig("counterparty_owner", "avatar_key")
+    member_row = rows.fetch(deposit.entryable_id)
+    assert_equal "Contribution · Jakob", member_row["name"]
+    assert_equal member.id, member_row.dig("counterparty_owner", "id")
+    assert_equal member.profile_image.blob.checksum, member_row.dig("counterparty_owner", "avatar_key")
+
+    3.times { record_deposit.call }
+    _, more_queries = list.call
+    assert_equal queries, more_queries, "the member behind each row is preloaded"
+
+    # Outside the household account, the caller's own side stays without an owner.
+    get api_v1_transaction_url(own.outflow_transaction), headers: api_headers(@api_key)
+    assert_nil response.parsed_body["counterparty_owner"]
+  end
+
   test "index renders transfer rows without per-transfer transaction lookups" do
     transfer = create_transfer_between_accounts
 

@@ -110,10 +110,12 @@ else
   json.transfer nil
 end
 
-# Another member's side of a transfer (e.g. a partner paying into a shared
-# account). Only the member is exposed, never their account.
-counterparty_owner = transaction.transfer_counterparty_owner
-if counterparty_owner && counterparty_owner != api_access.user
+# The member behind the movement (Transaction#counterparty_member_for): in a
+# household account the contributor or transfer counterparty, the caller
+# included; elsewhere another member's side of a transfer. Only the member is
+# exposed, never their account.
+counterparty_owner = transaction.counterparty_member_for(api_access.user)
+if counterparty_owner
   avatar = counterparty_owner.profile_image
   json.counterparty_owner do
     json.id counterparty_owner.id

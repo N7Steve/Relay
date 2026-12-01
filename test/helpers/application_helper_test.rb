@@ -141,6 +141,9 @@ class ApplicationHelperTest < ActionView::TestCase
     assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "aurora" }, theme_root_attributes("aurora"))
     assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "ocaso" }, theme_root_attributes("ocaso"))
     assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "malva" }, theme_root_attributes("malva"))
+    %w[medianoche abisal boreal nebulosa].each do |theme|
+      assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => theme }, theme_root_attributes(theme))
+    end
     assert_equal({ "data-theme" => "system", "data-theme-user-preference-value" => "system" }, theme_root_attributes(nil))
   end
 end

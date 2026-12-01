@@ -253,6 +253,26 @@ textarea {
   height: 18px;
 }
 
+/* Icon-only rail (Ajustes › Preferencias › Interfaz). Desktop only: the
+   mobile drawer keeps its labels. Items carry title and aria-label instead. */
+@media (min-width: 1024px) {
+  .rail {
+    transition: width var(--motion-base) var(--ease-out);
+  }
+  .rail-compact {
+    --rail-width: 60px;
+  }
+  .rail-compact .rail-items {
+    gap: 6px;
+  }
+  .rail-compact .rail-item {
+    padding-bottom: 0;
+  }
+  .rail-compact .rail-label {
+    display: none;
+  }
+}
+
 .avatar-button {
   padding: 0;
   border: 0;

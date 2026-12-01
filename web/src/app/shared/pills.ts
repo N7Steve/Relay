@@ -1,6 +1,7 @@
 import { Component, computed, input } from '@angular/core';
 import type { CategoryRef, Tag, Transaction } from '../core/transactions';
 import { Icon } from './icon';
+import { UserAvatar, userAvatarUrl } from './user-avatar';
 
 const UNCATEGORIZED = { name: 'Sin categoría', color: '#737373', icon: 'circle-dashed' };
 const TRANSFER = { name: 'Transferencia', color: '#444CE7', icon: 'arrow-right-left' };
@@ -63,17 +64,19 @@ export class TagPill {
 
 /**
  * Row avatar (36px), in the classic order: transfer icon, merchant logo, then
- * the category icon tinted with its colour.
+ * the category icon tinted with its colour. A movement with a member behind it
+ * (counterparty_owner: a household contributor or a partner's transfer) shows
+ * that member's photo, or their initials without one.
  */
 @Component({
   selector: 'relay-transaction-avatar',
-  imports: [Icon],
+  imports: [Icon, UserAvatar],
   host: { class: 'tx-avatar', '[style.--tone]': 'tone()' },
   template: `
     @if (logo(); as url) {
       <img [src]="url" alt="" loading="lazy" />
-    } @else if (initials(); as text) {
-      <span class="tx-avatar-initials">{{ text }}</span>
+    } @else if (member(); as owner) {
+      <relay-user-avatar [src]="owner.photo" [initials]="owner.initials" />
     } @else {
       <relay-icon [name]="icon()" />
     }
@@ -87,7 +90,10 @@ export class TransactionAvatar {
       ? null
       : (transaction.merchant?.logo_url ?? null);
   });
-  protected readonly initials = computed(() => this.transaction().counterparty_owner?.initials ?? null);
+  protected readonly member = computed(() => {
+    const owner = this.transaction().counterparty_owner;
+    return owner ? { photo: userAvatarUrl(owner.id, owner.avatar_key), initials: owner.initials } : null;
+  });
   protected readonly tone = computed(() => {
     const transaction = this.transaction();
     if (transaction.native_operation === 'valuation') return valuationLook(transaction.signed_amount_cents).tone;

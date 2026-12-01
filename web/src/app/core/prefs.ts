@@ -1,4 +1,4 @@
-import { signal, type WritableSignal } from '@angular/core';
+import { Injectable, signal, type WritableSignal } from '@angular/core';
 
 /** A signal persisted in this browser (layout preferences only, never data). */
 export function storedSignal<T>(key: string, fallback: T): WritableSignal<T> {
@@ -21,6 +21,13 @@ export function storedSignal<T>(key: string, fallback: T): WritableSignal<T> {
   };
   value.update = (fn: (current: T) => T) => value.set(fn(value()));
   return value;
+}
+
+/** Shell layout choices shared by the shell and Ajustes (this browser only). */
+@Injectable({ providedIn: 'root' })
+export class LayoutPrefs {
+  /** Section rail with icons only, no labels (desktop; the mobile drawer keeps them). */
+  readonly compactRail = storedSignal('rail-compact', false);
 }
 
 /** Open/closed state of sidebar groups, keyed like the classic persisted disclosures. */

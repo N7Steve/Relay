@@ -77,7 +77,8 @@ export interface Transaction {
     currency: string;
     other_account?: { id: string; name: string; account_type: string };
   } | null;
-  counterparty_owner: { id: string; name: string; initials: string } | null;
+  /** The member behind the movement: a household contributor (the caller included) or a partner's side of a transfer. */
+  counterparty_owner: { id: string; name: string; initials: string; avatar_key?: string | null } | null;
 }
 
 export interface Page<T> {

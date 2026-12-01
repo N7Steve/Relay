@@ -50,17 +50,18 @@ export function marketBars(rows: readonly Valuation[]): { axis: number; bars: Ma
   selector: 'relay-breakdown-market',
   imports: [Icon, RouterLink],
   styles: `
-    :host { display: flex; flex-direction: column; gap: 12px; }
-    .head { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: var(--font-weight-medium); }
+    :host { display: flex; flex-direction: column; gap: 14px; }
+    .head { display: flex; align-items: center; gap: 10px; padding: 0 16px 0 4px; font-size: 16px; font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; }
     .head relay-icon, .head strong { color: var(--t); }
-    .head strong { font-weight: var(--font-weight-semibold); }
+    .head strong { margin-left: auto; font-size: 17px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
     .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; color: var(--text-secondary);
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-size: 13px; color: var(--text-secondary);
       background-color: color-mix(in oklab, var(--c) 9%, transparent); }
     .chip relay-icon, .chip strong { color: var(--c); }
     .chip strong { font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
-    .market { display: flex; flex-direction: column; padding: 6px 12px; border-radius: 12px; box-shadow: var(--shadow-border-xs); }
-    .bar-row { display: grid; grid-template-columns: minmax(6rem, 12rem) minmax(4rem, 1fr) minmax(6.5rem, auto); align-items: center; gap: 12px; padding: 7px 0; }
+    .market { display: flex; flex-direction: column; padding: 4px 16px; border-radius: 14px; box-shadow: var(--shadow-border-xs); }
+    .bar-row { display: grid; grid-template-columns: minmax(6rem, 13rem) minmax(4rem, 1fr) minmax(7.5rem, auto); align-items: center; gap: 18px;
+      min-height: 56px; padding: 12px 0; font-size: 15px; }
     .bar-row + .bar-row { border-top: 1px solid var(--border-secondary); }
     .acc { overflow: hidden; color: var(--text-primary); font-weight: var(--font-weight-medium); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
     .acc:hover { text-decoration: underline; }

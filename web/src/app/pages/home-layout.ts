@@ -1,4 +1,4 @@
-export type HomeWidgetKey = 'networth' | 'kpis' | 'pace' | 'categories' | 'upcoming' | 'distribution' | 'months' | 'portfolio' | 'activity';
+export type HomeWidgetKey = 'networth' | 'kpis' | 'pace' | 'categories' | 'upcoming' | 'distribution' | 'months' | 'activity';
 
 export const HOME_WIDGETS: { key: HomeWidgetKey; title: string; icon: string; tone: string; wide: boolean }[] = [
   { key: 'networth', title: 'Patrimonio neto', icon: 'chart-line', tone: 'var(--color-indigo-500)', wide: true },
@@ -8,7 +8,6 @@ export const HOME_WIDGETS: { key: HomeWidgetKey; title: string; icon: string; to
   { key: 'upcoming', title: 'Próximos movimientos', icon: 'calendar-days', tone: 'var(--color-blue-500)', wide: false },
   { key: 'distribution', title: 'Distribución del patrimonio', icon: 'layers', tone: 'var(--color-green-500)', wide: false },
   { key: 'months', title: 'Últimos meses', icon: 'chart-column', tone: 'var(--color-violet-500)', wide: false },
-  { key: 'portfolio', title: 'Hogar e inversiones', icon: 'users', tone: 'var(--color-indigo-500)', wide: false },
   { key: 'activity', title: 'Actividad reciente', icon: 'list', tone: 'var(--text-secondary)', wide: true },
 ];
 

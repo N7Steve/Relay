@@ -17,7 +17,7 @@ class UserTest < ActiveSupport::TestCase
   end
 
   test "accepts the Relay web themes and rejects unknown ones" do
-    %w[light dark relay ilos grafito aurora ocaso malva].each do |theme|
+    %w[light dark relay ilos grafito aurora ocaso malva medianoche abisal boreal nebulosa].each do |theme|
       @user.theme = theme
       assert @user.valid?, "#{theme} should be a valid theme"
       assert_equal theme, @user.theme

@@ -73,13 +73,22 @@ export interface HouseholdExpense {
   currency: string;
 }
 
+/** A member of a household account; avatar_key versions their profile picture (null without one). */
+export interface HouseholdMemberRef {
+  user_id: string;
+  name: string;
+  share_weight: number;
+  initials?: string;
+  avatar_key?: string | null;
+}
+
 /** get_household: who shares the account and who could. */
 export interface HouseholdSetup {
   account_id: string;
   account_name: string;
   currency: string;
   household: boolean;
-  members: { user_id: string; name: string; share_weight: number }[];
+  members: HouseholdMemberRef[];
   eligible_users: { user_id: string; name: string }[];
   capabilities: { read: boolean; annotate: boolean; write: boolean };
 }
@@ -258,6 +267,46 @@ function niceStep(raw: number): number {
   return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * power;
 }
 
+export type HistoryRange = '1m' | '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y' | 'all';
+
+/** Periods of the joint wealth chart, as the home net worth chart picks them. */
+export const HISTORY_RANGES: { value: HistoryRange; label: string; caption: string }[] = [
+  { value: '1m', label: '1M', caption: 'últimos 30 días' },
+  { value: '3m', label: '3M', caption: 'últimos 3 meses' },
+  { value: '6m', label: '6M', caption: 'últimos 6 meses' },
+  { value: 'ytd', label: 'Año', caption: 'este año' },
+  { value: '1y', label: '1A', caption: 'último año' },
+  { value: '3y', label: '3A', caption: 'últimos 3 años' },
+  { value: '5y', label: '5A', caption: 'últimos 5 años' },
+  { value: 'all', label: 'Todo', caption: 'desde el inicio' },
+];
+
+/** The server starts the history at the first recorded balance, so «Todo» just asks from far back. */
+const ALL_TIME_START = '1970-01-01';
+
+/** history_start_date for get_household_overview: where the joint wealth chart begins. */
+export function historyStart(range: HistoryRange, today = new Date()): string {
+  const back = (months: number) => isoDate(new Date(today.getFullYear(), today.getMonth() - months, today.getDate()));
+  switch (range) {
+    case '1m':
+      return isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30));
+    case '3m':
+      return back(3);
+    case '6m':
+      return back(6);
+    case 'ytd':
+      return isoDate(new Date(today.getFullYear(), 0, 1));
+    case '1y':
+      return back(12);
+    case '3y':
+      return back(36);
+    case '5y':
+      return back(60);
+    default:
+      return ALL_TIME_START;
+  }
+}
+
 /** Outflows a specific contribution can fund, keeping the current link even when it is from another month. */
 export function fundingOptions(expenses: readonly HouseholdExpense[], linkedId: string | null): (HouseholdExpense | { transaction_id: string; name: string; date: null; amount: null; currency: null })[] {
   if (!linkedId || expenses.some((row) => row.transaction_id === linkedId)) return [...expenses];
@@ -269,8 +318,13 @@ export function fundingOptions(expenses: readonly HouseholdExpense[], linkedId: 
 export class Households {
   private readonly api = inject(Api);
 
-  overview(accountId: string | null, month: Date): Promise<HouseholdOverview> {
-    return this.api.action('get_household_overview', { ...(accountId ? { account_id: accountId } : {}), ...period(month) });
+  /** `historyStart` is where the joint wealth chart begins (the server defaults to one year ago). */
+  overview(accountId: string | null, month: Date, historyStart?: string): Promise<HouseholdOverview> {
+    return this.api.action('get_household_overview', {
+      ...(accountId ? { account_id: accountId } : {}),
+      ...period(month),
+      ...(historyStart ? { history_start_date: historyStart } : {}),
+    });
   }
 
   setup(accountId: string): Promise<HouseholdSetup> {

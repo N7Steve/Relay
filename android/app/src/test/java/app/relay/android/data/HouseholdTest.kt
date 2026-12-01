@@ -100,7 +100,11 @@ class HouseholdTest {
     }
 
     @Test fun themesMatchTheWebChoicesAndLegacyNames() {
-        assertEquals(listOf("light", "dark", "relay", "ilos", "grafito", "aurora", "ocaso", "malva"), ThemeChoice.entries.map { it.key })
+        assertEquals(
+            listOf("light", "dark", "relay", "ilos", "grafito", "aurora", "ocaso", "malva", "medianoche", "abisal", "boreal", "nebulosa"),
+            ThemeChoice.entries.map { it.key },
+        )
+        assertEquals(ThemeChoice.Brand, ThemeChoice.from("future-theme"))
         assertEquals(ThemeChoice.Aurora, ThemeChoice.from("laguna"))
         assertEquals(ThemeChoice.Ocaso, ThemeChoice.from("duna"))
         assertEquals(ThemeChoice.Brand, ThemeChoice.from(null))

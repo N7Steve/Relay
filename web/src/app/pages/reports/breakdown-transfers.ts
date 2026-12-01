@@ -69,44 +69,44 @@ const ICONS: Record<TransferDirection, string> = { out: 'arrow-up-right', in: 'a
   selector: 'relay-breakdown-transfers',
   imports: [Icon, BreakdownMovementsList],
   styles: `
-    :host { display: flex; flex-direction: column; gap: 12px; }
-    .head { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: var(--font-weight-medium); }
+    :host { display: flex; flex-direction: column; gap: 16px; }
+    .head { display: flex; align-items: center; gap: 10px; padding: 0 16px 0 4px; font-size: 16px; font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; }
     .head relay-icon { color: var(--text-secondary); }
-    .head strong { font-weight: var(--font-weight-semibold); }
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 10px; }
-    .tile { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
+    .head strong { margin-left: auto; font-size: 17px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; }
+    .tile { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px;
       background-color: color-mix(in oklab, var(--t) 7%, var(--color-container)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--t) 18%, transparent); }
-    .tile > div { display: flex; flex-direction: column; min-width: 0; }
-    .tile span { font-size: 12px; color: var(--text-secondary); }
-    .tile strong { font-size: 17px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
-    .tile small { font-size: 11.5px; color: var(--text-subdued); }
-    .glyph { display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; border-radius: 999px; font-size: 15px;
+    .tile > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .tile span { font-size: 12.5px; color: var(--text-secondary); }
+    .tile strong { font-size: 18px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+    .tile small { font-size: 12px; color: var(--text-subdued); }
+    .glyph { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 999px; font-size: 16px;
       color: var(--t); background-color: color-mix(in oklab, var(--t) 14%, transparent); }
-    .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 2px -4px; font-size: 12px;
+    .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 12px 16px 0 4px; font-size: 12px;
       font-weight: var(--font-weight-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
     .block-head span:last-child { font-weight: var(--font-weight-medium); letter-spacing: 0; text-transform: none; }
-    .list { border-radius: 12px; box-shadow: var(--shadow-border-xs); }
+    .list { border-radius: 14px; box-shadow: var(--shadow-border-xs); }
     .item + .item { border-top: 1px solid var(--border-secondary); }
-    .row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(3rem, 8rem) 3.5rem minmax(6.5rem, auto); align-items: center; gap: 12px;
-      padding: 8px 12px 8px 10px; border-radius: 12px; cursor: pointer; }
+    .row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(4rem, 9rem) 4.5rem minmax(7.5rem, auto); align-items: center; gap: 16px;
+      min-height: 60px; padding: 12px 16px 12px 12px; border-radius: 14px; cursor: pointer; }
     .row:hover { background-color: var(--color-surface-hover, var(--color-surface-inset)); }
-    .who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
     .name { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; border: 0; font: inherit; color: inherit;
       background: none; text-align: left; cursor: pointer; }
-    .name strong { overflow: hidden; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+    .name strong { overflow: hidden; font-size: 15px; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
     .caret { flex-shrink: 0; color: var(--text-subdued); transition: transform 150ms ease; }
     .name[aria-expanded='true'] .caret { transform: rotate(90deg); }
-    .who small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; color: var(--text-subdued); }
-    .movs { padding: 0 7px; border: 0; border-radius: 999px; font: inherit; font-size: 11.5px; color: var(--text-secondary);
+    .who small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; color: var(--text-secondary); }
+    .movs { padding: 2px 9px; border: 0; border-radius: 999px; font: inherit; font-size: 12px; line-height: 1.3; color: var(--text-secondary);
       background-color: var(--color-surface-inset); cursor: pointer; }
     .movs:hover, .movs[aria-expanded='true'] { color: var(--text-primary); text-decoration: underline; }
-    .meter { height: 6px; overflow: hidden; border-radius: 999px; background-color: var(--color-container-inset); }
+    .meter { height: 8px; overflow: hidden; border-radius: 999px; background-color: var(--color-container-inset); }
     .meter span { display: block; height: 100%; border-radius: inherit; background-color: var(--t); }
     .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .share { font-size: 12.5px; color: var(--text-secondary); }
-    .total { font-weight: var(--font-weight-semibold); color: var(--t); }
+    .share { font-size: 13px; color: var(--text-secondary); }
+    .total { font-size: 15px; font-weight: var(--font-weight-semibold); color: var(--t); }
     @media (max-width: 640px) {
-      .row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
+      .row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; min-height: 52px; padding: 10px 12px 10px 8px; }
       .row .meter, .row .share { display: none; }
     }
     @media print { .movs { display: none; } }

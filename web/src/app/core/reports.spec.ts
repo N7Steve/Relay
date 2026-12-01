@@ -1,5 +1,6 @@
 import { changeLabel } from '../pages/reports';
-import { spreadLabels } from '../shared/report-charts';
+import { TestBed } from '@angular/core/testing';
+import { ReportSpendingTrend, spreadLabels } from '../shared/report-charts';
 import { cumulativePaths, periodDays, periodFor, periodLabel, sankeyLayout, shiftPeriod } from './reports';
 
 describe('report periods', () => {
@@ -79,6 +80,21 @@ describe('cumulativePaths', () => {
     expect(paths.max).toBe(100);
     expect(paths.current).toBe('M0.0,50.0 L100.0,0.0');
     expect(paths.previous).toBe('M0.0,80.0 L100.0,60.0');
+    expect(paths.average).toBe('');
+  });
+
+  it('draws the 12-month average on the same scale, which can set the maximum', () => {
+    const paths = cumulativePaths(
+      [{ date: 'a', amount: '50' }, { date: 'b', amount: '100' }],
+      [{ date: 'a', amount: '20' }, { date: 'b', amount: '40' }],
+      100,
+      100,
+      0,
+      [{ date: 'a', amount: '100' }, { date: 'b', amount: '200' }],
+    );
+    expect(paths.max).toBe(200);
+    expect(paths.current).toBe('M0.0,75.0 L100.0,50.0');
+    expect(paths.average).toBe('M0.0,50.0 L100.0,0.0');
   });
 });
 
@@ -86,5 +102,26 @@ describe('spreadLabels', () => {
   it('keeps labels apart and inside the box, preserving their order', () => {
     expect(spreadLabels([100, 300], 40, 400)).toEqual([100, 300]);
     expect(spreadLabels([390, 380, 385], 40, 400)).toEqual([380, 300, 340]);
+  });
+});
+
+describe('ReportSpendingTrend', () => {
+  const points = (...amounts: number[]) => amounts.map((amount, i) => ({ date: `2026-03-0${i + 1}`, amount: String(amount) }));
+
+  function render(average?: ReturnType<typeof points> | null) {
+    const fixture = TestBed.createComponent(ReportSpendingTrend);
+    fixture.componentRef.setInput('current', points(0, 10, 20));
+    fixture.componentRef.setInput('previous', points(5, 15, 25));
+    fixture.componentRef.setInput('currency', 'EUR');
+    if (average !== undefined) fixture.componentRef.setInput('average', average);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it('draws the 12-month average as a third line when it comes', () => {
+    expect(render().querySelector('.trend-average')).toBeNull();
+    expect(render(null).querySelector('.trend-average')).toBeNull();
+    const line = render(points(4, 12, 30)).querySelector('.trend-average');
+    expect(line?.getAttribute('d')).toMatch(/^M0\.0,/);
   });
 });

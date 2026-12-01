@@ -24,6 +24,24 @@ class Family::BackupTest < ActiveSupport::TestCase
     assert_equal 2, tags.pluck(:user_id).uniq.compact.size
   end
 
+  test "restores household contributions named after their contributor, also from older backups" do
+    owner = @source.users.create!(email: "owner@example.com", first_name: "Ana", password: "Password123!", role: "admin")
+    member = @source.users.create!(email: "daniel@example.com", first_name: "Daniel", password: "Password123!", role: "member")
+    @account.update!(owner: owner)
+    @account.share_with!(member, permission: "full_control")
+    @account.replace_household_members!([ { user_id: owner.id }, { user_id: member.id } ])
+    deposit = transaction(@account, "Ingreso", -100)
+    @account.household_contributions.create!(inflow_transaction: deposit.transaction, contributor: member, purpose: "common")
+    deposit.update_columns(name: "Contribution · Checking")
+
+    content = Family::Backup.new(@source).generate_ndjson
+    @source.users.each { |user| user.update_column(:email, "source-#{user.id}@example.com") }
+    Family::DataImporter.new(@target, content).import!
+    restored = @target.entries.find_by!(amount: -100)
+    assert_equal "Contribution · Daniel", restored.name
+    assert_nil restored.transaction.category_id
+  end
+
   test "round trips native shared expenses and explicit false despite a historical tag" do
     tag = @source.tags.create!(name: "Gastos compartidos", color: "#123456")
     shared = transaction(@account, "Shared expense", 100)

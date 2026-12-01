@@ -9,6 +9,7 @@ import {
   type HouseholdCandidate,
   type HouseholdContribution,
   type HouseholdExpense,
+  type HouseholdMemberRef,
   type HouseholdOverview,
   Households,
   PURPOSE_LABELS,
@@ -16,17 +17,19 @@ import {
 } from '../../core/household';
 import { toCents } from '../../core/planning';
 import { Icon } from '../../shared/icon';
+import { UserAvatar, userAvatarUrl } from '../../shared/user-avatar';
 import { ConfirmDialog } from '../settings/confirm-dialog';
 
 /**
  * Classic households/_activity (second half): the inflows still to classify,
  * the month's contributions (a collapsed detail; the chart above shows them)
  * and the household adjustments, with the classic write actions (record,
- * edit, remove, record all suggested).
+ * edit, remove, record all suggested). Compensations only appear when the
+ * month has any.
  */
 @Component({
   selector: 'relay-household-activity',
-  imports: [NgTemplateOutlet, FormsModule, Icon, ConfirmDialog],
+  imports: [NgTemplateOutlet, FormsModule, Icon, UserAvatar, ConfirmDialog],
   styles: `
     :host { display: flex; flex-direction: column; gap: 16px; }
     .head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -36,6 +39,8 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
     .summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; }
     button.summary { padding: 0; border: 0; font: inherit; color: inherit; background: none; cursor: pointer; }
     .summary-text { display: flex; flex-direction: column; min-width: 0; font-size: 14px; }
+    .summary-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .summary-who .avatar { width: 32px; height: 32px; overflow: hidden; font-size: 12px; }
     /* Detalle de aportaciones: closed by default, compact rows with dividers. */
     .detail { gap: 0; padding: 0; overflow: hidden; }
     .detail-toggle { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border: 0; font: inherit; color: inherit;
@@ -210,18 +215,18 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
       }
     </section>
 
-    <section class="card">
-      <header>
-        <h3>Compensaciones</h3>
-        <p class="muted small">Salidas marcadas como «Ajuste del hogar»: cambian el saldo de la cuenta, pero no cuentan en lo que cada uno aporta al fondo común.</p>
-      </header>
-      @if (overview(); as data) {
-        @if (data.adjustments.length) {
+    @if (overview()?.adjustments; as adjustments) {
+      @if (adjustments.length) {
+        <section class="card">
+          <header>
+            <h3>Compensaciones</h3>
+            <p class="muted small">Salidas marcadas como «Ajuste del hogar»: cambian el saldo de la cuenta, pero no cuentan en lo que cada uno aporta al fondo común.</p>
+          </header>
           <div class="table-wrap">
             <table class="table">
               <thead><tr><th scope="col">Movimiento</th><th scope="col">Fecha</th><th scope="col">Importe</th></tr></thead>
               <tbody>
-                @for (entry of data.adjustments; track entry.id) {
+                @for (entry of adjustments; track entry.id) {
                   <tr>
                     <th scope="row">{{ entry.name }}</th>
                     <td>{{ date(entry.date) }}</td>
@@ -231,13 +236,9 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
               </tbody>
             </table>
           </div>
-        } @else {
-          <p class="muted small">No hay compensaciones este mes.</p>
-        }
-      } @else {
-        <p class="skeleton skeleton-item"></p>
+        </section>
       }
-    </section>
+    }
 
     @if (removing(); as row) {
       <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Quitar la aportación?" body="El movimiento se conserva y deja de contar como aportación; Relay no volverá a registrarlo automáticamente."
@@ -245,9 +246,14 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
     }
 
     <ng-template #summary let-row>
-      <span class="summary-text">
-        <strong class="truncate">{{ row.contributor_name }} · {{ purposeLabel(row.purpose) }}</strong>
-        <span class="muted small truncate">{{ date(row.date) }}@if (fundedName(row); as funded) { · Financia «{{ funded }}»}@if (row.notes) { · {{ row.notes }}}@if (row.excluded) { · Excluida de los totales}</span>
+      <span class="summary-who">
+        <span class="avatar" aria-hidden="true">
+          <relay-user-avatar [src]="contributorPhoto(row.contributor_id)" [initials]="contributorInitials(row)" />
+        </span>
+        <span class="summary-text">
+          <strong class="truncate">{{ row.contributor_name }} · {{ purposeLabel(row.purpose) }}</strong>
+          <span class="muted small truncate">{{ date(row.date) }}@if (fundedName(row); as funded) { · Financia «{{ funded }}»}@if (row.notes) { · {{ row.notes }}}@if (row.excluded) { · Excluida de los totales}</span>
+        </span>
       </span>
       <span class="summary-end">
         <span class="amount amount--income privacy-sensitive">{{ money(row.amount, row.currency) }}</span>
@@ -261,7 +267,7 @@ import { ConfirmDialog } from '../settings/confirm-dialog';
 export class HouseholdActivity {
   private readonly households = inject(Households);
   readonly overview = input.required<HouseholdOverview | null>();
-  readonly members = input.required<{ user_id: string; name: string }[]>();
+  readonly members = input.required<HouseholdMemberRef[]>();
   readonly contributions = input.required<HouseholdContribution[] | null>();
   readonly candidates = input.required<HouseholdCandidate[] | null>();
   readonly accountId = input.required<string>();
@@ -333,6 +339,16 @@ export class HouseholdActivity {
 
   protected memberName(userId: string): string {
     return this.members().find((member) => member.user_id === userId)?.name ?? '';
+  }
+
+  /** The contributor's profile picture, so each member's contributions are told apart; null shows the initials. */
+  protected contributorPhoto(userId: string): string | null {
+    const member = this.members().find((row) => row.user_id === userId);
+    return member ? userAvatarUrl(member.user_id, member.avatar_key) : null;
+  }
+
+  protected contributorInitials(row: HouseholdContribution): string {
+    return this.members().find((member) => member.user_id === row.contributor_id)?.initials || row.contributor_name.charAt(0);
   }
 
   protected purposeLabel(purpose: ContributionPurpose): string {

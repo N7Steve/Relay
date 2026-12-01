@@ -40,6 +40,7 @@ module Api::ReportingOperations
 
   # Cumulative daily spending of a period against the month before it, as the
   # dashboard's spending chart. The comparison total stops at the same day count.
+  # `average` is the 12-month average pace on the period's days (see spending_average).
   def get_spending_trend(args)
     period = report_period(args, max_days: 92)
     previous = Period.custom(start_date: period.start_date.prev_month, end_date: period.start_date - 1)
@@ -48,11 +49,12 @@ module Api::ReportingOperations
     current, prior = spending_series(statement, period), spending_series(statement, previous)
     comparison = prior[[ current.size, prior.size ].min - 1]
     current_total, comparison_total = current.last.fetch(:amount).to_d, comparison.fetch(:amount).to_d
+    average, average_periods = spending_average(statement, period, accounts)
     report_envelope(period, accounts).merge(
       previous_period: { start_date: previous.start_date.iso8601, end_date: previous.end_date.iso8601 },
       current_total: current_total.to_s("F"), comparison_total: comparison_total.to_s("F"),
       comparison_end_date: comparison.fetch(:date), delta: (current_total - comparison_total).to_s("F"),
-      current: current, previous: prior)
+      current: current, previous: prior, average: average, average_periods: average_periods)
   end
 
   def get_category_report(args)
@@ -547,6 +549,42 @@ module Api::ReportingOperations
         cumulative += daily[date]&.total || 0
         { date: date.iso8601, amount: cumulative.to_d.to_s("F") }
       end
+    end
+
+    # Average cumulative spending of the last 12 months, day by day on the
+    # period's dates. The windows are the period moved back by whole months:
+    # by as many as it takes to end before the period starts, then each of the
+    # 11 months before. A monthly period averages the previous 12 months; a
+    # quarter (or any custom range up to 92 days) averages the 12 rolling
+    # windows of its length ending in the months before it. Each window's
+    # cumulative curve is read at the same day offset, holding its total past
+    # its last day when it is shorter (February against a 31-day month).
+    # Windows that start before the month of the accounts' first transaction
+    # stay out, so a recent history is not diluted with empty months. Returns
+    # [points, windows counted], or [nil, 0] without any window.
+    def spending_average(statement, period, accounts)
+      first = family.entries.where(account_id: accounts.select(:id), entryable_type: "Transaction", excluded: false).minimum(:date)
+      return [ nil, 0 ] unless first
+
+      shift = 1
+      shift += 1 until period.end_date.prev_month(shift) < period.start_date
+      windows = (shift...(shift + 12)).filter_map do |months|
+        start_date = period.start_date.prev_month(months)
+        Period.custom(start_date: start_date, end_date: period.end_date.prev_month(months)) if start_date >= first.beginning_of_month
+      end
+      return [ nil, 0 ] if windows.empty?
+
+      span = Period.custom(start_date: windows.last.start_date, end_date: windows.first.end_date)
+      daily = statement.daily_expense_series(period: span).to_h { |row| [ row.date, row.total.to_d ] }
+      curves = windows.map do |window|
+        cumulative = BigDecimal("0")
+        window.date_range.map { |date| cumulative += daily.fetch(date, 0) }
+      end
+      points = period.date_range.each_with_index.map do |date, index|
+        total = curves.sum { |curve| curve[[ index, curve.size - 1 ].min] }
+        { date: date.iso8601, amount: (total / curves.size).round(2).to_s("F") }
+      end
+      [ points, curves.size ]
     end
 
     def financial_series(series)

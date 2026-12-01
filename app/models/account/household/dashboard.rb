@@ -1,9 +1,12 @@
 class Account::Household::Dashboard
   attr_reader :accounts, :period, :account
 
-  def initialize(user, period:, account_id: nil)
+  # history_start: first day of the wealth history (default: one year ago);
+  # it never starts before the first recorded balance.
+  def initialize(user, period:, account_id: nil, history_start: nil)
     @user = user
     @period = period
+    @history_start = history_start
     @accounts = user.household_accounts.includes(:accountable).alphabetically.to_a
     raise ActiveRecord::RecordNotFound if accounts.empty?
 
@@ -38,7 +41,8 @@ class Account::Household::Dashboard
     first_balance = Balance.where(account_id: account_ids).minimum(:date)
     return unless first_balance && first_balance < Date.current
 
-    chart_period = Period.custom(start_date: [ first_balance, 1.year.ago.to_date ].max, end_date: Date.current)
+    start = [ [ first_balance, @history_start || 1.year.ago.to_date ].max, Date.current.prev_day ].min
+    chart_period = Period.custom(start_date: start, end_date: Date.current)
     Balance::ChartSeriesBuilder.new(account_ids: account_ids, currency: currency, period: chart_period).balance_series
   end
 

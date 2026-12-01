@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type LoanDetail, type LoanPayment, loanPercent, monthsLabel, pointsDelta } from '../../core/loans';
 import type { LoanListItem } from '../../core/phase3';
 import { chartGeometry } from './loan-chart';
-import { householdLoans } from './loan-household-card';
+import { householdLoans, paymentCountdown } from './loan-household-card';
 import { indexSeries } from './loan-rates';
 import { instalmentSeries, scheduleYears } from './loan-schedule';
 import { scenarioQuery } from './loan-simulator';
@@ -146,6 +146,14 @@ describe('household mortgage card', () => {
   it('shows the loans the household account is or pays', () => {
     const loans = [item('loan-1', 'household'), item('loan-2', 'personal'), item('household', null)];
     expect(householdLoans(loans, 'household').map((row) => row.account.id)).toEqual(['loan-1', 'household']);
+  });
+
+  it('counts the days to the next instalment', () => {
+    const today = new Date(2026, 11, 1, 18, 30);
+    expect(paymentCountdown('2026-12-01', today)).toBe('hoy');
+    expect(paymentCountdown('2026-12-02', today)).toBe('mañana');
+    expect(paymentCountdown('2026-12-15', today)).toBe('en 14 días');
+    expect(paymentCountdown('2026-11-28', today)).toBe('hace 3 días');
   });
 });
 

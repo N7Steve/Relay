@@ -38,6 +38,42 @@ class Api::V1::AccountSecurityControllerTest < ActionDispatch::IntegrationTest
     assert @user.reload.authenticate("NewPassw0rd!")
   end
 
+  test "changes the password from a Relay web session with its CSRF token" do
+    original = ActionController::Base.allow_forgery_protection
+    ActionController::Base.allow_forgery_protection = true
+    get api_v1_web_session_url
+    post api_v1_web_session_url, params: { email: @user.email, password: user_password_test },
+      headers: { "X-CSRF-Token" => response.parsed_body["csrf_token"] }, as: :json
+    assert_response :success
+    token = response.parsed_body["csrf_token"]
+    body = { user: { password_challenge: user_password_test, password: "NewPassw0rd!", password_confirmation: "NewPassw0rd!" } }
+
+    patch "/api/v1/account_security/password", params: body, as: :json
+    assert_response :forbidden
+    assert_not @user.reload.authenticate("NewPassw0rd!")
+
+    patch "/api/v1/account_security/password", params: body, headers: { "X-CSRF-Token" => token }, as: :json
+    assert_response :ok
+    assert @user.reload.authenticate("NewPassw0rd!")
+    assert_not @user.authenticate(user_password_test)
+
+    # The session that changed it stays signed in.
+    get api_v1_web_session_url
+    assert response.parsed_body["authenticated"]
+  ensure
+    ActionController::Base.allow_forgery_protection = original
+  end
+
+  test "rejects a blank or short new password" do
+    sign_in @user
+
+    patch "/api/v1/account_security/password", params: { user: { password_challenge: user_password_test, password: "", password_confirmation: "" } }, as: :json
+    assert_response :unprocessable_entity
+    patch "/api/v1/account_security/password", params: { user: { password_challenge: user_password_test, password: "Short1!", password_confirmation: "Short1!" } }, as: :json
+    assert_response :unprocessable_entity
+    assert @user.reload.authenticate(user_password_test)
+  end
+
   test "enrols two-step verification with a code and returns backup codes once" do
     sign_in @user
 

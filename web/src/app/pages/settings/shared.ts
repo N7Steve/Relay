@@ -67,8 +67,12 @@ export const SECTION_STYLES = `
   /* First load: only the header and the skeleton show, then the whole body
      appears at once (fade only, nothing moves). See SettingsSkeleton in ui.ts. */
   :host(.is-loading) > *:not(.settings-head):not(.settings-skeleton) { display: none !important; }
+  /* Fill mode backwards, never both/forwards: an opacity animation still in
+     effect after it ends makes every card its own stacking context, so a
+     popover opened in one card (the CSV export filters) painted under the
+     cards that follow it. */
   @media (prefers-reduced-motion: no-preference) {
-    :host > *:not(.settings-head):not(.settings-skeleton):not(.callout--toast) { animation: section-reveal 180ms ease-out both; }
+    :host > *:not(.settings-head):not(.settings-skeleton):not(.callout--toast) { animation: section-reveal 180ms ease-out backwards; }
   }
   @keyframes section-reveal { from { opacity: 0; } }
   .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

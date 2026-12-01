@@ -121,13 +121,16 @@ export class ReportSankey {
 const TREND_W = 800;
 const TREND_H = 220;
 
-/** Cumulative daily spending of the period against the previous one. */
+/** Cumulative daily spending of the period against the previous one and, when given, the 12-month average. */
 @Component({
   selector: 'relay-report-spending-trend',
   template: `
     <div class="trend-frame" (pointermove)="hover($event)" (pointerleave)="active.set(null)">
       <svg [attr.viewBox]="'0 0 ' + width + ' ' + height" preserveAspectRatio="none" role="img" aria-label="Gasto acumulado">
         <path [attr.d]="paths().previous" class="trend-previous" fill="none" vector-effect="non-scaling-stroke" />
+        @if (paths().average) {
+          <path [attr.d]="paths().average" class="trend-average" fill="none" vector-effect="non-scaling-stroke" />
+        }
         <path [attr.d]="paths().current" class="trend-current" fill="none" vector-effect="non-scaling-stroke" />
         @if (active() !== null) {
           <line [attr.x1]="cursorX()" [attr.x2]="cursorX()" y1="0" [attr.y2]="height" class="chart-cursor" vector-effect="non-scaling-stroke" />
@@ -138,6 +141,7 @@ const TREND_H = 220;
           <span class="muted">Día {{ info.day }}{{ info.date ? ' · ' + info.date : '' }}</span>
           <strong class="privacy-sensitive">{{ info.current }}</strong>
           <span class="muted privacy-sensitive">Anterior: {{ info.previous }}</span>
+          @if (info.average) {<span class="muted privacy-sensitive">{{ averageLabel() }}: {{ info.average }}</span>}
         </div>
       }
     </div>
@@ -147,16 +151,21 @@ const TREND_H = 220;
     svg { display: block; width: 100%; height: 100%; }
     .trend-current { stroke: var(--amount-out); stroke-width: 2.5; stroke-linejoin: round; }
     .trend-previous { stroke: var(--text-subdued); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .trend-average { stroke: var(--color-blue-500); stroke-width: 2; stroke-dasharray: 1 5; stroke-linecap: round; stroke-linejoin: round; }
   `,
 })
 export class ReportSpendingTrend {
   readonly current = input.required<TrendPoint[]>();
   readonly previous = input.required<TrendPoint[]>();
   readonly currency = input.required<string>();
+  /** Average cumulative spending of the last 12 months on the same days (optional third line). */
+  readonly average = input<TrendPoint[] | null | undefined>(null);
+  /** Its name in the tooltip, as in the legend. */
+  readonly averageLabel = input('Media 12 meses');
   protected readonly width = TREND_W;
   protected readonly height = TREND_H;
   protected readonly active = signal<number | null>(null);
-  protected readonly paths = computed(() => cumulativePaths(this.current(), this.previous(), TREND_W, TREND_H));
+  protected readonly paths = computed(() => cumulativePaths(this.current(), this.previous(), TREND_W, TREND_H, 8, this.average() ?? []));
   protected readonly cursorX = computed(() => ((this.active() ?? 0) / (this.paths().days - 1)) * TREND_W);
   protected readonly readout = computed(() => {
     const index = this.active();
@@ -164,11 +173,13 @@ export class ReportSpendingTrend {
     const pick = (points: TrendPoint[]) => points[Math.min(index, points.length - 1)];
     const current = index < this.current().length ? this.current()[index] : undefined;
     const previous = pick(this.previous());
+    const average = this.average()?.length ? pick(this.average()!) : undefined;
     return {
       day: index + 1,
       date: current ? shortDate(current.date) : '',
       current: current ? money(current.amount, this.currency()) : '—',
       previous: previous ? money(previous.amount, this.currency()) : '—',
+      average: average ? money(average.amount, this.currency()) : '',
     };
   });
 

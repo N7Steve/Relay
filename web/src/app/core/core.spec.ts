@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { classicUrl } from './classic';
 import { type Account, groupAccounts } from './finance';
+import { LayoutPrefs } from './prefs';
 import { Session, csrfInterceptor } from './session';
 import { THEME_CHOICES, THEME_LABELS, applyTheme, nextTheme, normalizeTheme, themeMode } from './theme';
 
@@ -69,7 +70,17 @@ describe('applyTheme', () => {
 
   it('layers the web palettes on their base mode', () => {
     const root = document.createElement('html');
-    const modes = [['ilos', 'dark'], ['grafito', 'dark'], ['aurora', 'dark'], ['ocaso', 'dark'], ['malva', 'dark']] as const;
+    const modes = [
+      ['ilos', 'dark'],
+      ['grafito', 'dark'],
+      ['aurora', 'dark'],
+      ['ocaso', 'dark'],
+      ['malva', 'dark'],
+      ['medianoche', 'dark'],
+      ['abisal', 'dark'],
+      ['boreal', 'dark'],
+      ['nebulosa', 'dark'],
+    ] as const;
     for (const [choice, mode] of modes) {
       applyTheme(root, choice);
       expect([choice, root.dataset['theme'], root.dataset['palette']]).toEqual([choice, mode, choice]);
@@ -84,6 +95,7 @@ describe('applyTheme', () => {
     expect(themeMode('aurora')).toBe('dark');
     expect(themeMode('malva')).toBe('dark');
     expect(themeMode('light')).toBe('light');
+    for (const choice of ['medianoche', 'abisal', 'boreal', 'nebulosa'] as const) expect(themeMode(choice)).toBe('dark');
     for (const choice of THEME_CHOICES) expect(THEME_LABELS[choice]).toBeTruthy();
   });
 
@@ -97,6 +109,7 @@ describe('applyTheme', () => {
     expect(normalizeTheme(null, false)).toBe('light');
     expect(normalizeTheme('neon', true)).toBe('dark');
     expect(normalizeTheme('malva', false)).toBe('malva');
+    expect(normalizeTheme('nebulosa', false)).toBe('nebulosa');
     expect(THEME_CHOICES).not.toContain('system' as never);
   });
 
@@ -110,7 +123,8 @@ describe('applyTheme', () => {
     expect(seen.size).toBe(THEME_CHOICES.length);
     expect(choice).toBe(THEME_CHOICES[0]);
     expect(nextTheme('relay')).toBe('ilos');
-    expect(nextTheme('malva')).toBe('light');
+    expect(nextTheme('malva')).toBe('medianoche');
+    expect(nextTheme('nebulosa')).toBe('light');
   });
 });
 
@@ -150,5 +164,20 @@ describe('csrfInterceptor', () => {
     expect(get.request.headers.has('X-CSRF-Token')).toBe(false);
     get.flush({});
     await read;
+  });
+});
+
+describe('LayoutPrefs', () => {
+  afterEach(() => localStorage.removeItem('relay-web.rail-compact'));
+
+  it('shares the icon-only rail choice and keeps it in this browser', () => {
+    localStorage.removeItem('relay-web.rail-compact');
+    TestBed.resetTestingModule();
+    const prefs = TestBed.inject(LayoutPrefs);
+    expect(prefs.compactRail()).toBe(false);
+
+    prefs.compactRail.set(true);
+    expect(TestBed.inject(LayoutPrefs).compactRail()).toBe(true);
+    expect(localStorage.getItem('relay-web.rail-compact')).toBe('true');
   });
 });

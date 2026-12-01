@@ -136,12 +136,18 @@ offered in Relay web.
   accounts; the breakdown adds «Gastos del hogar» (the user's share by
   category). Investment figures include managed portfolios. Merchant and tag
   rows link to their movements.
-- **Household**: the accumulated common fund per member (pending or ahead), a
-  monthly contributions chart, compensations and categories in the reports
-  style. See [households](../llm-guides/households.md).
+- **Household**: joint net worth with the home chart's periods (1M to «Todo»),
+  the accumulated common fund per member (pending or ahead), a monthly
+  contributions chart, compensations only when the month has any, categories in
+  the reports style and a mortgage card (amortised ring, next instalment split,
+  rate and next revision, remaining term). See [households](../llm-guides/households.md).
 - **Settings**: Google Drive is not offered; CSV export uses the transaction
   filters; the automatic transfer matcher switch (off by default) and the
   Android APK download live in «Conexiones y sistema». Themes: Claro, Oscuro,
-  Relay, Ilos, Grafito, and the dark gradient palettes Aurora, Ocaso and Malva
+  Relay, Ilos, Grafito, and the dark gradient palettes Aurora, Ocaso, Malva,
+  Medianoche (near-black Relay), Abisal (deep-sea Ilos), Boreal (green aurora
+  with a pink fringe) and Nebulosa (indigo night)
   (`web/src/styles/themes.css`; retired Laguna and Duna read as Aurora and
-  Ocaso).
+  Ocaso; classic paints the web-only ones with its dark mode). Ajustes ›
+  Preferencias › Interfaz can reduce the section rail to icons only (stored
+  in this browser).

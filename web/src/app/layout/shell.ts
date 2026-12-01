@@ -6,7 +6,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter } from 'rxjs';
 import { classicUrl } from '../core/classic';
 import { Finance } from '../core/finance';
-import { storedSignal } from '../core/prefs';
+import { LayoutPrefs, storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
 import { THEME_LABELS, Theme } from '../core/theme';
 import { Icon } from '../shared/icon';
@@ -22,7 +22,8 @@ const PANEL_MAX = 480;
   selector: 'relay-shell',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, AccountsPanel, UserAvatar],
   template: `
-    <div class="app" [class.nav-open]="navOpen()" [class.panel-hidden]="!panelVisible() || fullPage()" [class.full-page]="fullPage()" [style.--panel-width.px]="panelWidth()">
+    <div class="app" [class.nav-open]="navOpen()" [class.panel-hidden]="!panelVisible() || fullPage()" [class.full-page]="fullPage()"
+      [class.rail-compact]="compactRail()" [style.--panel-width.px]="panelWidth()">
       <nav class="rail" aria-label="Secciones">
         <a routerLink="/" class="rail-logo" aria-label="Relay — Inicio" (click)="navOpen.set(false)">
           <img src="relay-logo.png" alt="" width="36" height="36" />
@@ -31,7 +32,8 @@ const PANEL_MAX = 480;
           @for (item of rail(); track item.path) {
             <li>
               <a class="rail-item" [routerLink]="item.path" routerLinkActive="active"
-                [routerLinkActiveOptions]="{ exact: !!item.exact }" (click)="navOpen.set(false)">
+                [routerLinkActiveOptions]="{ exact: !!item.exact }" (click)="navOpen.set(false)"
+                [attr.title]="compactRail() ? item.label : null" [attr.aria-label]="compactRail() ? item.label : null">
                 <span class="rail-indicator"></span>
                 <span class="rail-icon"><relay-icon [name]="item.icon" /></span>
                 <span class="rail-label">{{ item.label }}</span>
@@ -40,7 +42,8 @@ const PANEL_MAX = 480;
           }
           @if (session.user()?.family_manager) {
             <li>
-              <a class="rail-item" routerLink="/family" routerLinkActive="active" (click)="navOpen.set(false)">
+              <a class="rail-item" routerLink="/family" routerLinkActive="active" (click)="navOpen.set(false)"
+                [attr.title]="compactRail() ? 'Familia' : null" [attr.aria-label]="compactRail() ? 'Familia' : null">
                 <span class="rail-indicator"></span>
                 <span class="rail-icon"><relay-icon name="users" /></span>
                 <span class="rail-label">Familia</span>
@@ -133,6 +136,8 @@ export class Shell {
   protected readonly panelVisible = storedSignal('panel-visible', true);
   protected readonly panelWidth = storedSignal('panel-width', 320);
   protected readonly privacy = storedSignal('privacy', false);
+  /** Icon-only rail, chosen in Ajustes › Preferencias. */
+  protected readonly compactRail = inject(LayoutPrefs).compactRail;
   private readonly url = signal(this.router.url);
   protected readonly pageTitle = signal('');
   /** Pages that use the whole width, like classic settings: the accounts panel folds away. */

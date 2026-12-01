@@ -17,6 +17,7 @@ import {
   withCurrent,
 } from '../../core/settings';
 import { Icon } from '../../shared/icon';
+import { UserAvatar } from '../../shared/user-avatar';
 import { Feedback, SECTION_STYLES, formatDay } from './shared';
 import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
 
@@ -472,7 +473,7 @@ export class FamilySection {
 @Component({
   selector: 'relay-settings-members',
   host: { '[class.is-loading]': '!ready()' },
-  imports: [FormsModule, Icon, SettingsHead, CardHead, Callout, SettingsSkeleton],
+  imports: [FormsModule, Icon, SettingsHead, CardHead, Callout, SettingsSkeleton, UserAvatar],
   styles: [
     SECTION_STYLES,
     `
@@ -481,7 +482,7 @@ export class FamilySection {
         background-color: color-mix(in oklab, var(--tone) 8%, var(--color-container)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 22%, transparent); }
       .role-count { font-size: 26px; font-weight: var(--font-weight-semibold); line-height: 1.1; color: var(--tone); }
       .role-name { font-size: 12px; font-weight: var(--font-weight-medium); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
-      .avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; font-size: 14px; font-weight: var(--font-weight-semibold);
+      .avatar { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; overflow: hidden; border-radius: 999px; font-size: 14px; font-weight: var(--font-weight-semibold);
         color: var(--color-white); background-image: linear-gradient(135deg, var(--tone), color-mix(in oklab, var(--tone) 55%, var(--color-violet-500))); }
       .member-row--off .avatar { filter: grayscale(1); opacity: 0.6; }
       .member-row--off .set-text { opacity: 0.6; }
@@ -524,7 +525,7 @@ export class FamilySection {
       <div class="set-list">
         @for (member of members(); track member.id) {
           <div class="set-row member-row" [class.member-row--off]="!member.active">
-            <span class="avatar" [class]="'avatar ' + roleTone(member.role)" aria-hidden="true">{{ initials(member) }}</span>
+            <span class="avatar" [class]="'avatar ' + roleTone(member.role)" aria-hidden="true"><relay-user-avatar [src]="member.avatar_url" [initials]="initials(member)" /></span>
             <span class="set-text">
               <strong>{{ fullName(member) }}@if (member.id === session.user()?.id) { <span class="tag-soft tone-indigo">Tú</span> }</strong>
               <small>{{ member.active ? roleHint(member.role) : 'Usuario desactivado' }}</small>

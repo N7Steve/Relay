@@ -183,6 +183,14 @@ export interface SpendingTrend {
   delta: string;
   current: TrendPoint[];
   previous: TrendPoint[];
+  /**
+   * Average cumulative spending of the last 12 months on the period's days
+   * (the period moved back by whole months); null without history. Older
+   * servers leave it out.
+   */
+  average?: TrendPoint[] | null;
+  /** Windows with history behind `average` (12 at most). */
+  average_periods?: number;
 }
 
 export interface SummaryMonth {
@@ -447,16 +455,17 @@ export function sankeyLayout(
   return { nodes: [...placed.values()], links: outLinks };
 }
 
-/** Polyline points ("x,y …") for cumulative series on a shared scale. */
+/** Polyline points ("x,y …") for cumulative series on a shared scale; `average` is optional. */
 export function cumulativePaths(
   current: readonly TrendPoint[],
   previous: readonly TrendPoint[],
   width = 800,
   height = 220,
   pad = 8,
-): { current: string; previous: string; max: number; days: number } {
-  const days = Math.max(current.length, previous.length, 2);
-  const max = Math.max(1, ...current.map((p) => Number(p.amount)), ...previous.map((p) => Number(p.amount)));
+  average: readonly TrendPoint[] = [],
+): { current: string; previous: string; average: string; max: number; days: number } {
+  const days = Math.max(current.length, previous.length, average.length, 2);
+  const max = Math.max(1, ...[...current, ...previous, ...average].map((p) => Number(p.amount)));
   const toPath = (points: readonly TrendPoint[]) =>
     points
       .map((point, index) => {
@@ -465,5 +474,5 @@ export function cumulativePaths(
         return `${index ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(' ');
-  return { current: toPath(current), previous: toPath(previous), max, days };
+  return { current: toPath(current), previous: toPath(previous), average: toPath(average), max, days };
 }

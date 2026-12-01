@@ -1,4 +1,4 @@
-import { Component, computed, inject, output, signal } from '@angular/core';
+import { Component, type ElementRef, computed, inject, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, type SafeUrl } from '@angular/platform-browser';
 import { Api, errorMessage } from '../../core/api';
@@ -54,6 +54,17 @@ export function svgDataUrl(svg: string): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return `data:image/svg+xml;base64,${btoa(binary)}`;
+}
+
+/**
+ * Why a password change can't be sent yet, in the words the form shows, or null.
+ * The server checks the same (AccountSecurityController#update_password).
+ */
+export function passwordProblem(current: string, password: string, confirmation: string, hasPassword: boolean): string | null {
+  if (hasPassword && !current) return 'Escribe tu contraseña actual.';
+  if (password.length < 8) return 'La nueva contraseña debe tener al menos 8 caracteres.';
+  if (password !== confirmation) return 'Las contraseñas no coinciden.';
+  return null;
 }
 
 /** Only digits and spaces, as authenticator apps show them; backup codes keep their letters. */
@@ -119,23 +130,24 @@ export function cleanCode(value: string): string {
               @if (state()?.has_password !== false) {
                 <label class="form-field wide">
                   <span class="form-field__label">Contraseña actual</span>
-                  <input class="form-field__input" type="password" name="current" autocomplete="current-password" required [(ngModel)]="currentPassword" />
+                  <input #currentField class="form-field__input" type="password" name="current" autocomplete="current-password" required [(ngModel)]="currentPassword" />
                 </label>
               }
               <label class="form-field">
                 <span class="form-field__label">Nueva contraseña</span>
-                <input class="form-field__input" type="password" name="new" autocomplete="new-password" minlength="8" required [(ngModel)]="newPassword" />
+                <input #newField class="form-field__input" type="password" name="new" autocomplete="new-password" minlength="8" required [(ngModel)]="newPassword" />
+                <small class="set-text"><span>Mínimo 8 caracteres.</span></small>
               </label>
               <label class="form-field">
                 <span class="form-field__label">Repite la nueva contraseña</span>
-                <input class="form-field__input" type="password" name="confirm" autocomplete="new-password" required [(ngModel)]="confirmPassword" />
+                <input #confirmField class="form-field__input" type="password" name="confirm" autocomplete="new-password" required [(ngModel)]="confirmPassword" />
               </label>
             </div>
             @if (confirmPassword && newPassword !== confirmPassword) {
               <small class="warn">Las contraseñas no coinciden.</small>
             }
             <div class="actions">
-              <button type="submit" class="button button--primary" [disabled]="feedback.busy() || newPassword.length < 8 || newPassword !== confirmPassword">
+              <button type="submit" class="button button--primary" [disabled]="feedback.busy()">
                 <relay-icon name="check" />Guardar contraseña
               </button>
             </div>
@@ -288,6 +300,9 @@ export class AccessSection {
   protected newPassword = '';
   protected confirmPassword = '';
   protected code = '';
+  private readonly currentField = viewChild<ElementRef<HTMLInputElement>>('currentField');
+  private readonly newField = viewChild<ElementRef<HTMLInputElement>>('newField');
+  private readonly confirmField = viewChild<ElementRef<HTMLInputElement>>('confirmField');
 
   constructor() {
     void this.feedback.load(async () => this.state.set(await this.api.get<AccountSecurity>('/account_security')));
@@ -299,9 +314,20 @@ export class AccessSection {
   }
 
   protected async savePassword(): Promise<void> {
+    // What the fields show, not only the bound models: a password manager may fill
+    // them without an input event, which left the models (and the request) empty.
+    const current = this.currentField()?.nativeElement.value ?? this.currentPassword;
+    const password = this.newField()?.nativeElement.value ?? this.newPassword;
+    const confirmation = this.confirmField()?.nativeElement.value ?? this.confirmPassword;
+    const problem = passwordProblem(current, password, confirmation, this.state()?.has_password !== false);
+    if (problem) {
+      this.feedback.notice.set(null);
+      this.feedback.error.set(problem);
+      return;
+    }
     const ok = await this.feedback.run('Contraseña cambiada', async () => {
       await this.api.patch('/account_security/password', {
-        user: { password_challenge: this.currentPassword, password: this.newPassword, password_confirmation: this.confirmPassword },
+        user: { password_challenge: current, password, password_confirmation: confirmation },
       });
     });
     this.currentPassword = '';

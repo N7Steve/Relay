@@ -23,7 +23,7 @@ const nodes = JSON.parse(readFileSync(require.resolve('lucide-static/icon-nodes.
 const UI_ICONS = [
   'pie-chart', 'credit-card', 'calendar-days', 'chart-bar', 'house', 'users', 'user', 'landmark',
   'chart-line', 'bitcoin', 'home', 'car-front', 'plus', 'minus', 'hand-coins', 'chevron-right',
-  'chevron-down', 'chevron-left', 'info', 'panel-left', 'eye', 'eye-off', 'message-circle-question', 'x',
+  'chevron-down', 'chevron-left', 'info', 'panel-left', 'panel-left-close', 'eye', 'eye-off', 'message-circle-question', 'x',
   'arrow-right-left', 'arrow-left-right', 'circle-dashed', 'shapes', 'settings', 'log-out', 'search',
   'list-filter', 'lock', 'repeat', 'tag', 'check', 'trash-2', 'pencil-line', 'external-link', 'menu',
   'refresh-cw', 'arrow-up', 'arrow-down', 'arrow-left', 'arrow-right', 'sparkles', 'sun-moon',

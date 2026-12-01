@@ -88,6 +88,14 @@ class HouseholdContribution < ApplicationRecord
       end
     end
 
+    # The contribution's name from the contributor's first name (then last
+    # name, then the email's local part). Also used by the backup restorer,
+    # which only has the backup's attributes.
+    def name_for(first_name:, last_name:, email:, locale:)
+      label = first_name.to_s.strip.presence || last_name.to_s.strip.presence || email.to_s.split("@").first.presence || email.to_s
+      I18n.with_locale(locale.presence || I18n.default_locale) { I18n.t("households.contribution_name", contributor: label) }
+    end
+
     def suggested_contributor(entry, transfer: entry.transaction.paired_transfer)
       return unless transfer&.confirmed?
       source = transfer.from_account
@@ -120,8 +128,11 @@ class HouseholdContribution < ApplicationRecord
     paired&.confirmed? ? [ inflow_transaction, paired.outflow_transaction ] : [ inflow_transaction ]
   end
 
+  # "Aportación · Daniel": named after the member who put the money in, so the
+  # household's movements tell its members apart. Changes with the contributor.
   def normalized_name
-    I18n.with_locale(account.family.locale) { I18n.t("households.contribution_name", account: account.name) }
+    self.class.name_for(first_name: contributor.first_name, last_name: contributor.last_name,
+      email: contributor.email, locale: account.family.locale)
   end
 
   def normalize_legs!

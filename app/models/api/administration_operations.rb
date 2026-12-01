@@ -46,8 +46,12 @@ module Api::AdministrationOperations
     get_family_settings({})
   end
 
+  # avatar_url links the member's picture through the API's avatar endpoint
+  # (nil shows the initials), like the web session does for the signed-in user.
   def list_members(args)
-    paginate(family.users.order(:id), args) { |row| row.attributes.slice("id", "first_name", "last_name", "role", "active") }
+    paginate(family.users.includes(profile_image_attachment: :blob).order(:id), args) do |row|
+      row.attributes.slice("id", "first_name", "last_name", "role", "active").merge("avatar_url" => member_avatar_path(row))
+    end
   end
 
   # The manual link (classic settings profile shows it to copy) joins the
@@ -325,6 +329,15 @@ module Api::AdministrationOperations
   end
 
   private
+    # Same rule as Api::V1::WebSessionSupport#avatar_url: only types the avatar
+    # endpoint serves, versioned by upload so a replaced picture is refetched.
+    def member_avatar_path(member)
+      image = member.profile_image
+      return unless image.attached? && image.content_type.in?(Api::V1::LogosController::CONTENT_TYPES)
+
+      Rails.application.routes.url_helpers.api_v1_user_avatar_path(member, v: image.blob.created_at.to_i)
+    end
+
     def authorize_administration_arguments!(name, args)
       return unless Mcp::AdministrationCatalog.definitions.any? { |tool| tool[:name] == name }
       require_instance_admin! if name.in?(%w[get_instance_status preview_instance_settings update_instance_settings list_diagnostics update_member_role get_background_status list_background_operations cancel_background_operation])

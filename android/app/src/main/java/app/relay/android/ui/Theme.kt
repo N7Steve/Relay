@@ -137,6 +137,38 @@ enum class ThemeChoice(val key: String, val label: String, val description: Stri
         income = 0xFF5EE39A, danger = 0xFFFB8B8B, warning = 0xFFF6C453,
         accent = 0xFFCDB1F5, onAccent = 0xFF1E1229, gradient = 0xFF7449B8 to 0xFFA8467F,
         glows = listOf(Color(0xFFCDB1F5), Color(0xFFE7A8C8), Color(0xFFCDB1F5)),
+    )),
+    Medianoche("medianoche", "Medianoche", "Relay a medianoche, de azul a violeta", dark(
+        bg = 0xFF05060A, surface = 0xFF0D0F16, surface2 = 0xFF161922, surface3 = 0xFF252935,
+        text = 0xFFE9EBF2, secondary = 0xFFCBD0DB, muted = 0xFFA7ADBC, subtle = 0xFF828899, tint = 0xFFA7ADBC,
+        cyan = 0xFF7AA2FF, blue = 0xFF7AA2FF, violet = 0xFFB18CFF, magenta = 0xFFE879F9,
+        income = 0xFF4ADE80, danger = 0xFFF87171, warning = 0xFFFBBF24,
+        accent = 0xFF7AA2FF, onAccent = 0xFF060A24, gradient = 0xFF3A5FD9 to 0xFF6E45D8,
+        glows = listOf(Color(0xFF7AA2FF), Color(0xFFB18CFF), Color(0xFF7AA2FF)),
+    )),
+    Abisal("abisal", "Abisal", "Mar profundo, de turquesa a azul", dark(
+        bg = 0xFF031019, surface = 0xFF091A25, surface2 = 0xFF102431, surface3 = 0xFF213A4A,
+        text = 0xFFE3EEF4, secondary = 0xFFC6D6E0, muted = 0xFFA0B8C7, subtle = 0xFF7F9AAC, tint = 0xFFA0B8C7,
+        cyan = 0xFF5EEAD4, blue = 0xFF5EEAD4, violet = 0xFF60A5FA, magenta = 0xFFE879F9,
+        income = 0xFF4ADE80, danger = 0xFFF87171, warning = 0xFFFBBF24,
+        accent = 0xFF5EEAD4, onAccent = 0xFF032421, gradient = 0xFF0F766E to 0xFF1D4ED8,
+        glows = listOf(Color(0xFF5EEAD4), Color(0xFF60A5FA), Color(0xFF5EEAD4)),
+    )),
+    Boreal("boreal", "Boreal", "Noche boreal, de verde a rosa", dark(
+        bg = 0xFF060E0B, surface = 0xFF0D1713, surface2 = 0xFF15211C, surface3 = 0xFF26342D,
+        text = 0xFFE7F0EA, secondary = 0xFFC7D5CC, muted = 0xFFA3B5AA, subtle = 0xFF829489, tint = 0xFFA3B5AA,
+        cyan = 0xFF86EFAC, blue = 0xFF86EFAC, violet = 0xFFF9A8D4, magenta = 0xFFF9A8D4,
+        income = 0xFF4ADE80, danger = 0xFFFB8B8B, warning = 0xFFFBBF24,
+        accent = 0xFF86EFAC, onAccent = 0xFF052012, gradient = 0xFF15803D to 0xFF9D3C72,
+        glows = listOf(Color(0xFF86EFAC), Color(0xFFF9A8D4), Color(0xFF86EFAC)),
+    )),
+    Nebulosa("nebulosa", "Nebulosa", "Noche índigo, de pervinca a fucsia", dark(
+        bg = 0xFF0C0919, surface = 0xFF151029, surface2 = 0xFF1F1936, surface3 = 0xFF30294B,
+        text = 0xFFECEAF8, secondary = 0xFFD1CBE4, muted = 0xFFB1A9CC, subtle = 0xFF8F87B0, tint = 0xFFB1A9CC,
+        cyan = 0xFFA5B4FC, blue = 0xFFA5B4FC, violet = 0xFFA5B4FC, magenta = 0xFFF0ABFC,
+        income = 0xFF5EE39A, danger = 0xFFFB8B8B, warning = 0xFFF6C453,
+        accent = 0xFFA5B4FC, onAccent = 0xFF14113A, gradient = 0xFF4F46E5 to 0xFFA21CAF,
+        glows = listOf(Color(0xFFA5B4FC), Color(0xFFF0ABFC), Color(0xFFA5B4FC)),
     ));
 
     companion object {

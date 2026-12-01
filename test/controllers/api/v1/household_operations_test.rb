@@ -21,6 +21,12 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     invoke("set_household_members", account_id: @account.id, members: [ { user_id: @admin.id }, { user_id: @member.id } ], idempotency_key: "members")
     assert_response :success, response.body
     assert response.parsed_body["household"]
+    assert_not response.parsed_body.key?("contribution_name"), "contributions are named after each contributor"
+    @member.profile_image.attach(io: file_fixture("profile_image.png").open, filename: "avatar.png", content_type: "image/png")
+    invoke("get_household", account_id: @account.id)
+    members = response.parsed_body["members"].index_by { |row| row["user_id"] }
+    assert_equal [ "JD", @member.profile_image.blob.checksum ], members[@member.id].values_at("initials", "avatar_key")
+    assert_equal [ "BD", nil ], members[@admin.id].values_at("initials", "avatar_key")
 
     deposit = @account.entries.create!(name: "Ingreso", date: Date.current, amount: -150, currency: "USD", entryable: Transaction.new)
     expense = @account.entries.create!(name: "Car", date: Date.current, amount: 300, currency: "USD", entryable: Transaction.new)
@@ -34,7 +40,7 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
       notes: "Car deposit", funded_transaction_id: expense.entryable_id, idempotency_key: "record")
     assert_response :success, response.body
     assert_equal "specific", response.parsed_body["purpose"]
-    assert_equal "Contribution · Checking Account", deposit.reload.name
+    assert_equal "Contribution · Jakob", deposit.reload.name
 
     invoke("set_transaction_household_split", transaction_id: expense.entryable_id, user_ids: [ @member.id ], idempotency_key: "split")
     assert_response :success, response.body
@@ -146,6 +152,27 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
 
     invoke("get_household_report", @period.merge(account_id: @account.id))
     assert_equal "0.0", response.parsed_body.dig("totals", "mortgage_paid")
+  end
+
+  test "the overview's wealth history starts where history_start_date asks, never before the first balance" do
+    @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    @account.balances.create!(date: 3.years.ago.to_date, currency: "USD", balance: 100, start_cash_balance: 100)
+    @account.balances.create!(date: Date.current, currency: "USD", balance: 400, start_cash_balance: 400)
+    history_start = ->(extra = {}) do
+      invoke("get_household_overview", @period.merge(account_id: @account.id).merge(extra))
+      assert_response :success, response.body
+      Date.iso8601(response.parsed_body.dig("history", "start_date"))
+    end
+
+    assert_equal 1.year.ago.to_date, history_start.call
+    assert_equal 30.days.ago.to_date, history_start.call(history_start_date: 30.days.ago.to_date.iso8601)
+    all_time = history_start.call(history_start_date: "1970-01-01")
+    assert_operator all_time, :<=, 3.years.ago.to_date
+    assert_operator all_time, :>, Date.new(1970, 1, 1)
+    assert_equal Date.current.iso8601, response.parsed_body.dig("history", "end_date")
+
+    invoke("get_household_overview", @period.merge(account_id: @account.id, history_start_date: "2026-02-30"))
+    assert_response :unprocessable_entity
   end
 
   test "the overview needs a household account the caller belongs to" do

@@ -252,9 +252,11 @@ interface MyHousehold {
             <div class="legend-cell">
               <span class="legend-line legend-line--current">Este periodo</span>
               <span class="legend-line legend-line--previous">Anterior</span>
+              @if (data.average?.length) {<span class="legend-line legend-line--average">{{ averageLabel(data) }}</span>}
             </div>
           </div>
-          <relay-report-spending-trend [current]="data.current" [previous]="data.previous" [currency]="data.currency" />
+          <relay-report-spending-trend [current]="data.current" [previous]="data.previous" [average]="data.average"
+            [averageLabel]="averageLabel(data)" [currency]="data.currency" />
         } @else {
           <div class="mini-totals">@for (i of [1, 2, 3, 4]; track i) {<div><p class="skeleton skeleton-line"></p></div>}</div>
           <p class="skeleton chart-skeleton"></p>
@@ -279,7 +281,7 @@ interface MyHousehold {
             <span class="legend-item legend-item--income">Ingresos</span>
             <span class="legend-item legend-item--expense">Gastos</span>
           </div>
-          <div class="bars" role="list">
+          <div class="bars bars--wide" role="list">
             @for (month of data.months; track month.month; let i = $index) {
               <button type="button" class="bar-group" role="listitem" [class.active]="month.month === selectedMonth()" [class.partial]="month.partial"
                 [attr.aria-label]="monthName(month.month) + ': ingresos ' + amount(month.income, data.currency) + ', gastos ' + amount(month.expenses, data.currency)"
@@ -370,7 +372,9 @@ interface MyHousehold {
           @if (snapshot(); as now) {
             <div><span>Patrimonio actual</span><strong class="privacy-sensitive" [class.amount--debt]="Number(now.net_worth.amount) < 0">{{ money(now.net_worth) }}</strong></div>
             <div><span>Activos</span><strong class="amount--income privacy-sensitive">{{ money(now.assets) }}</strong></div>
-            <div><span>Deudas</span><strong class="amount--debt privacy-sensitive">{{ money(now.liabilities) }}</strong></div>
+            @if (hasDebts(now)) {
+              <div><span>Deudas</span><strong class="amount--debt privacy-sensitive">{{ money(now.liabilities) }}</strong></div>
+            }
           } @else {
             @for (i of [1, 2, 3]; track i) {<div><p class="skeleton skeleton-line"></p><p class="skeleton skeleton-line short"></p></div>}
           }
@@ -388,13 +392,13 @@ interface MyHousehold {
           <p class="skeleton chart-skeleton"></p>
         }
         @if (snapshot(); as now) {
-          @if (Number(now.assets.amount) + Number(now.liabilities.amount) > 0) {
+          @if (hasDebts(now) && Number(now.assets.amount) + Number(now.liabilities.amount) > 0) {
             <div class="balance-split" aria-hidden="true">
               <span class="balance-split-assets" [style.flex-grow]="Number(now.assets.amount)"></span>
               <span class="balance-split-debts" [style.flex-grow]="Number(now.liabilities.amount)"></span>
             </div>
           }
-          <div class="nw-groups">
+          <div class="nw-groups" [class.nw-groups--single]="!hasDebts(now)">
             <div>
               <h3 class="group-title"><span class="dot dot--in"></span>Activos</h3>
               @for (group of now.asset_groups ?? []; track group.key) {
@@ -403,14 +407,16 @@ interface MyHousehold {
                 <p class="muted small">Sin activos.</p>
               }
             </div>
-            <div>
-              <h3 class="group-title"><span class="dot dot--out"></span>Deudas</h3>
-              @for (group of now.liability_groups ?? []; track group.key) {
-                <ng-container *ngTemplateOutlet="nwGroup; context: { group: group, total: now.liabilities.amount, currency: now.currency }" />
-              } @empty {
-                <p class="muted small">Sin deudas.</p>
-              }
-            </div>
+            @if (hasDebts(now)) {
+              <div>
+                <h3 class="group-title"><span class="dot dot--out"></span>Deudas</h3>
+                @for (group of now.liability_groups ?? []; track group.key) {
+                  <ng-container *ngTemplateOutlet="nwGroup; context: { group: group, total: now.liabilities.amount, currency: now.currency }" />
+                } @empty {
+                  <p class="muted small">Sin deudas.</p>
+                }
+              </div>
+            }
           </div>
         }
       }
@@ -666,10 +672,17 @@ interface MyHousehold {
     .legend-line::before { content: ''; display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid; }
     .legend-line--current::before { border-color: var(--amount-out); }
     .legend-line--previous::before { border-top-style: dashed; border-color: var(--text-subdued); }
+    .legend-line--average::before { border-top-style: dotted; border-top-width: 3px; border-color: var(--color-blue-500); }
     .sankey-skeleton { height: 400px; }
 
     .bars-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: -6px; }
     .bar-group.partial .bar { opacity: 0.55; }
+    /* Twelve months filling the card: wide bars, little room between months. */
+    .bars--wide { gap: 4px; }
+    .bars--wide .bar-group { padding: 6px 3px 0; }
+    .bars--wide .bar-pair { gap: 3px; }
+    .bars--wide .bar { width: calc(50% - 1.5px); max-width: 2.5rem; border-radius: 4px 4px 0 0; }
+    @container (max-width: 520px) { .bars--wide { gap: 2px; } .bars--wide .bar-group { padding: 4px 1px 0; } .bars--wide .bar-pair { gap: 2px; } }
 
     .report-table { width: 100%; font-size: 13.5px; }
     .report-table th { text-align: left; font-size: 12px; font-weight: var(--font-weight-medium); color: var(--text-secondary); }
@@ -722,6 +735,7 @@ interface MyHousehold {
     .dot--in { background-color: var(--amount-in); }
     .dot--out { background-color: var(--amount-out); }
     .nw-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 12px 32px; }
+    .nw-groups--single { grid-template-columns: minmax(0, 1fr); }
     .nw-groups > div { display: flex; flex-direction: column; gap: 4px; }
     .nw-groups .group-title { margin-bottom: 4px; }
     .nw-row { display: grid; grid-template-columns: 32px minmax(8rem, 1fr) minmax(3rem, 0.8fr) minmax(7rem, auto); align-items: center; gap: 12px;
@@ -1012,6 +1026,17 @@ export class ReportsPage {
 
   protected percent(value: string): string {
     return `${Number(value).toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`;
+  }
+
+  /** Without liabilities the net worth section leaves the debts out. */
+  protected hasDebts(snapshot: NetWorthSnapshot): boolean {
+    return Number(snapshot.liabilities.amount) !== 0 || (snapshot.liability_groups?.length ?? 0) > 0;
+  }
+
+  /** Legend of the 12-month average line: fewer months when the history is shorter. */
+  protected averageLabel(trend: SpendingTrend): string {
+    const months = trend.average_periods ?? 12;
+    return months >= 12 ? 'Media 12 meses' : `Media ${months} ${months === 1 ? 'mes' : 'meses'}`;
   }
 
   protected trendPercent(trend: ReturnTrend): string {

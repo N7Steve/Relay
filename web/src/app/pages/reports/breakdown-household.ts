@@ -29,29 +29,30 @@ export function householdCategoryParams(row: Pick<HouseholdExpenseCategory, 'cat
   imports: [Icon, RouterLink],
   styles: `
     :host { display: block; --tone: var(--amount-out); }
-    .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px; font-size: 15px; font-weight: var(--font-weight-medium); }
+    .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 14px; padding: 0 16px 0 4px; font-size: 16px;
+      font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; }
     .head relay-icon { color: var(--tone); }
-    .head .label { font-size: 12.5px; font-weight: 400; color: var(--text-secondary); }
-    .head strong { color: var(--tone); font-weight: var(--font-weight-semibold); }
-    .list { border-radius: 12px; box-shadow: var(--shadow-border-xs); }
+    .head .label { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--text-secondary); }
+    .head strong { margin-left: auto; color: var(--tone); font-size: 17px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+    .list { border-radius: 14px; box-shadow: var(--shadow-border-xs); }
     .row + .row { border-top: 1px solid var(--border-secondary); }
-    .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3rem, 9rem) 4rem minmax(6.5rem, auto); align-items: center; gap: 12px;
-      padding: 7px 12px 7px 8px; border-radius: 12px; color: inherit; text-decoration: none; }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4rem, 10rem) 4.5rem minmax(7.5rem, auto); align-items: center; gap: 18px;
+      min-height: 60px; padding: 12px 16px 12px 12px; border-radius: 14px; color: inherit; text-decoration: none; }
     .row:hover { background-color: var(--color-surface-hover, var(--color-surface-inset)); }
     .row:hover .name strong { text-decoration: underline; }
-    .name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
-    .name strong { overflow: hidden; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
-    .dot { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 999px; font-size: 14px;
+    .name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+    .name strong { overflow: hidden; font-size: 15px; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+    .dot { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 999px; font-size: 16px;
       color: var(--c); background-color: color-mix(in oklab, var(--c) 12%, transparent); }
-    .whole { flex-shrink: 0; padding: 1px 8px; border-radius: 999px; font-size: 12px; color: var(--text-secondary);
+    .whole { flex-shrink: 0; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; line-height: 1.3; color: var(--text-secondary);
       background-color: var(--color-surface-inset); white-space: nowrap; }
-    .meter { height: 6px; overflow: hidden; border-radius: 999px; background-color: var(--color-container-inset); }
+    .meter { height: 8px; overflow: hidden; border-radius: 999px; background-color: var(--color-container-inset); }
     .meter span { display: block; height: 100%; border-radius: inherit; background-color: var(--c); }
     .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .share { font-size: 12.5px; color: var(--text-secondary); }
-    .total { font-weight: var(--font-weight-semibold); color: var(--tone); }
+    .share { font-size: 13px; color: var(--text-secondary); }
+    .total { font-size: 15px; font-weight: var(--font-weight-semibold); color: var(--tone); }
     @media (max-width: 640px) {
-      .row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+      .row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; min-height: 52px; padding: 10px 12px 10px 8px; }
       .row .meter, .row .share { display: none; }
     }
   `,

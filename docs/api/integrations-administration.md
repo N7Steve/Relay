@@ -47,7 +47,8 @@ en el navegador. No se presenta esa limitación como permiso otorgado por ser ad
 enumerados. Preferencias booleanas permanecen booleanas; monedas, zonas, idiomas,
 calendario y presupuestos se validan mediante los modelos. Cambiar email conserva
 la verificación nativa en el navegador. La lista de miembros no devuelve emails,
-contraseñas ni configuración de seguridad.
+contraseñas ni configuración de seguridad; `avatar_url` enlaza la foto de perfil
+(`GET /api/v1/users/:id/avatar?v=…`) o es nulo si no hay foto.
 
 `list_invitations`, `create_invitation` y `revoke_invitation` gestionan preparaciones
 pendientes. Crear no envía correo, no expone el token y no traslada automáticamente

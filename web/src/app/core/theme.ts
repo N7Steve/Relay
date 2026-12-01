@@ -1,10 +1,35 @@
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { Session } from './session';
 
-export type ThemeChoice = 'light' | 'dark' | 'relay' | 'ilos' | 'grafito' | 'aurora' | 'ocaso' | 'malva';
+export type ThemeChoice =
+  | 'light'
+  | 'dark'
+  | 'relay'
+  | 'ilos'
+  | 'grafito'
+  | 'aurora'
+  | 'ocaso'
+  | 'malva'
+  | 'medianoche'
+  | 'abisal'
+  | 'boreal'
+  | 'nebulosa';
 const KEY = 'relay-web.theme';
 /** Picker and cycle order: base modes, the Relay palette, the sober palettes, then the Ilos-style ones. */
-export const THEME_CHOICES: readonly ThemeChoice[] = ['light', 'dark', 'relay', 'ilos', 'grafito', 'aurora', 'ocaso', 'malva'];
+export const THEME_CHOICES: readonly ThemeChoice[] = [
+  'light',
+  'dark',
+  'relay',
+  'ilos',
+  'grafito',
+  'aurora',
+  'ocaso',
+  'malva',
+  'medianoche',
+  'abisal',
+  'boreal',
+  'nebulosa',
+];
 
 /**
  * Retired choices and the theme they now paint with (as User::LEGACY_THEMES).
@@ -24,6 +49,10 @@ const PALETTE_MODES: Partial<Record<ThemeChoice, 'light' | 'dark'>> = {
   aurora: 'dark',
   ocaso: 'dark',
   malva: 'dark',
+  medianoche: 'dark',
+  abisal: 'dark',
+  boreal: 'dark',
+  nebulosa: 'dark',
 };
 
 /**
@@ -53,6 +82,10 @@ export const THEME_LABELS: Record<ThemeChoice, string> = {
   aurora: 'Aurora',
   ocaso: 'Ocaso',
   malva: 'Malva',
+  medianoche: 'Medianoche',
+  abisal: 'Abisal',
+  boreal: 'Boreal',
+  nebulosa: 'Nebulosa',
 };
 
 /**

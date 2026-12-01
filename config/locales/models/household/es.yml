@@ -1,7 +1,7 @@
 ---
 es:
   households:
-    contribution_name: "Aportación · %{account}"
+    contribution_name: "Aportación · %{contributor}"
     contribution_marker: Aportación al hogar
     contribution_badge: Aportación
     adjustment_marker: Ajuste del hogar

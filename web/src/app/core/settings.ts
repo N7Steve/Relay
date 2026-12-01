@@ -42,6 +42,8 @@ export interface Member {
   last_name: string | null;
   role: MemberRole;
   active: boolean;
+  /** Profile picture (`/api/v1/users/:id/avatar?v=…`); null shows the initials. */
+  avatar_url?: string | null;
 }
 
 export interface Invitation {

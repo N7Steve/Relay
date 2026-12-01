@@ -175,7 +175,7 @@ RSpec.configure do |config|
                   avatar_url: { type: :string, nullable: true, description: 'Profile picture (GET /api/v1/users/{id}/avatar, versioned) when the user has one; null shows the initials.' },
                   role: { type: :string, enum: %w[guest member admin super_admin] },
                   admin: { type: :boolean },
-                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'relay', 'ilos', 'grafito', 'aurora', 'ocaso', 'malva', nil ], description: 'Retired themes are served as their successor (system as light, papel and duna as ocaso, niebla and laguna as aurora).' },
+                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'relay', 'ilos', 'grafito', 'aurora', 'ocaso', 'malva', 'medianoche', 'abisal', 'boreal', 'nebulosa', nil ], description: 'Retired themes are served as their successor (system as light, papel and duna as ocaso, niebla and laguna as aurora).' },
                   locale: { type: :string, nullable: true },
                   preview_features: { type: :boolean },
                   family_manager: { type: :boolean, description: 'Super admin who manages the other members\' accounts (Family section).' },
@@ -1578,8 +1578,10 @@ RSpec.configure do |config|
           },
           TransferCounterpartyOwner: {
             type: :object,
-            description: "Another family member who owns the other side of a paired transfer, e.g. a partner paying into a shared account. " \
-                         "Present even when that account is not accessible; null for the user's own transfers and ordinary movements.",
+            description: "The family member behind the movement. In a household account: the contributor of a recorded contribution, " \
+                         "otherwise the owner of the other side of a transfer, including the user. Elsewhere: another member who owns the " \
+                         "other side of a paired transfer, e.g. a partner paying into a shared account, present even when that account is " \
+                         "not accessible; null for the user's own transfers and ordinary movements.",
             required: %w[id name initials],
             properties: {
               id: { type: :string, format: :uuid },

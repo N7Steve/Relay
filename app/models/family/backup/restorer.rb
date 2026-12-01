@@ -167,14 +167,42 @@ class Family::Backup::Restorer
         attrs = data["attributes"]
         legs.add(attrs["outflow_transaction_id"]) if data["model"] == "Transfer" && inflows.include?(attrs["inflow_transaction_id"])
       end
+      names = household_contribution_names
       @records.reject! do |row|
         data = row["data"]
         attrs = data["attributes"]
         attrs["category_id"] = nil if data["model"] == "Transaction" && legs.include?(attrs["id"])
+        if data["model"] == "Entry" && attrs["entryable_type"] == "Transaction" && (name = names[attrs["entryable_id"]])
+          attrs["name"] = name
+        end
         next false unless data["model"] == "Tagging" && attrs["taggable_type"] == "Transaction" && legs.include?(attrs["taggable_id"])
 
         tag = @source_records[source_key("Tag", attrs["tag_id"])]
         [ "Aportación al hogar", "Household contribution" ].include?(tag&.dig("attributes", "name"))
+      end
+    end
+
+    # Contribution legs are named after their contributor ("Aportación ·
+    # Daniel"), also in backups taken while they were named after the account:
+    # transaction id => name, for the inflow and a confirmed transfer's outflow.
+    def household_contribution_names
+      family = @records.find { |row| row.dig("data", "model") == "Family" }
+      locale = family&.dig("data", "attributes", "locale").presence || @family.locale
+      transfers = @records.filter_map do |row|
+        attrs = row.dig("data", "attributes")
+        [ attrs["inflow_transaction_id"], attrs["outflow_transaction_id"] ] if row.dig("data", "model") == "Transfer" && attrs["status"] == "confirmed"
+      end.to_h
+
+      @records.each_with_object({}) do |row, names|
+        next unless row.dig("data", "model") == "HouseholdContribution"
+
+        attrs = row.dig("data", "attributes")
+        user = @source_records[source_key("User", attrs["contributor_id"])]&.dig("attributes")
+        next unless user
+
+        name = HouseholdContribution.name_for(first_name: user["first_name"], last_name: user["last_name"], email: user["email"], locale: locale)
+        names[attrs["inflow_transaction_id"]] = name
+        names[transfers[attrs["inflow_transaction_id"]]] = name if transfers[attrs["inflow_transaction_id"]]
       end
     end
 

@@ -51,7 +51,8 @@ class User < ApplicationRecord
   # (the logo palette) exists in classic and Relay web; the others are Relay web
   # themes that classic renders with their base mode.
   THEME_PALETTES = {
-    "relay" => "dark", "ilos" => "dark", "grafito" => "dark", "aurora" => "dark", "ocaso" => "dark", "malva" => "dark"
+    "relay" => "dark", "ilos" => "dark", "grafito" => "dark", "aurora" => "dark", "ocaso" => "dark", "malva" => "dark",
+    "medianoche" => "dark", "abisal" => "dark", "boreal" => "dark", "nebulosa" => "dark"
   }.freeze
   CLASSIC_PALETTES = %w[relay].freeze
   THEMES = (%w[light dark] + THEME_PALETTES.keys).freeze

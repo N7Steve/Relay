@@ -19,23 +19,23 @@ import { type BreakdownMovement, type BreakdownMovements, type BreakdownRowRef, 
   selector: 'relay-breakdown-movements',
   imports: [Icon, NgTemplateOutlet, RouterLink, TransactionDrawer],
   styles: `
-    :host { display: block; padding: 4px 8px 10px 44px; }
-    ul { display: flex; flex-direction: column; margin: 0; padding: 4px 0 4px 12px; border-left: 2px solid var(--border-secondary); list-style: none; }
+    :host { display: block; padding: 6px 16px 16px 56px; }
+    ul { display: flex; flex-direction: column; margin: 0; padding: 4px 0 4px 16px; border-left: 2px solid var(--border-secondary); list-style: none; }
     li + li { border-top: 1px solid var(--border-secondary); }
-    .item { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 7px 6px;
+    .item { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; min-height: 54px; padding: 10px 10px;
       border: 0; border-radius: 8px; font: inherit; text-align: left; color: inherit; background: none; text-decoration: none; cursor: pointer; }
     .item:hover { background-color: var(--color-surface-hover, var(--color-surface-inset)); }
-    .avatar { display: grid; place-items: center; width: 26px; height: 26px; overflow: hidden; border-radius: 999px; font-size: 11px;
+    .avatar { display: grid; place-items: center; width: 30px; height: 30px; overflow: hidden; border-radius: 999px; font-size: 12px;
       font-weight: var(--font-weight-semibold); color: var(--c); background-color: color-mix(in oklab, var(--c) 14%, transparent); }
     .avatar img { width: 100%; height: 100%; object-fit: cover; background-color: var(--color-white, #fff); }
-    .text { display: flex; flex-direction: column; min-width: 0; }
-    .text strong { overflow: hidden; font-size: 13.5px; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
-    .text small { overflow: hidden; font-size: 12px; color: var(--text-subdued); text-overflow: ellipsis; white-space: nowrap; }
+    .text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .text strong { overflow: hidden; font-size: 14px; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+    .text small { overflow: hidden; font-size: 12.5px; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
     .text small relay-icon { vertical-align: -2px; }
-    .amount { font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .note { margin: 6px 0 0; font-size: 12px; color: var(--text-subdued); }
-    .skeleton-row { margin: 6px 0; }
-    @media (max-width: 640px) { :host { padding-left: 12px; } }
+    .amount { font-size: 14px; font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .note { margin: 10px 0 0; font-size: 12.5px; color: var(--text-subdued); }
+    .skeleton-row { margin: 8px 0; }
+    @media (max-width: 640px) { :host { padding: 4px 8px 12px 16px; } .item { gap: 10px; padding: 8px 6px; } }
   `,
   template: `
     @if (error(); as message) {
@@ -68,7 +68,7 @@ import { type BreakdownMovement, type BreakdownMovements, type BreakdownRowRef, 
     <ng-template #row let-item>
       <span class="avatar" [style.--c]="item.category?.color || 'var(--color-gray-400)'" aria-hidden="true">
         @if (item.merchant?.logo_url; as logo) {
-          <img [src]="logo" alt="" width="26" height="26" loading="lazy" />
+          <img [src]="logo" alt="" width="30" height="30" loading="lazy" />
         } @else {
           {{ initial(item.merchant?.name || item.name) }}
         }
