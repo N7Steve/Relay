@@ -4,6 +4,36 @@ Este documento identifica la funcionalidad propia de este fork frente al reposit
 
 > Este inventario describe diferencias funcionales, no implica que debamos conservar ciegamente cada línea. Si `upstream` incorpora una solución equivalente, se debe comparar el comportamiento y retirar la duplicación de forma consciente.
 
+## Relay web, hogar y etiquetas — 1 de diciembre de 2026
+
+Steve aprueba completar en Relay web los flujos que enlazaban a la app clásica
+y consolidar la cuenta común de la hipoteca. Preservar:
+
+- **Hogar** ([guía](docs/llm-guides/households.md)): cada miembro suma a su
+  patrimonio solo su parte ponderada de una cuenta del hogar; el patrimonio del
+  hogar la suma entera. Los informes personales excluyen las cuentas del hogar
+  de las que el usuario es miembro: sus gastos y su ahorro no cambian por el
+  hogar, y su parte de los gastos comunes se muestra aparte («Gastos del hogar»
+  en el desglose). Lo pendiente de aportar se calcula sobre el acumulado del
+  fondo común frente a quien más ha aportado (no hay importe mensual pactado;
+  la columna `household_members.monthly_contribution` se ignora). Las
+  transferencias de un miembro a la cuenta común son aportaciones por defecto;
+  desmarcarlas las declina para siempre. Las salidas marcadas «Ajuste del
+  hogar» son compensaciones.
+- **Etiquetas personales**: en cualquier movimiento, también compartido, cada
+  usuario solo ve y edita sus etiquetas; guardar conserva las de los demás
+  (`PersonallyTaggable`).
+- **Emparejador automático de transferencias**: ajuste de instancia
+  `auto_transfer_match_enabled`, desactivado por defecto; la variable de
+  entorno solo lo sobrescribe.
+- **Relay web**: registro, recuperación de contraseña, invitaciones, cambio de
+  email, gestión de miembros, acciones masivas, adjuntos, división,
+  vinculación, programación desde un movimiento y conversión en operación,
+  filtros combinables con exportación CSV, CSV de informes y descarga de la
+  APK. Google Drive no se ofrece en Relay web (sigue en el backend y en la app
+  clásica). Temas oscuros con degradado: Ilos, Grafito, Aurora, Ocaso y Malva
+  (Laguna y Duna se retiraron y se leen como Aurora y Ocaso).
+
 ## Relay web (Angular) — 30 de noviembre de 2026
 
 Steve aprueba migrar el frontend a Angular en paralelo, manteniendo el backend

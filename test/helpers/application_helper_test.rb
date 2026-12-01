@@ -138,8 +138,8 @@ class ApplicationHelperTest < ActionView::TestCase
     assert_equal({ "data-theme" => "dark", "data-palette" => "relay", "data-theme-user-preference-value" => "relay" }, theme_root_attributes("relay"))
     assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "ilos" }, theme_root_attributes("ilos"))
     assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "grafito" }, theme_root_attributes("grafito"))
-    assert_equal({ "data-theme" => "light", "data-theme-user-preference-value" => "laguna" }, theme_root_attributes("laguna"))
-    assert_equal({ "data-theme" => "light", "data-theme-user-preference-value" => "duna" }, theme_root_attributes("duna"))
+    assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "aurora" }, theme_root_attributes("aurora"))
+    assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "ocaso" }, theme_root_attributes("ocaso"))
     assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "malva" }, theme_root_attributes("malva"))
     assert_equal({ "data-theme" => "system", "data-theme-user-preference-value" => "system" }, theme_root_attributes(nil))
   end

@@ -312,12 +312,12 @@ components:
               - relay
               - ilos
               - grafito
-              - laguna
-              - duna
+              - aurora
+              - ocaso
               - malva
               -
               description: Retired themes are served as their successor (system as
-                light, papel as duna, niebla as laguna).
+                light, papel and duna as ocaso, niebla and laguna as aurora).
             locale:
               type: string
               nullable: true
@@ -9903,8 +9903,8 @@ components:
           - relay
           - ilos
           - grafito
-          - laguna
-          - duna
+          - aurora
+          - ocaso
           - malva
         preview_features_enabled:
           type: boolean

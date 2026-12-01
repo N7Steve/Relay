@@ -39,6 +39,13 @@ port, so signing in or out on 3002 or 3003 applies to both.
   (`read_write`). Writes need the `X-CSRF-Token` header with the session's
   token, checked by Rails' forgery protection (origin included). Jobs launched
   this way keep delegated authority while that session exists.
+- Sign-up (`/api/v1/web_registration`), password reset
+  (`/api/v1/web_password_reset`), invitation acceptance
+  (`/api/v1/web_invitations/:token`), email change (`/api/v1/email_change`)
+  and member removal (`/api/v1/family_members/:id`) follow the classic rules,
+  with CSRF and Rack::Attack limits on every pre-login write. The web pages
+  use the classic paths (`/registration/new`, `/password_reset/new|edit`,
+  `/invitations/:token/accept`), so emailed links work on either port.
 - SSO and passkeys stay in classic Relay for now; after signing in there, the
   web app is already signed in.
 
@@ -87,8 +94,9 @@ the build fails while `web/src/styles/tokens.css` is stale.
 
 Write operations in `/api/v1/actions` require an `idempotency_key`; the web
 client's `Api.write` adds a fresh one per user action (reads must not send it).
-Loans stay read-only here: contract changes are made in
-`Loan::ContractWrites`, never from the interface.
+Loan pages edit the contract (rate periods, revisions, prepayments) through
+the loan endpoints, which write via `Loan::ContractWrites`; the loan account's
+movements are never edited by hand.
 
 Then the classic layout itself: the icon rail and the resizable accounts panel
 (groups by type with totals, the 30-day change from `include_sparkline`, and
@@ -114,3 +122,26 @@ The CSV is built in the browser from the same query (semicolon and decimal
 comma for Spanish Excel, or the standard format). Google Drive exports are not
 offered in Relay web.
 
+## Sections beyond the classic parity
+
+- **Transactions**: multi-select with a bulk bar (category, merchant, tags,
+  edit, delete with preview), attachments in the drawer, and native dialogs
+  for split, transfer match (`get_transfer_match_candidates`), scheduling from
+  a movement and converting to a trade.
+- **Home**: one wide column unless there is real room; net worth from one month
+  to all time with a gridded chart (amounts and dates on the axes, shared by
+  every balance chart); upcoming items with their merchant, category or
+  transfer icon; recent activity limited to real income and expenses.
+- **Reports**: personal income, expenses and savings never include household
+  accounts; the breakdown adds «Gastos del hogar» (the user's share by
+  category). Investment figures include managed portfolios. Merchant and tag
+  rows link to their movements.
+- **Household**: the accumulated common fund per member (pending or ahead), a
+  monthly contributions chart, compensations and categories in the reports
+  style. See [households](../llm-guides/households.md).
+- **Settings**: Google Drive is not offered; CSV export uses the transaction
+  filters; the automatic transfer matcher switch (off by default) and the
+  Android APK download live in «Conexiones y sistema». Themes: Claro, Oscuro,
+  Relay, Ilos, Grafito, and the dark gradient palettes Aurora, Ocaso and Malva
+  (`web/src/styles/themes.css`; retired Laguna and Duna read as Aurora and
+  Ocaso).

@@ -386,8 +386,8 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
   relay: ['#080a1a', '#161935', '#e3e5f2', 'linear-gradient(120deg, #4c78ff, #8a5cff)'],
   ilos: ['#0b0d10', '#11151a', '#e6e9ef', '#4fd1c5'],
   grafito: ['#191b1e', '#212428', '#e8e9eb', '#a9bdd6'],
-  laguna: ['#eff4f5', '#ffffff', '#131c22', 'linear-gradient(135deg, #0f766e, #1d5fc4)'],
-  duna: ['#f6efe6', '#fffcf8', '#241b15', 'linear-gradient(135deg, #a4501f, #a8355a)'],
+  aurora: ['#0a0f14', '#111921', '#e8eef2', 'linear-gradient(135deg, #6ee7b7, #a78bfa)'],
+  ocaso: ['#120d0c', '#1a1412', '#f4ece7', 'linear-gradient(135deg, #fbbf77, #f472b6)'],
   malva: ['#131018', '#1c1623', '#f1ecf6', 'linear-gradient(135deg, #cdb1f5, #e7a8c8)'],
 };
 
@@ -436,7 +436,7 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
     @if (prefs(); as current) {
       <p class="group-label">Apariencia</p>
       <section class="card">
-        <relay-card-head icon="sun-moon" tone="violet" title="Tema" subtitle="Laguna, Duna y Malva añaden color y degradados al estilo Ilos." />
+        <relay-card-head icon="sun-moon" tone="violet" title="Tema" subtitle="Aurora, Ocaso y Malva son oscuros, con color y degradados al estilo Ilos." />
         <div class="themes" role="radiogroup" aria-label="Tema">
           @for (option of themes; track option) {
             <button type="button" role="radio" class="theme" [attr.aria-checked]="current.theme === option"

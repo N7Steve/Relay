@@ -175,7 +175,7 @@ RSpec.configure do |config|
                   avatar_url: { type: :string, nullable: true, description: 'Profile picture (GET /api/v1/users/{id}/avatar, versioned) when the user has one; null shows the initials.' },
                   role: { type: :string, enum: %w[guest member admin super_admin] },
                   admin: { type: :boolean },
-                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'relay', 'ilos', 'grafito', 'laguna', 'duna', 'malva', nil ], description: 'Retired themes are served as their successor (system as light, papel as duna, niebla as laguna).' },
+                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'relay', 'ilos', 'grafito', 'aurora', 'ocaso', 'malva', nil ], description: 'Retired themes are served as their successor (system as light, papel and duna as ocaso, niebla and laguna as aurora).' },
                   locale: { type: :string, nullable: true },
                   preview_features: { type: :boolean },
                   family_manager: { type: :boolean, description: 'Super admin who manages the other members\' accounts (Family section).' },

@@ -1,5 +1,5 @@
 /*
- * Relay web themes: Ilos and Grafito (sober), plus Laguna, Duna and Malva
+ * Relay web themes: Ilos and Grafito (sober), plus Aurora, Ocaso and Malva
  * (Ilos-style: tinted neutrals, soft accent glows and a two-hue gradient).
  *
  * Each one is a base mode (data-theme="dark" or "light", so every dark/light
@@ -79,69 +79,84 @@ html[data-theme][data-palette='grafito'] {
   --color-shadow: rgba(0, 0, 0, 0.3);
 }
 
-/* ── Laguna (light): Ilos in daylight, teal to blue ──────────────────── */
-html[data-theme][data-palette='laguna'] {
-  --theme-accent: #0f766e;
-  --theme-accent-2: #1d5fc4;
-  --theme-accent-ink: #ffffff;
-  --color-black: #131c22;
-  --color-gray-25: #f7fafb;
-  --color-gray-50: #eff4f5;
-  --color-gray-100: #e4ecee;
-  --color-gray-200: #d6e0e3;
-  --color-gray-300: #bccad0;
-  --color-gray-400: #7e8d97;
-  --color-gray-500: #4f5f69;
-  --color-gray-600: #3f4d56;
-  --color-gray-700: #2c3840;
-  --color-gray-800: #1e2930;
-  --color-gray-900: #131c22;
-  --color-container: #ffffff;
-  --color-container-hover: #f7fafb;
-  --color-container-inset: #f3f7f8;
-  --color-container-inset-hover: #e9f0f2;
-  --color-surface-hover: #e4ecee;
-  --amount-in: #06804c;
-  --amount-out: #c2331f;
-  --color-success: #06804c;
-  --color-shadow: rgba(16, 52, 60, 0.07);
-  --shadow-border-xs: 0 1px 2px rgba(16, 52, 60, 0.05), 0 0 0 1px rgba(19, 28, 34, 0.07);
+/* ── Aurora (dark): polar night, mint to violet ─────────────────────── */
+html[data-theme][data-palette='aurora'] {
+  --theme-accent: #6ee7b7;
+  --theme-accent-2: #a78bfa;
+  --theme-accent-ink: #062018;
+  --color-black: #0a0f14;
+  --color-gray-25: #f5f8fa;
+  --color-gray-50: #edf2f5;
+  --color-gray-100: #e2e9ee;
+  --color-gray-200: #c8d3db;
+  --color-gray-300: #a3b2bd;
+  --color-gray-400: #8293a0;
+  --color-gray-500: #5c6d7a;
+  --color-gray-600: #3e4c57;
+  --color-gray-700: #2c3843;
+  --color-gray-800: #18222b;
+  --color-gray-900: #111921;
+  --color-surface-hover: #141e27;
+  --color-container-hover: #16212a;
+  --color-container-inset-hover: #1d2a35;
+  --text-primary: #e8eef2;
+  --bg-inverse: #e8eef2;
+  --border-primary: #2a3742;
+  --border-secondary: #212d37;
+  --border-subdued: #1a242d;
+  --divide-subdued: #1a242d;
+  --color-tertiary: #212d37;
+  --color-success: #4ade80;
+  --color-warning: #fbbf24;
+  --color-destructive: #f87171;
+  --amount-in: #4ade80;
+  --amount-out: #f87171;
+  --color-shadow: rgba(0, 0, 0, 0.4);
+  --shadow-border-xs: 0 1px 0 rgba(255, 255, 255, 0.02), 0 0 0 1px #212d37;
+  --shadow-border-sm: 0 1px 0 rgba(255, 255, 255, 0.02), 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 0 1px #212d37;
   --theme-glow:
-    radial-gradient(1100px 520px at 100% -8%, color-mix(in oklab, var(--theme-accent) 16%, transparent), transparent 70%),
-    radial-gradient(900px 560px at -6% 108%, color-mix(in oklab, var(--theme-accent-2) 10%, transparent), transparent 70%);
+    radial-gradient(1100px 520px at 100% -8%, color-mix(in oklab, var(--theme-accent) 12%, transparent), transparent 70%),
+    radial-gradient(900px 560px at -6% 108%, color-mix(in oklab, var(--theme-accent-2) 12%, transparent), transparent 70%);
 }
 
-/* ── Duna (light): warm sand, copper to dusk rose ────────────────────── */
-html[data-theme][data-palette='duna'] {
-  --theme-accent: #a4501f;
-  --theme-accent-2: #a8355a;
-  --theme-accent-ink: #ffffff;
-  --color-black: #241b15;
-  --color-gray-25: #fcf8f3;
-  --color-gray-50: #f6efe6;
-  --color-gray-100: #eee4d8;
-  --color-gray-200: #e3d6c7;
-  --color-gray-300: #cdbca9;
-  --color-gray-400: #9b8a7b;
-  --color-gray-500: #6b5a4c;
-  --color-gray-600: #56483d;
-  --color-gray-700: #3d322a;
-  --color-gray-800: #2d241e;
-  --color-gray-900: #241b15;
-  --color-container: #fffcf8;
-  --color-container-hover: #fcf8f3;
-  --color-container-inset: #faf5ee;
-  --color-container-inset-hover: #f2e9de;
-  --color-surface-hover: #eee4d8;
-  --amount-in: #0b7a4b;
-  --amount-out: #b42318;
-  --color-success: #0b7a4b;
-  --color-destructive: #b42318;
-  --color-shadow: rgba(84, 52, 24, 0.07);
-  --shadow-border-xs: 0 1px 2px rgba(84, 52, 24, 0.06), 0 0 0 1px rgba(36, 27, 21, 0.07);
+/* ── Ocaso (dark): warm dusk, amber to rose ──────────────────────────── */
+html[data-theme][data-palette='ocaso'] {
+  --theme-accent: #fbbf77;
+  --theme-accent-2: #f472b6;
+  --theme-accent-ink: #2a1406;
+  --color-black: #120d0c;
+  --color-gray-25: #fbf7f5;
+  --color-gray-50: #f5efeb;
+  --color-gray-100: #ece4de;
+  --color-gray-200: #d8cbc3;
+  --color-gray-300: #bba99e;
+  --color-gray-400: #9a877c;
+  --color-gray-500: #716057;
+  --color-gray-600: #4f423b;
+  --color-gray-700: #3a2f2a;
+  --color-gray-800: #241c19;
+  --color-gray-900: #1a1412;
+  --color-surface-hover: #1f1815;
+  --color-container-hover: #221a17;
+  --color-container-inset-hover: #2e2420;
+  --text-primary: #f4ece7;
+  --bg-inverse: #f4ece7;
+  --border-primary: #3b302b;
+  --border-secondary: #2f2622;
+  --border-subdued: #241d1a;
+  --divide-subdued: #241d1a;
+  --color-tertiary: #2f2622;
+  --color-success: #5ee39a;
+  --color-warning: #fcd34d;
+  --color-destructive: #fb8b8b;
+  --amount-in: #5ee39a;
+  --amount-out: #fb8b8b;
+  --color-shadow: rgba(0, 0, 0, 0.4);
+  --shadow-border-xs: 0 1px 0 rgba(255, 255, 255, 0.02), 0 0 0 1px #2f2622;
+  --shadow-border-sm: 0 1px 0 rgba(255, 255, 255, 0.02), 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 0 1px #2f2622;
   --theme-glow:
-    radial-gradient(1100px 520px at 100% -8%, color-mix(in oklab, #e8945a 22%, transparent), transparent 70%),
-    radial-gradient(900px 560px at -6% 108%, color-mix(in oklab, var(--theme-accent-2) 10%, transparent), transparent 70%);
+    radial-gradient(1100px 520px at 100% -8%, color-mix(in oklab, var(--theme-accent) 14%, transparent), transparent 70%),
+    radial-gradient(900px 560px at -6% 108%, color-mix(in oklab, var(--theme-accent-2) 11%, transparent), transparent 70%);
 }
 
 /* ── Malva (dark): plum night, lilac to orchid ───────────────────────── */
@@ -185,7 +200,7 @@ html[data-theme][data-palette='malva'] {
 }
 
 /* ── Shared accent wiring ────────────────────────────────────────────── */
-html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='laguna'], [data-palette='duna'], [data-palette='malva']) {
+html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='aurora'], [data-palette='ocaso'], [data-palette='malva']) {
   --color-link: var(--theme-accent);
   --color-nav-indicator: var(--theme-accent);
   --color-focus-ring: color-mix(in oklab, var(--theme-accent) 70%, transparent);
@@ -208,60 +223,60 @@ html[data-theme][data-palette='ilos'] .button--primary:not(:disabled) {
 
 /* Category pills: lean their label towards the text colour so user-picked
    hues stay legible on every surface without losing their identity. */
-html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='laguna'], [data-palette='duna'], [data-palette='malva']) .pill {
+html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='aurora'], [data-palette='ocaso'], [data-palette='malva']) .pill {
   color: color-mix(in oklab, var(--pill) 72%, var(--text-primary));
 }
 
-html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='laguna'], [data-palette='duna'], [data-palette='malva']) ::selection {
+html[data-theme]:is([data-palette='ilos'], [data-palette='grafito'], [data-palette='aurora'], [data-palette='ocaso'], [data-palette='malva']) ::selection {
   background-color: color-mix(in oklab, var(--theme-accent) 28%, transparent);
 }
 
-/* ── Laguna, Duna and Malva: gradients in the Ilos manner ─────────────
+/* ── Aurora, Ocaso and Malva: gradients in the Ilos manner ─────────────
    Soft accent glows behind the shell, a translucent top bar over them, a
    faint accent wash on the rail and cards, and the two-hue gradient on
    primary actions and the nav indicator. Decorative backgrounds go through
    :where() so any component's own background-image still wins. */
-html[data-theme]:is([data-palette='laguna'], [data-palette='duna'], [data-palette='malva']) {
+html[data-theme]:is([data-palette='aurora'], [data-palette='ocaso'], [data-palette='malva']) {
   --theme-gradient: linear-gradient(135deg, var(--theme-accent), color-mix(in oklab, var(--theme-accent) 35%, var(--theme-accent-2)));
 }
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) .app {
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) .app {
   background-image: var(--theme-glow);
 }
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) .topbar {
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) .topbar {
   background-color: color-mix(in oklab, var(--color-surface) 80%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
   backdrop-filter: blur(14px) saturate(1.2);
 }
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) .rail {
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) .rail {
   background-image: linear-gradient(180deg, color-mix(in oklab, var(--theme-accent) 7%, transparent), transparent 45%);
 }
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) .rail-item > .rail-indicator {
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) .rail-item > .rail-indicator {
   background-image: linear-gradient(180deg, var(--theme-accent), var(--theme-accent-2));
 }
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) .rail-item.active .rail-icon {
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) .rail-item.active .rail-icon {
   color: var(--theme-accent);
   background-color: color-mix(in oklab, var(--theme-accent) 12%, var(--color-container));
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--theme-accent) 22%, transparent);
 }
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) :is(.card, .popover, .user-menu) {
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) :is(.card, .popover, .user-menu) {
   background-image: linear-gradient(180deg, color-mix(in oklab, var(--theme-accent) 6%, transparent), transparent 160px);
 }
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) .avatar {
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) .avatar {
   color: var(--theme-accent);
   background-color: color-mix(in oklab, var(--theme-accent) 14%, var(--color-container));
 }
-html[data-theme]:is([data-palette='laguna'], [data-palette='duna'], [data-palette='malva']) .button--primary {
+html[data-theme]:is([data-palette='aurora'], [data-palette='ocaso'], [data-palette='malva']) .button--primary {
   color: var(--theme-accent-ink);
   background-color: var(--theme-accent);
   background-image: var(--theme-gradient);
 }
-html[data-theme]:is([data-palette='laguna'], [data-palette='duna'], [data-palette='malva']) .button--primary:not(:disabled) {
+html[data-theme]:is([data-palette='aurora'], [data-palette='ocaso'], [data-palette='malva']) .button--primary:not(:disabled) {
   box-shadow: 0 6px 20px -10px color-mix(in oklab, var(--theme-accent) 70%, transparent);
 }
-html[data-theme]:is([data-palette='laguna'], [data-palette='duna'], [data-palette='malva']) .button--primary:hover:not(:disabled) {
+html[data-theme]:is([data-palette='aurora'], [data-palette='ocaso'], [data-palette='malva']) .button--primary:hover:not(:disabled) {
   background-image: linear-gradient(135deg, color-mix(in oklab, var(--theme-accent) 90%, var(--text-primary)), color-mix(in oklab, var(--theme-accent) 30%, var(--theme-accent-2)));
 }
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) dialog:not(.drawer)::backdrop,
-:where(html[data-palette='laguna'], html[data-palette='duna'], html[data-palette='malva']) .drawer::backdrop {
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) dialog:not(.drawer)::backdrop,
+:where(html[data-palette='aurora'], html[data-palette='ocaso'], html[data-palette='malva']) .drawer::backdrop {
   background-image: radial-gradient(900px 600px at 50% 0%, color-mix(in oklab, var(--theme-accent) 14%, transparent), transparent 70%);
 }

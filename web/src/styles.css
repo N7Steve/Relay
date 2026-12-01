@@ -3,7 +3,7 @@
    recipes mirror the classic ERB/DS components. Use background-color, never the
    background shorthand, so the palette's gradients keep applying. */
 
-/* Web palettes (Ilos, Grafito, Laguna, Duna, Malva); see the file header. */
+/* Web palettes (Ilos, Grafito, Aurora, Ocaso, Malva); see the file header. */
 @import './styles/themes.css';
 
 @font-face {

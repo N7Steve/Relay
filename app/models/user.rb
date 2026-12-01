@@ -51,13 +51,13 @@ class User < ApplicationRecord
   # (the logo palette) exists in classic and Relay web; the others are Relay web
   # themes that classic renders with their base mode.
   THEME_PALETTES = {
-    "relay" => "dark", "ilos" => "dark", "grafito" => "dark", "laguna" => "light", "duna" => "light", "malva" => "dark"
+    "relay" => "dark", "ilos" => "dark", "grafito" => "dark", "aurora" => "dark", "ocaso" => "dark", "malva" => "dark"
   }.freeze
   CLASSIC_PALETTES = %w[relay].freeze
   THEMES = (%w[light dark] + THEME_PALETTES.keys).freeze
   # Retired choices, still stored for some users (and the column default), read
   # as their successor: no data is rewritten until the user picks a theme again.
-  LEGACY_THEMES = { "system" => "light", "papel" => "duna", "niebla" => "laguna" }.freeze
+  LEGACY_THEMES = { "system" => "light", "papel" => "ocaso", "niebla" => "aurora", "laguna" => "aurora", "duna" => "ocaso" }.freeze
 
   attribute :theme, User::ThemeType.new
 

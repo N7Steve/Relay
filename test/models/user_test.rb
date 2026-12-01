@@ -17,7 +17,7 @@ class UserTest < ActiveSupport::TestCase
   end
 
   test "accepts the Relay web themes and rejects unknown ones" do
-    %w[light dark relay ilos grafito laguna duna malva].each do |theme|
+    %w[light dark relay ilos grafito aurora ocaso malva].each do |theme|
       @user.theme = theme
       assert @user.valid?, "#{theme} should be a valid theme"
       assert_equal theme, @user.theme
@@ -31,7 +31,7 @@ class UserTest < ActiveSupport::TestCase
   test "reads retired themes as their successor without rewriting them" do
     stored_theme = ->(user) { User.connection.select_value(User.where(id: user.id).select("theme AS stored_theme").to_sql) }
 
-    { "system" => "light", "papel" => "duna", "niebla" => "laguna" }.each do |stored, current|
+    { "system" => "light", "papel" => "ocaso", "niebla" => "aurora", "laguna" => "aurora", "duna" => "ocaso" }.each do |stored, current|
       User.where(id: @user.id).update_all([ "theme = ?", stored ])
       assert_equal stored, stored_theme.(@user)
       @user.reload

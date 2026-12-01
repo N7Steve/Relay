@@ -70,11 +70,11 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
     sign_in @user
 
     get api_v1_web_session_url
-    assert_equal "laguna", response.parsed_body.dig("user", "theme")
+    assert_equal "aurora", response.parsed_body.dig("user", "theme")
 
     post "/api/v1/actions/get_preferences", params: { arguments: {} }, as: :json
     assert_response :success
-    assert_equal "laguna", response.parsed_body["theme"]
+    assert_equal "aurora", response.parsed_body["theme"]
   end
 
   test "wrong credentials are rejected without a session" do

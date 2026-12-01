@@ -8,8 +8,8 @@ const DARK_PALETTES = ["relay"];
 const WEB_THEME_MODES = {
   ilos: "dark",
   grafito: "dark",
-  laguna: "light",
-  duna: "light",
+  aurora: "dark",
+  ocaso: "dark",
   malva: "dark",
 };
 

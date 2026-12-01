@@ -69,7 +69,7 @@ describe('applyTheme', () => {
 
   it('layers the web palettes on their base mode', () => {
     const root = document.createElement('html');
-    const modes = [['ilos', 'dark'], ['grafito', 'dark'], ['laguna', 'light'], ['duna', 'light'], ['malva', 'dark']] as const;
+    const modes = [['ilos', 'dark'], ['grafito', 'dark'], ['aurora', 'dark'], ['ocaso', 'dark'], ['malva', 'dark']] as const;
     for (const [choice, mode] of modes) {
       applyTheme(root, choice);
       expect([choice, root.dataset['theme'], root.dataset['palette']]).toEqual([choice, mode, choice]);
@@ -81,15 +81,17 @@ describe('applyTheme', () => {
   });
 
   it('maps every choice to a base mode and label', () => {
-    expect(themeMode('laguna')).toBe('light');
+    expect(themeMode('aurora')).toBe('dark');
     expect(themeMode('malva')).toBe('dark');
     expect(themeMode('light')).toBe('light');
     for (const choice of THEME_CHOICES) expect(THEME_LABELS[choice]).toBeTruthy();
   });
 
   it('maps retired and missing themes to a current choice', () => {
-    expect(normalizeTheme('papel', true)).toBe('duna');
-    expect(normalizeTheme('niebla', true)).toBe('laguna');
+    expect(normalizeTheme('papel', true)).toBe('ocaso');
+    expect(normalizeTheme('niebla', true)).toBe('aurora');
+    expect(normalizeTheme('laguna', false)).toBe('aurora');
+    expect(normalizeTheme('duna', false)).toBe('ocaso');
     expect(normalizeTheme('system', true)).toBe('dark');
     expect(normalizeTheme('system', false)).toBe('light');
     expect(normalizeTheme(null, false)).toBe('light');
