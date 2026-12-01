@@ -1,4 +1,5 @@
-import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, type OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { errorMessage } from '../../core/api';
 import type { Account } from '../../core/finance';
@@ -44,11 +45,13 @@ interface Editing {
 /**
  * Balance updates of an account (classic valuations): list, add, edit and
  * delete, each change reviewed before it is saved. Managed portfolios record
- * their value with update_managed_portfolio_value instead.
+ * their value with update_managed_portfolio_value instead. Plain accounts open
+ * it as a dialog from the page menu (`asDialog`), or straight on a new balance
+ * (`startWithNew`).
  */
 @Component({
   selector: 'relay-account-valuations',
-  imports: [FormsModule, Icon, CatalogDialog, ConfirmDialog, Callout],
+  imports: [FormsModule, NgTemplateOutlet, Icon, CatalogDialog, ConfirmDialog, Callout],
   styles: `
     :host { display: block; }
     .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border-primary); }
@@ -72,7 +75,15 @@ interface Editing {
     .left { margin-right: auto; }
   `,
   template: `
-    <section class="card card--flush">
+    @if (!asDialog()) {
+      <section class="card card--flush"><ng-container [ngTemplateOutlet]="list" /></section>
+    } @else if (!startWithNew()) {
+      <relay-catalog-dialog animate.leave="motion-dialog-leave" eyebrow="Saldos" icon="circle-dollar-sign" tone="var(--color-blue-500)" (closed)="dismissed.emit()">
+        <section class="card card--flush"><ng-container [ngTemplateOutlet]="list" /></section>
+      </relay-catalog-dialog>
+    }
+
+    <ng-template #list>
       <header class="head">
         <h2>{{ details().managed_portfolio ? 'Valor de la cartera' : 'Actualizaciones de saldo' }}</h2>
         @if (canAdd()) {
@@ -108,7 +119,7 @@ interface Editing {
           <p class="skeleton skeleton-row">&nbsp;</p>
         }
       }
-    </section>
+    </ng-template>
 
     @if (editing(); as current) {
       <relay-catalog-dialog animate.leave="motion-dialog-leave" [eyebrow]="current.row ? 'Editar saldo' : details().managed_portfolio ? 'Valor de la cartera' : 'Nuevo saldo'"
@@ -185,12 +196,18 @@ interface Editing {
     }
   `,
 })
-export class AccountValuations {
+export class AccountValuations implements OnInit {
   private readonly api = inject(AccountsApi);
   readonly account = input.required<Account>();
   readonly details = input.required<AccountDetails>();
   /** A balance update was saved or removed (balances and the chart change). */
   readonly changed = output<void>();
+  /** Shown as a dialog of its own rather than a tab's card. */
+  readonly asDialog = input(false);
+  /** Dialog mode: open straight on a new balance, and close with it. */
+  readonly startWithNew = input(false);
+  /** The dialog (or the new-balance form it opened on) was closed. */
+  readonly dismissed = output<void>();
   protected readonly feedback = new Feedback();
   protected readonly rows = signal<ValuationRow[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -212,6 +229,10 @@ export class AccountValuations {
       const id = this.account().id;
       untracked(() => void this.load(id));
     });
+  }
+
+  ngOnInit(): void {
+    if (this.asDialog() && this.startWithNew()) this.startNew();
   }
 
   protected kind(row: ValuationRow): string {
@@ -242,6 +263,7 @@ export class AccountValuations {
   protected close(): void {
     this.editing.set(null);
     this.preview.set(null);
+    if (this.asDialog() && this.startWithNew()) this.dismissed.emit();
   }
 
   protected async review(current: Editing): Promise<void> {
@@ -275,10 +297,10 @@ export class AccountValuations {
   }
 
   private done(message: string): void {
-    this.close();
-    this.feedback.flash(message);
     this.changed.emit();
+    this.feedback.flash(message);
     void this.load(this.account().id);
+    this.close();
   }
 
   private async load(id: string): Promise<void> {

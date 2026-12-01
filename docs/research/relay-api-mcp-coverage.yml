@@ -456,7 +456,8 @@
       "disposition": "implemented",
       "tools": [
         "get_investment_report",
-        "update_managed_portfolio_value"
+        "update_managed_portfolio_value",
+        "get_managed_portfolio_performance"
       ],
       "evidence": [
         "test/controllers/api/v1/investment_operations_test.rb"

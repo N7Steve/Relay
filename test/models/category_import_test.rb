@@ -68,6 +68,22 @@ class CategoryImportTest < ActiveSupport::TestCase
     assert_equal "pizza", snacks.lucide_icon
   end
 
+  test "imports any Lucide icon and replaces unknown names with the default" do
+    csv = <<~CSV
+      name,color,parent_category,icon
+      Verduras,#4da568,,Broccoli
+      Rarezas,#6471eb,,not-a-real-icon
+    CSV
+
+    import = @family.imports.create!(type: "CategoryImport", raw_file_str: csv, col_sep: ",")
+    import.generate_rows_from_csv
+
+    import.send(:import!)
+
+    assert_equal "broccoli", Category.find_by!(family: @family, name: "Verduras").lucide_icon
+    assert_equal "shapes", Category.find_by!(family: @family, name: "Rarezas").lucide_icon
+  end
+
   test "accepts required headers with an asterisk suffix" do
     csv = <<~CSV
       name*,color,parent_category,icon

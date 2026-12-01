@@ -3,7 +3,7 @@
    recipes mirror the classic ERB/DS components. Use background-color, never the
    background shorthand, so the palette's gradients keep applying. */
 
-/* Sober palettes (Ilos, Grafito, Papel, Niebla); see the file header. */
+/* Web palettes (Ilos, Grafito, Laguna, Duna, Malva); see the file header. */
 @import './styles/themes.css';
 
 @font-face {
@@ -169,7 +169,6 @@ textarea {
   display: flex;
   justify-content: center;
   margin-bottom: 12px;
-  padding-left: 8px;
 }
 .rail-logo img {
   width: 36px;
@@ -221,7 +220,7 @@ textarea {
   box-shadow: var(--shadow-border-xs);
 }
 .rail-label {
-  padding-left: 8px;
+  padding: 0 2px;
   font-size: 11px;
   font-weight: var(--font-weight-medium);
   text-align: center;
@@ -236,7 +235,6 @@ textarea {
   align-items: center;
   gap: 8px;
   margin-top: auto;
-  padding-left: 8px;
 }
 .rail-help {
   display: grid;

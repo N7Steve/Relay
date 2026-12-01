@@ -31,6 +31,8 @@ export interface ManagedAccount {
   financial_treatment: 'included' | 'tracking' | 'outside_finances';
   institution_name: string | null;
   institution_domain?: string | null;
+  /** Institution or custom logo, as the accounts endpoint gives it (null without one). */
+  logo_url?: string | null;
   notes?: string | null;
   balance: string;
   capabilities: { read?: boolean; annotate?: boolean; write: boolean };

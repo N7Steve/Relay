@@ -1,5 +1,4 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api';
 import { formatMoney, isoDate, minorUnits } from '../../core/format';
 import type { ReportPeriod } from '../../core/reports';
@@ -15,7 +14,9 @@ import {
   groupLabel,
   shareOf,
 } from './breakdown-api';
+import { BreakdownMarket } from './breakdown-market';
 import { BreakdownMovementsList } from './breakdown-movements';
+import { BreakdownTransfers } from './breakdown-transfers';
 import { SheetsDialog } from './sheets-dialog';
 
 /** Groups ordered by amount or by number of movements, like the classic table headers. */
@@ -44,7 +45,7 @@ export function barWidth(value: string, max: number): number {
  */
 @Component({
   selector: 'relay-report-breakdown',
-  imports: [Icon, RouterLink, SheetsDialog, BreakdownMovementsList],
+  imports: [Icon, SheetsDialog, BreakdownMovementsList, BreakdownTransfers, BreakdownMarket],
   styles: `
     :host { display: flex; flex-direction: column; gap: 20px; }
     .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -80,13 +81,7 @@ export function barWidth(value: string, max: number): number {
     .share { font-size: 12.5px; color: var(--text-secondary); }
     .total { font-weight: var(--font-weight-semibold); }
     .sub .total { font-weight: var(--font-weight-medium); }
-    .transfer { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-    .transfer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-medium); }
-    .transfer relay-icon { flex-shrink: 0; color: var(--text-subdued); }
-    .foot, .desc { margin: 0; font-size: 12.5px; color: var(--text-subdued); }
-    .desc { margin: -2px 0 8px; }
-    .acc { color: var(--text-primary); font-weight: var(--font-weight-medium); text-decoration: none; }
-    .acc:hover { text-decoration: underline; }
+    .foot { margin: 0; font-size: 12.5px; color: var(--text-subdued); }
     .skeleton-row { margin: 8px 0; }
     @media (max-width: 640px) {
       .row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -124,9 +119,12 @@ export function barWidth(value: string, max: number): number {
 
     @if (data(); as d) {
       @for (section of sections(); track section.type) {
+        @if (section.type === 'transfer') {
+          <relay-breakdown-transfers [groups]="section.rows" [currency]="d.currency" [period]="period()" [adjust]="adjust()" (changed)="reload()" />
+        } @else {
         <div [style.--tone]="section.tone">
           <p class="head"><relay-icon [name]="section.icon" />{{ section.title }}
-            @if (section.type !== 'transfer') {<strong class="privacy-sensitive">{{ amount(d.totals[section.type], d.currency) }}</strong>}</p>
+            <strong class="privacy-sensitive">{{ amount(d.totals[section.type], d.currency) }}</strong></p>
           <div class="list">
             @for (group of section.rows; track group.key) {
               @let key = section.type + ':' + group.key;
@@ -148,7 +146,7 @@ export function barWidth(value: string, max: number): number {
                       {{ movements(group.count) }}</button>
                   </span>
                   <span class="meter" aria-hidden="true" [style.--c]="group.transfer ? 'var(--text-subdued)' : color"><span [style.width.%]="width(group.total, section.max)"></span></span>
-                  <span class="num share">{{ section.type === 'transfer' ? '' : share(group.total, d.totals[section.type]) }}</span>
+                  <span class="num share">{{ share(group.total, d.totals[section.type]) }}</span>
                   <span class="num total privacy-sensitive" [style.color]="tone(group, section.tone)">{{ amount(group.total, d.currency) }}</span>
                 </div>
                 @if (open().has('m:' + key)) {
@@ -172,7 +170,7 @@ export function barWidth(value: string, max: number): number {
                             {{ movements(sub.count) }}</button>
                         </span>
                         <span class="meter" aria-hidden="true" [style.--c]="sub.color || color"><span [style.width.%]="width(sub.total, Number(group.total))"></span></span>
-                        <span class="num share">{{ section.type === 'transfer' ? '' : share(sub.total, d.totals[section.type]) }}</span>
+                        <span class="num share">{{ share(sub.total, d.totals[section.type]) }}</span>
                         <span class="num total privacy-sensitive" [style.color]="tone(group, section.tone)">{{ amount(sub.total, d.currency) }}</span>
                       </div>
                       @if (open().has(subKey)) {
@@ -186,6 +184,7 @@ export function barWidth(value: string, max: number): number {
             }
           </div>
         </div>
+        }
       } @empty {
         <p class="muted small">No hay actividad en este periodo.</p>
       }
@@ -194,23 +193,7 @@ export function barWidth(value: string, max: number): number {
       }
 
       @if (d.valuations.length) {
-        <div [style.--tone]="valuationTotal() < 0 ? 'var(--amount-out)' : 'var(--amount-in)'">
-          <p class="head"><relay-icon [name]="valuationTotal() < 0 ? 'trending-down' : 'trending-up'" />Movimientos de mercado
-            <strong class="privacy-sensitive">{{ signed(String(valuationTotal()), d.currency) }}</strong></p>
-          <p class="desc">Revalorización de las carteras gestionadas en el periodo; no cuenta como ingreso ni gasto.</p>
-          <div class="list">
-            @for (row of d.valuations; track row.account_id) {
-              <div class="item">
-                <div class="row">
-                  <span class="name"><a class="acc truncate" [routerLink]="['/accounts', row.account_id]">{{ row.name }}</a></span>
-                  <span></span><span></span>
-                  <span class="num total privacy-sensitive" [style.color]="Number(row.amount.amount) < 0 ? 'var(--amount-out)' : 'var(--amount-in)'">
-                    {{ signed(row.amount.amount, row.amount.currency) }}</span>
-                </div>
-              </div>
-            }
-          </div>
-        </div>
+        <relay-breakdown-market [valuations]="d.valuations" [currency]="d.currency" />
       }
     } @else {
       @for (block of [1, 2]; track block) {
@@ -231,7 +214,6 @@ export class ReportBreakdown {
   readonly period = input.required<ReportPeriod>();
 
   protected readonly Number = Number;
-  protected readonly String = String;
   protected readonly data = signal<TransactionsBreakdown | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly adjust = signal(false);
@@ -257,7 +239,6 @@ export class ReportBreakdown {
     }).filter((section) => section.rows.length > 0);
   });
   protected readonly entriesCount = computed(() => (this.data()?.groups ?? []).reduce((sum, group) => sum + group.count, 0));
-  protected readonly valuationTotal = computed(() => (this.data()?.valuations ?? []).reduce((sum, row) => sum + Number(row.amount.amount), 0));
 
   constructor() {
     effect(() => {
@@ -326,10 +307,6 @@ export class ReportBreakdown {
 
   protected amount(value: string, currency: string): string {
     return formatMoney(Math.round(Number(value) * minorUnits(currency)), currency);
-  }
-
-  protected signed(value: string, currency: string): string {
-    return formatMoney(Math.round(Number(value) * minorUnits(currency)), currency, { sign: true });
   }
 
   protected name(group: BreakdownGroup): string {

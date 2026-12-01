@@ -1,10 +1,16 @@
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { Session } from './session';
 
-export type ThemeChoice = 'light' | 'dark' | 'system' | 'relay' | 'ilos' | 'grafito' | 'papel' | 'niebla';
+export type ThemeChoice = 'light' | 'dark' | 'relay' | 'ilos' | 'grafito' | 'laguna' | 'duna' | 'malva';
 const KEY = 'relay-web.theme';
-/** Picker and cycle order: base modes, the Relay palette, the sober palettes, then system. */
-export const THEME_CHOICES: readonly ThemeChoice[] = ['light', 'dark', 'relay', 'ilos', 'grafito', 'papel', 'niebla', 'system'];
+/** Picker and cycle order: base modes, the Relay palette, the sober palettes, then the Ilos-style ones. */
+export const THEME_CHOICES: readonly ThemeChoice[] = ['light', 'dark', 'relay', 'ilos', 'grafito', 'laguna', 'duna', 'malva'];
+
+/**
+ * Retired choices and the theme they now paint with (as User::LEGACY_THEMES).
+ * "system" has no fixed answer here: it follows the device (see normalizeTheme).
+ */
+const LEGACY_THEMES: Record<string, ThemeChoice> = { papel: 'duna', niebla: 'laguna' };
 
 /**
  * Palettes are a base mode plus data-palette on <html>. "relay" also exists in
@@ -15,14 +21,24 @@ const PALETTE_MODES: Partial<Record<ThemeChoice, 'light' | 'dark'>> = {
   relay: 'dark',
   ilos: 'dark',
   grafito: 'dark',
-  papel: 'light',
-  niebla: 'light',
+  laguna: 'light',
+  duna: 'light',
+  malva: 'dark',
 };
 
-function stored(): ThemeChoice | null {
+/**
+ * A stored or served theme as a current choice: retired palettes map to their
+ * successor, and "system", an unknown value or no preference follow the device.
+ */
+export function normalizeTheme(value: string | null | undefined, systemDark: boolean): ThemeChoice {
+  if (value && THEME_CHOICES.includes(value as ThemeChoice)) return value as ThemeChoice;
+  if (value && LEGACY_THEMES[value]) return LEGACY_THEMES[value];
+  return systemDark ? 'dark' : 'light';
+}
+
+function stored(): string | null {
   try {
-    const value = localStorage.getItem(KEY);
-    return THEME_CHOICES.includes(value as ThemeChoice) ? (value as ThemeChoice) : null;
+    return localStorage.getItem(KEY);
   } catch {
     return null;
   }
@@ -34,29 +50,29 @@ export const THEME_LABELS: Record<ThemeChoice, string> = {
   relay: 'Relay',
   ilos: 'Ilos',
   grafito: 'Grafito',
-  papel: 'Papel',
-  niebla: 'Niebla',
-  system: 'Sistema',
+  laguna: 'Laguna',
+  duna: 'Duna',
+  malva: 'Malva',
 };
 
 /**
- * Follows the theme chosen in Relay (light, dark, system or one of the palettes)
+ * Follows the theme chosen in Relay (light, dark or one of the palettes)
  * unless this browser picked another one.
  */
 @Injectable({ providedIn: 'root' })
 export class Theme {
   private readonly session = inject(Session);
-  private readonly local = signal<ThemeChoice | null>(stored());
+  private readonly local = signal<string | null>(stored());
   private readonly media = window.matchMedia?.('(prefers-color-scheme: dark)');
   private readonly systemDark = signal(this.media?.matches ?? false);
-  readonly choice = signal<ThemeChoice>('system');
+  readonly choice = signal<ThemeChoice>(normalizeTheme(null, this.systemDark()));
 
   constructor() {
     this.media?.addEventListener?.('change', (event) => this.systemDark.set(event.matches));
     effect(() => {
-      const choice = this.local() ?? this.session.user()?.theme ?? 'system';
+      const choice = normalizeTheme(this.local() ?? this.session.user()?.theme, this.systemDark());
       this.choice.set(choice);
-      applyTheme(document.documentElement, choice, this.systemDark());
+      applyTheme(document.documentElement, choice);
     });
   }
 
@@ -91,15 +107,14 @@ export function nextTheme(choice: ThemeChoice): ThemeChoice {
   return THEME_CHOICES[(THEME_CHOICES.indexOf(choice) + 1) % THEME_CHOICES.length];
 }
 
-/** Base mode a choice paints with (the palette's own mode, or the system's). */
-export function themeMode(choice: ThemeChoice, systemDark: boolean): 'light' | 'dark' {
-  if (choice === 'system') return systemDark ? 'dark' : 'light';
+/** Base mode a choice paints with. */
+export function themeMode(choice: ThemeChoice): 'light' | 'dark' {
   return PALETTE_MODES[choice] ?? (choice === 'dark' ? 'dark' : 'light');
 }
 
 /** Same attributes as the classic theme controller, so theme-relay.css applies. */
-export function applyTheme(root: HTMLElement, choice: ThemeChoice, systemDark: boolean): void {
-  root.dataset['theme'] = themeMode(choice, systemDark);
+export function applyTheme(root: HTMLElement, choice: ThemeChoice): void {
+  root.dataset['theme'] = themeMode(choice);
   if (PALETTE_MODES[choice]) root.dataset['palette'] = choice;
   else delete root.dataset['palette'];
 }

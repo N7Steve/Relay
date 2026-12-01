@@ -5,7 +5,8 @@ class CategoryImport < Import
         category_name = row.name.to_s.strip
         category = family.categories.find_or_initialize_by(name: category_name)
         category.color = row.category_color.presence || category.color || Category::UNCATEGORIZED_COLOR
-        category.lucide_icon = row.category_icon.presence || category.lucide_icon || "shapes"
+        icon = row.category_icon.to_s.strip.downcase
+        category.lucide_icon = LucideIcons.known?(icon) ? icon : (category.lucide_icon.presence || "shapes")
         category.parent = nil
         category.save!
 

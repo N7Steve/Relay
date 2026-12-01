@@ -51,10 +51,15 @@ class User < ApplicationRecord
   # (the logo palette) exists in classic and Relay web; the others are Relay web
   # themes that classic renders with their base mode.
   THEME_PALETTES = {
-    "relay" => "dark", "ilos" => "dark", "grafito" => "dark", "papel" => "light", "niebla" => "light"
+    "relay" => "dark", "ilos" => "dark", "grafito" => "dark", "laguna" => "light", "duna" => "light", "malva" => "dark"
   }.freeze
   CLASSIC_PALETTES = %w[relay].freeze
-  THEMES = (%w[light dark system] + THEME_PALETTES.keys).freeze
+  THEMES = (%w[light dark] + THEME_PALETTES.keys).freeze
+  # Retired choices, still stored for some users (and the column default), read
+  # as their successor: no data is rewritten until the user picks a theme again.
+  LEGACY_THEMES = { "system" => "light", "papel" => "duna", "niebla" => "laguna" }.freeze
+
+  attribute :theme, User::ThemeType.new
 
   validates :email, presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
   validate :ensure_valid_profile_image

@@ -224,6 +224,20 @@ class Api::V1::DailyOperationsControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "listed accounts carry their logo like the accounts endpoint" do
+    @account.update!(institution_domain: "example.com")
+    ExternalAccess.stubs(:enabled?).returns(false)
+    ExternalAccess.stubs(:enabled?).with(:logos).returns(true)
+    Setting.stubs(:brand_fetch_client_id).returns("client")
+
+    invoke("list_accounts", per_page: 100)
+
+    assert_response :success
+    row = response.parsed_body.fetch("data").find { |account| account["id"] == @account.id }
+    assert_includes row.fetch("logo_url"), "example.com"
+    assert response.parsed_body.fetch("data").all? { |account| account.key?("logo_url") }
+  end
+
   test "transfer matching editing rejecting and boundary nature use native models" do
     target = accounts(:credit_card)
     outflow = @account.entries.create!(name: "Out", amount: "15.00", currency: "USD", date: Date.current, entryable: Transaction.new)

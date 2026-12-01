@@ -8,6 +8,7 @@ import {
   type Schedule,
   annualTotals,
   calendarDays,
+  groupByType,
   isLoanManaged,
   isWritable,
   monthFlow,
@@ -30,6 +31,7 @@ import {
   toCents,
 } from '../core/planning';
 import { Transactions } from '../core/transactions';
+import { Disclosures } from '../core/prefs';
 import { Icon } from '../shared/icon';
 import { MonthSwitcher } from '../shared/month-switcher';
 import { AgendaCalendar, type CalendarChip } from './agenda/calendar';
@@ -60,6 +62,11 @@ const TYPE_ICONS: Record<PaymentType, string> = {
   expense: 'arrow-up-right',
   income: 'arrow-down-left',
   transfer: 'arrow-right-left',
+};
+const SECTION_LABELS: Record<PaymentType, string> = {
+  income: 'Ingresos',
+  expense: 'Gastos',
+  transfer: 'Transferencias',
 };
 const FLOW_LABELS: Record<PaymentType, string> = {
   income: 'Ingresos previstos',
@@ -167,7 +174,27 @@ function readView(): View {
               }
             </div>
           </header>
-          <ng-container [ngTemplateOutlet]="dayList" [ngTemplateOutletContext]="{ $implicit: groups(), skeleton: 4 }" />
+          @for (section of typeSections(); track section.type) {
+            <div class="ag-type" [style.--tone]="typeTone(section.type)">
+              <button type="button" class="disclosure ag-type-toggle" [attr.aria-expanded]="sections.isOpen(section.type)"
+                (click)="sections.toggle(section.type)">
+                <span class="disclosure-title">
+                  <relay-icon name="chevron-right" class="disclosure-chevron" />
+                  <span class="ag-type-icon"><relay-icon [name]="typeIcon(section.type)" /></span>
+                  <span>{{ sectionLabel(section.type) }}</span>
+                  <span class="muted ag-type-count">{{ section.count }}</span>
+                </span>
+                <span class="disclosure-total privacy-sensitive" [class.amount--income]="section.type === 'income'">{{ section.subtotal }}</span>
+              </button>
+              @if (sections.isOpen(section.type)) {
+                <div class="motion-expand" animate.leave="motion-collapse">
+                  <ng-container [ngTemplateOutlet]="dayList" [ngTemplateOutletContext]="{ $implicit: section.days, skeleton: 0 }" />
+                </div>
+              }
+            </div>
+          } @empty {
+            <ng-container [ngTemplateOutlet]="dayList" [ngTemplateOutletContext]="{ $implicit: [], skeleton: 4 }" />
+          }
         </section>
 
         <ng-container [ngTemplateOutlet]="planning" />
@@ -655,6 +682,11 @@ function readView(): View {
     .ag-readonly .icon { width: 14px; height: 14px; }
     .ag-danger:hover, .ag-confirming { color: var(--color-destructive); }
     .ag-confirming { width: auto; gap: 4px; padding: 0 8px; }
+    .ag-type { border-top: 1px solid var(--border-primary); }
+    .ag-type-toggle { border-radius: 0; padding: 10px 16px; }
+    .ag-type-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--tone); background-color: color-mix(in oklab, var(--tone) 14%, transparent); }
+    .ag-type-icon .icon { width: 14px; height: 14px; }
+    .ag-type-count { font-weight: var(--font-weight-regular, 400); }
     .ag-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 16px; border-top: 1px solid var(--border-primary); }
 
     /* Planning */
@@ -800,7 +832,17 @@ export class AgendaPage {
     if (filter === 'all') return this.rows();
     return this.rows().filter((row) => (filter === 'open' ? row.open : !row.open));
   });
-  protected readonly groups = computed(() => this.groupByDay(this.filteredRows()));
+  /** The month's movements by type (classic's grouped occurrences), each with its day list and subtotal. */
+  protected readonly typeSections = computed(() =>
+    groupByType(this.filteredRows()).map(({ type, rows }) => ({
+      type,
+      count: rows.length,
+      days: this.groupByDay(rows),
+      subtotal: this.subtotal(type, rows),
+    })),
+  );
+  /** Open or collapsed movement sections, remembered in this browser. */
+  protected readonly sections = new Disclosures('agenda-movement-sections');
   protected readonly byDay = computed(() => new Map(this.groupByDay(this.rows()).map((group) => [group.date, group.rows])));
   protected readonly days = computed(() => calendarDays(this.month()));
   protected readonly calendarChips = computed(() => {
@@ -940,6 +982,22 @@ export class AgendaPage {
 
   protected typeIcon(value: PaymentType): string {
     return TYPE_ICONS[value];
+  }
+
+  protected sectionLabel(value: PaymentType): string {
+    return SECTION_LABELS[value];
+  }
+
+  /** Signed like the rows (expenses negative), skipped and rejected occurrences left out. */
+  private subtotal(type: PaymentType, rows: readonly Row[]): string {
+    const totals = monthFlow(
+      rows.map((row) => row.occurrence),
+      () => type,
+    );
+    if (!totals.length) return formatMoney(0, rows[0]?.occurrence.currency ?? 'EUR');
+    return totals
+      .map((total) => this.decimalMoney(type === 'expense' ? -total.total : total.total, total.currency, type !== 'transfer'))
+      .join(' + ');
   }
 
   protected flowLabel(value: PaymentType): string {

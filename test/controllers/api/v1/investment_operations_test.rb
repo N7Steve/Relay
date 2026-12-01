@@ -141,6 +141,42 @@ class Api::V1::InvestmentOperationsTest < ActionDispatch::IntegrationTest
     assert_equal 100.to_d, Investment::RoboadvisorPerformance.new(row.reload).total_profit_loss
   end
 
+  test "managed portfolio performance reports value capital and return for a window" do
+    row = @user.family.accounts.create!(name: "Managed performance", balance: 1146, currency: "USD", owner: @user, accountable: Investment.new(subtype: "roboadvisor"))
+    opening = Date.new(2026, 7, 31)
+    row.balances.create!(date: opening, balance: 1000, currency: "USD", cash_adjustments: 1000)
+    row.balances.create!(date: opening + 1, balance: 1200, currency: "USD", start_cash_balance: 1000, cash_inflows: 200)
+    row.balances.create!(date: opening + 2, balance: 1250, currency: "USD", start_cash_balance: 1200, cash_adjustments: 50)
+    row.balances.create!(date: opening + 3, balance: 1146, currency: "USD", start_cash_balance: 1250, cash_outflows: 104)
+    row.entries.create!(date: opening + 1, amount: -200, currency: "USD", name: "Contribution", entryable: Transaction.new(kind: "investment_contribution"))
+    row.entries.create!(date: opening + 3, amount: 100, currency: "USD", name: "Withdrawal", entryable: Transaction.new(kind: "funds_movement"))
+    row.entries.create!(date: opening + 3, amount: 4, currency: "USD", name: "Fee", entryable: Transaction.new(kind: "standard"))
+
+    invoke("get_managed_portfolio_performance", account_id: row.id, start_date: (opening + 1).iso8601, end_date: (opening + 3).iso8601)
+    assert_response :success, response.body
+    body = response.parsed_body
+    assert_equal "USD", body["currency"]
+    assert_equal %w[1000.0 1146.0 100.0 46.0], body.values_at("opening_value", "closing_value", "net_contributions", "profit_loss")
+    assert_in_delta 46 / 1100.0, body["rate"].to_d, 0.000001
+    assert_equal [ (opening).iso8601, "0.0" ], body["series"].first.values_at("date", "value")
+    assert_equal "46.0", body["series"].last["value"]
+
+    invoke("get_managed_portfolio_performance", account_id: row.id)
+    assert_response :success
+    assert_equal opening.iso8601, response.parsed_body["start_date"]
+
+    invoke("get_managed_portfolio_performance", account_id: row.id, start_date: "2026-08-03", end_date: "2026-08-01")
+    assert_response :unprocessable_entity
+    invoke("get_managed_portfolio_performance", account_id: row.id, start_date: "2026-13-01")
+    assert_response :unprocessable_entity
+    invoke("get_managed_portfolio_performance", account_id: @account.id)
+    assert_response :unprocessable_entity
+    invoke("get_managed_portfolio_performance", account_id: SecureRandom.uuid)
+    assert_response :not_found
+    post "/api/v1/actions/get_managed_portfolio_performance", params: { arguments: { account_id: row.id } }, as: :json
+    assert_response :unauthorized
+  end
+
   test "remap collision merges positions and reset preserves native provider link" do
     row = holdings(:one)
     target = Security::Resolver.new("LOCALTEST").resolve

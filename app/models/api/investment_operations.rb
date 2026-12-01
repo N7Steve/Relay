@@ -173,6 +173,15 @@ module Api::InvestmentOperations
     entry_json(form.entry)
   end
 
+  def get_managed_portfolio_performance(args)
+    record = account(args.fetch("account_id"))
+    invalid!("Account is not a managed portfolio") unless record.managed_portfolio?
+    ending = args["end_date"] ? Api::Input.date(args["end_date"], name: "end_date") : Date.current
+    starting = args["start_date"] ? Api::Input.date(args["start_date"], name: "start_date") : (record.balances.minimum(:date) || ending)
+    invalid!("start_date must be on or before end_date") if starting > ending
+    financial_json(Investment::RoboadvisorPerformance.new(record).summary(period: Period.new(start_date: starting, end_date: ending)))
+  end
+
   def list_local_prices(args)
     security = visible_security(args.fetch("security_id"))
     paginate(security.prices.order(date: :desc, id: :asc), args) { |row| financial_json(row.attributes.slice("id", "date", "price", "currency", "security_id")) }

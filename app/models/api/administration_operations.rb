@@ -12,14 +12,25 @@ module Api::AdministrationOperations
     get_profile({})
   end
 
+  # Page layouts, by argument and the user preference that stores them. The
+  # reports order is the classic reports' own, so both apps follow it.
+  LAYOUT_PREFERENCES = { "reports_section_order" => "reports_section_order", "home_section_order" => "web_home_section_order",
+    "home_hidden_sections" => "web_home_hidden_sections" }.freeze
+
   def get_preferences(_args)
     user.attributes.slice("show_sidebar", "default_period", "default_account_order", "theme").merge("preview_features_enabled" => user.preview_features_enabled?)
+      .merge(LAYOUT_PREFERENCES.to_h { |name, key| [ name, Array(user.preferences.to_h[key]) ] })
   end
 
   def update_preferences(args)
     attrs = args.slice("show_sidebar", "default_period", "default_account_order", "theme")
     attrs["preferences"] = user.preferences.to_h.merge("preview_features_enabled" => args["preview_features_enabled"]) if args.key?("preview_features_enabled")
-    user.update!(attrs)
+    # An empty list goes back to the default layout (classic reads a missing order as its default one).
+    layout = LAYOUT_PREFERENCES.filter_map { |name, key| [ key, args[name].presence ] if args.key?(name) }.to_h
+    User.transaction do
+      user.update!(attrs)
+      user.update_reports_preferences(layout) if layout.any?
+    end
     get_preferences({})
   end
 

@@ -35,7 +35,10 @@ import { Transactions } from '../core/transactions';
 import { type BalancePoint, BalanceChart } from '../shared/balance-chart';
 import { Icon } from '../shared/icon';
 import { ReportSankey, ReportSpendingTrend } from '../shared/report-charts';
+import { type ArrangeItem, SectionArranger } from '../shared/section-arranger';
+import { SectionLayout, mergeOrder } from '../shared/section-order';
 import { ReportBreakdown } from './reports/report-breakdown';
+import { DEFAULT_REPORT_ORDER, REPORT_SECTIONS, type ReportSectionKey, reportOrderFromStored, reportOrderToStored } from './reports/reports-layout';
 
 const shortMonth = new Intl.DateTimeFormat('es-ES', { month: 'short' });
 const longMonth = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' });
@@ -59,7 +62,6 @@ export function changeLabel(value: string | null | undefined): string | null {
 }
 
 type Flow = 'expenses' | 'income';
-type SectionKey = 'flow' | 'trend' | 'months' | 'merchants' | 'tags' | 'breakdown' | 'networth' | 'investments' | 'household';
 
 interface MyHousehold {
   report: HouseholdReport;
@@ -70,7 +72,7 @@ interface MyHousehold {
 
 @Component({
   selector: 'relay-reports',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icon, BalanceChart, ReportSankey, ReportSpendingTrend, ReportBreakdown],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icon, BalanceChart, ReportSankey, ReportSpendingTrend, ReportBreakdown, SectionArranger],
   host: { '(document:keydown)': 'onKey($event)' },
   template: `
     <header class="page-header">
@@ -78,9 +80,15 @@ interface MyHousehold {
         <h1>Informes</h1>
         <p class="muted">Ingresos, gastos y evolución de tu patrimonio</p>
       </div>
-      <a class="button button--outline" routerLink="/reports/print" [queryParams]="printQuery()" target="_blank" rel="noopener" aria-label="Imprimir informe">
-        <relay-icon name="printer" /><span class="hide-sm">Imprimir</span>
-      </a>
+      <div class="header-actions">
+        <button type="button" class="button button--outline" [class.active]="arranging()" [attr.aria-pressed]="arranging()" aria-label="Organizar secciones"
+          title="Cambiar el orden de las secciones" (click)="arranging.set(!arranging())">
+          <relay-icon name="layout-grid" /><span class="hide-sm">Organizar</span>
+        </button>
+        <a class="button button--outline" routerLink="/reports/print" [queryParams]="printQuery()" target="_blank" rel="noopener" aria-label="Imprimir informe">
+          <relay-icon name="printer" /><span class="hide-sm">Imprimir</span>
+        </a>
+      </div>
     </header>
 
     <div class="period-bar">
@@ -175,7 +183,28 @@ interface MyHousehold {
       }
     </div>
 
+    <!-- ── Secciones, en el orden del usuario ──────────────── -->
+    @if (arranging()) {
+      <relay-section-arranger heading="Organizar informes" [items]="arrangeItems()" [defaults]="defaultOrder" [saving]="savingLayout()"
+        (saved)="saveLayout($event.order)" (cancelled)="arranging.set(false)" />
+    } @else {
+      @for (key of visibleSections(); track key) {
+        @switch (key) {
+          @case ('flow') { <ng-container [ngTemplateOutlet]="flowSection" /> }
+          @case ('trend') { <ng-container [ngTemplateOutlet]="trendSection" /> }
+          @case ('months') { <ng-container [ngTemplateOutlet]="monthsSection" /> }
+          @case ('breakdown') { <ng-container [ngTemplateOutlet]="breakdownSection" /> }
+          @case ('merchants') { <ng-container [ngTemplateOutlet]="merchantsSection" /> }
+          @case ('tags') { <ng-container [ngTemplateOutlet]="tagsSection" /> }
+          @case ('networth') { <ng-container [ngTemplateOutlet]="networthSection" /> }
+          @case ('investments') { <ng-container [ngTemplateOutlet]="investmentsSection" /> }
+          @case ('household') { <ng-container [ngTemplateOutlet]="householdSection" /> }
+        }
+      }
+    }
+
     <!-- ── Flujo de caja ───────────────────────────────────── -->
+    <ng-template #flowSection>
     <section class="card report">
       <ng-container *ngTemplateOutlet="head; context: { key: 'flow', icon: 'waves', tone: 'var(--color-blue-500)', title: 'Flujo de caja', subtitle: 'De dónde viene el dinero y a dónde va · ' + cashFlowMonth() }" />
       @if (sections.isOpen('flow')) {
@@ -201,8 +230,10 @@ interface MyHousehold {
         }
       }
     </section>
+    </ng-template>
 
     <!-- ── Gasto acumulado ─────────────────────────────────── -->
+    <ng-template #trendSection>
     <section class="card report">
       <ng-container *ngTemplateOutlet="head; context: { key: 'trend', icon: 'chart-area', tone: 'var(--amount-out)', title: 'Gasto acumulado', subtitle: 'Día a día frente al periodo anterior' }" />
       @if (sections.isOpen('trend')) {
@@ -226,8 +257,10 @@ interface MyHousehold {
         }
       }
     </section>
+    </ng-template>
 
     <!-- ── Tendencias ──────────────────────────────────────── -->
+    <ng-template #monthsSection>
     <section class="card report">
       <ng-container *ngTemplateOutlet="head; context: { key: 'months', icon: 'chart-column', tone: 'var(--color-violet-500)', title: 'Tendencias', subtitle: 'Últimos 12 meses hasta ' + cashFlowMonth() }" />
       @if (sections.isOpen('months')) {
@@ -283,8 +316,10 @@ interface MyHousehold {
         }
       }
     </section>
+    </ng-template>
 
     <!-- ── Desglose de movimientos ─────────────────────────── -->
+    <ng-template #breakdownSection>
     <section class="card report">
       <ng-container *ngTemplateOutlet="head; context: { key: 'breakdown', icon: 'shapes', tone: 'var(--color-orange-500)', title: 'Desglose de movimientos', subtitle: 'Ingresos, gastos y transferencias por categoría, con sus movimientos' }" />
       @if (sections.isOpen('breakdown')) {
@@ -293,8 +328,10 @@ interface MyHousehold {
         }
       }
     </section>
+    </ng-template>
 
     <!-- ── Comercios ───────────────────────────────────────── -->
+    <ng-template #merchantsSection>
     <section class="card report">
       <ng-container *ngTemplateOutlet="head; context: { key: 'merchants', icon: 'store', tone: 'var(--color-green-500)', title: 'Comercios', subtitle: 'Dónde se concentran tus ' + flowLabel().toLowerCase(), flowToggle: true }" />
       @if (sections.isOpen('merchants')) {
@@ -305,8 +342,10 @@ interface MyHousehold {
         }
       }
     </section>
+    </ng-template>
 
     <!-- ── Etiquetas ───────────────────────────────────────── -->
+    <ng-template #tagsSection>
     <section class="card report">
       <ng-container *ngTemplateOutlet="head; context: { key: 'tags', icon: 'tags', tone: 'var(--color-yellow-500)', title: 'Etiquetas', subtitle: 'Las transacciones con varias etiquetas cuentan en cada una', flowToggle: true }" />
       @if (sections.isOpen('tags')) {
@@ -317,8 +356,10 @@ interface MyHousehold {
         }
       }
     </section>
+    </ng-template>
 
     <!-- ── Patrimonio neto ─────────────────────────────────── -->
+    <ng-template #networthSection>
     <section class="card report">
       <ng-container *ngTemplateOutlet="head; context: { key: 'networth', icon: 'scale', tone: 'var(--color-indigo-500)', title: 'Patrimonio neto', subtitle: 'Activos menos deudas, hoy y en el periodo' }" />
       @if (sections.isOpen('networth')) {
@@ -371,8 +412,10 @@ interface MyHousehold {
         }
       }
     </section>
+    </ng-template>
 
     <!-- ── Inversiones ─────────────────────────────────────── -->
+    <ng-template #investmentsSection>
     @if (showInvestments()) {
       <section class="card report">
         <ng-container *ngTemplateOutlet="head; context: { key: 'investments', icon: 'chart-line', tone: 'var(--color-blue-500)', title: 'Inversiones', subtitle: 'Cartera, aportaciones y rentabilidad del periodo' }" />
@@ -456,8 +499,10 @@ interface MyHousehold {
         }
       </section>
     }
+    </ng-template>
 
     <!-- ── Hogar y gastos compartidos ──────────────────────── -->
+    <ng-template #householdSection>
     @if (showHousehold()) {
       <section class="card report">
         <ng-container *ngTemplateOutlet="head; context: { key: 'household', icon: 'users', tone: 'var(--color-orange-500)', title: 'Hogar y gastos compartidos', subtitle: 'Tu parte de los gastos comunes y lo que te deben' }" />
@@ -507,6 +552,7 @@ interface MyHousehold {
         }
       </section>
     }
+    </ng-template>
 
     <!-- ── Plantillas ──────────────────────────────────────── -->
     <ng-template #head let-key="key" let-icon="icon" let-tone="tone" let-title="title" let-subtitle="subtitle" let-flowToggle="flowToggle">
@@ -532,10 +578,12 @@ interface MyHousehold {
           <div class="count-row count-row--head">
             <span></span><span>Nombre</span><span class="num">Peso</span><span class="num">Movs.</span><span class="num">Media</span><span class="num">Total</span>
           </div>
-          @for (row of rows; track row.name; let i = $index) {
+          @for (row of rows; track (row.merchant_id ?? row.tag_id ?? '') + ':' + row.name; let i = $index) {
             <div class="count-row">
               @if (kind === 'merchant') {
-                @if (merchantLogo(row); as logo) {
+                @if (!row.merchant_id) {
+                  <span class="count-avatar count-avatar--none" title="Movimientos sin comercio asignado"><relay-icon name="store" /></span>
+                } @else if (merchantLogo(row); as logo) {
                   <img class="count-logo" [src]="logo" alt="" width="28" height="28" loading="lazy" />
                 } @else {
                   <span class="count-avatar" [style.--tone]="rankTone(i)">{{ initial(row.name) }}</span>
@@ -544,7 +592,7 @@ interface MyHousehold {
                 <span class="count-avatar count-avatar--tag" [style.--tone]="tagColor(row)"><relay-icon name="tag" /></span>
               }
               <span class="count-name">
-                <strong class="truncate">{{ row.name }}</strong>
+                <strong class="truncate" [class.muted]="!row.name">{{ countName(row, kind) }}</strong>
                 <span class="breakdown-bar"><span [style.width.%]="relativeTo(rows, row)" [style.background-color]="kind === 'tag' ? tagColor(row) : rankTone(i)"></span></span>
               </span>
               <span class="num muted">{{ weightOf(rows, row) }}</span>
@@ -572,7 +620,13 @@ interface MyHousehold {
     </ng-template>
   `,
   styles: `
-    :host { display: flex; flex-direction: column; gap: 16px; }
+    :host { display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
+    .header-actions { display: flex; gap: 8px; }
+    .header-actions .button.active { border-color: var(--color-indigo-500); color: var(--color-indigo-500); }
+    /* Summary: two rows of three, fewer columns when narrow. */
+    .report-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    @container (max-width: 680px) { .report-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @container (max-width: 400px) { .report-kpis { grid-template-columns: minmax(0, 1fr); } }
     .period-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
     .segmented--scroll { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
     .segmented--scroll button { white-space: nowrap; }
@@ -650,7 +704,8 @@ interface MyHousehold {
     .count-logo { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; background-color: var(--color-white, #fff); }
     .count-avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-size: 12px; font-weight: var(--font-weight-semibold);
       color: var(--tone); background-color: color-mix(in srgb, var(--tone) 15%, transparent); }
-    .count-avatar--tag { font-size: 14px; }
+    .count-avatar--tag, .count-avatar--none { font-size: 14px; }
+    .count-avatar--none { color: var(--text-subdued); background-color: var(--color-surface-inset); }
 
     /* Net worth */
     .balance-split { display: flex; height: 10px; gap: 3px; overflow: hidden; border-radius: 999px; }
@@ -711,6 +766,13 @@ export class ReportsPage {
   protected readonly String = String;
   protected readonly periodTypes = PERIOD_TYPES;
   protected readonly sections = new Disclosures('reports-sections');
+  /** Section order: the user's preference, shared with the classic reports. */
+  private readonly layout = new SectionLayout<ReportSectionKey>('reports-layout', DEFAULT_REPORT_ORDER);
+  protected readonly defaultOrder = DEFAULT_REPORT_ORDER;
+  protected readonly arranging = signal(false);
+  protected readonly savingLayout = signal(false);
+  /** The saved preference as is, to keep the keys only classic knows. */
+  private storedOrder: string[] = [];
 
   protected readonly period = signal<ReportPeriod>(periodFor('monthly'));
   /** The family's month start day (classic custom months); null until known. */
@@ -753,6 +815,15 @@ export class ReportsPage {
   protected readonly householdAccounts = computed(() => this.finance.allAccounts().filter((account) => account.household));
   protected readonly showHousehold = computed(() => this.householdAccounts().length > 0 || !!this.shared()?.debt.has_data);
 
+  /** Sections shown, in the user's order (investments and household only when they apply). */
+  protected readonly visibleSections = computed(() =>
+    this.layout.order().filter((key) => (key === 'investments' ? this.showInvestments() : key === 'household' ? this.showHousehold() : true)),
+  );
+  protected readonly arrangeItems = computed<ArrangeItem[]>(() => {
+    const meta = new Map(REPORT_SECTIONS.map((section) => [section.key, section]));
+    return this.visibleSections().map((key) => meta.get(key)!);
+  });
+
   protected readonly households = computed<MyHousehold[]>(() => {
     const me = this.session.user()?.id;
     if (!me) return [];
@@ -789,6 +860,13 @@ export class ReportsPage {
     void this.reports
       .netWorthSnapshot()
       .then((value) => this.snapshot.set(value))
+      .catch(() => undefined);
+    void this.settings
+      .preferences()
+      .then((prefs) => {
+        this.storedOrder = prefs.reports_section_order ?? [];
+        this.layout.apply(reportOrderFromStored(this.storedOrder));
+      })
       .catch(() => undefined);
     void this.settings
       .family()
@@ -839,6 +917,22 @@ export class ReportsPage {
     if (target?.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
     if (event.key === 'ArrowLeft') this.step(-1);
     else if (event.key === 'ArrowRight') this.step(1);
+  }
+
+  /** Saves a new order of the visible sections; hidden ones (no investments yet…) keep their place. */
+  protected async saveLayout(visible: string[]): Promise<void> {
+    const order = mergeOrder(visible as ReportSectionKey[], this.layout.order());
+    this.savingLayout.set(true);
+    try {
+      const prefs = await this.settings.updatePreferences({ reports_section_order: reportOrderToStored(order, this.storedOrder) });
+      this.storedOrder = prefs.reports_section_order ?? [];
+      this.layout.apply(order);
+      this.arranging.set(false);
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    } finally {
+      this.savingLayout.set(false);
+    }
   }
 
   /** The period of the printable report, opened in a new tab like classic. */
@@ -937,8 +1031,13 @@ export class ReportsPage {
     return shortMonth.format(parseDate(value)).replace('.', '');
   }
 
-  protected initial(name: string): string {
-    return name.trim().charAt(0).toUpperCase() || '?';
+  protected initial(name: string | null): string {
+    return (name ?? '').trim().charAt(0).toUpperCase() || '?';
+  }
+
+  /** Movements without merchant come in a row without name. */
+  protected countName(row: CountRow, kind: 'merchant' | 'tag'): string {
+    return row.name || (kind === 'merchant' ? 'Sin comercio' : 'Sin nombre');
   }
 
   private static readonly RANK_TONES = [

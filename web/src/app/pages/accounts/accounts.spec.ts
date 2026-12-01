@@ -1,4 +1,4 @@
-import { accountTabs } from '../account-detail';
+import { accountTabs, hasBalanceMenu } from '../account-detail';
 import type { AccountWithDetails } from './api';
 import { holdingReturn, percent } from './holdings';
 import { accountPayload, accountableType, centsToInput, draftFrom, emptyDraft, signedAmount, subtypeOptions } from './options';
@@ -119,6 +119,18 @@ describe('account page tabs', () => {
     expect(accountTabs('investment', details({ managed_portfolio: true, supports_trades: true })).map((tab) => tab.label)).toEqual(['Actividad', 'Valor']);
     expect(accountTabs('loan', details()).map((tab) => tab.value)).toEqual(['activity', 'loan']);
     expect(accountTabs('depository', null).map((tab) => tab.value)).toEqual(['activity']);
+    expect(accountTabs('crypto', details()).map((tab) => tab.value)).toEqual(['holdings', 'activity', 'valuations']);
+  });
+
+  it('opens plain accounts on their activity, with balance updates in the menu instead of a Saldos tab', () => {
+    for (const type of ['depository', 'credit_card', 'vehicle', 'property', 'other_asset']) {
+      expect(accountTabs(type, details()).map((tab) => tab.value)).toEqual(['activity']);
+      expect(hasBalanceMenu(type, details())).toBe(true);
+    }
+    expect(hasBalanceMenu('depository', null)).toBe(false);
+    expect(hasBalanceMenu('loan', details())).toBe(false);
+    expect(hasBalanceMenu('investment', details({ supports_trades: true }))).toBe(false);
+    expect(hasBalanceMenu('investment', details({ managed_portfolio: true }))).toBe(false);
   });
 });
 

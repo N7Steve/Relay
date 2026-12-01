@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../core/api';
 import { ACCOUNT_TYPE_STYLE, Finance, type MoneyValue, groupTotal } from '../core/finance';
@@ -23,6 +24,10 @@ import { ReportSpendingTrend } from '../shared/report-charts';
 import { type DrawerResult, TransactionDrawer } from '../shared/transaction-drawer';
 import { trendTone } from './account-detail';
 import { TabIndicator } from '../shared/tab-indicator';
+import { SettingsApi } from '../core/settings';
+import { type ArrangeItem, type ArrangeResult, SectionArranger } from '../shared/section-arranger';
+import { SectionLayout } from '../shared/section-order';
+import { DEFAULT_HOME_ORDER, HOME_WIDGETS, type HomeWidgetKey, fullRowWidgets } from './home-layout';
 
 type Range = '1m' | '3m' | '6m' | '1y';
 
@@ -75,7 +80,7 @@ export function upcomingItems(
 
 @Component({
   selector: 'relay-home',
-  imports: [RouterLink, Icon, BalanceChart, CategoryPill, TransactionAvatar, ReportSpendingTrend, TransactionDrawer, TabIndicator],
+  imports: [NgTemplateOutlet, RouterLink, SectionArranger, Icon, BalanceChart, CategoryPill, TransactionAvatar, ReportSpendingTrend, TransactionDrawer, TabIndicator],
   template: `
     <header class="page-header">
       <div>
@@ -83,15 +88,46 @@ export function upcomingItems(
         <p class="muted home-today">{{ today }}</p>
       </div>
       <div class="home-actions">
+        <button type="button" class="button button--outline" [attr.aria-pressed]="arranging()" aria-label="Personalizar el inicio"
+          title="Ordenar, mostrar u ocultar los bloques del inicio" (click)="arranging.set(!arranging())"><relay-icon name="layout-grid" /><span class="home-hide-sm">Personalizar</span></button>
         <a routerLink="/transactions" class="button button--outline"><relay-icon name="credit-card" />Transacciones</a>
         <button type="button" class="button button--primary" (click)="editing.set('new')"><relay-icon name="plus" />Nueva</button>
       </div>
     </header>
 
+    @if (layoutError(); as error) {
+      <p class="alert alert--error" role="alert">{{ error }}</p>
+    }
     @if (finance.error(); as error) {
       <p class="alert alert--error" role="alert">{{ message(error) }}</p>
     }
 
+    @if (arranging()) {
+      <relay-section-arranger heading="Personalizar el inicio" [items]="arrangeItems()" [defaults]="defaultOrder" [hidden]="hiddenWidgets()"
+        [allowHide]="true" [saving]="savingLayout()" (saved)="saveLayout($event)" (cancelled)="arranging.set(false)" />
+    } @else {
+      <div class="home-grid">
+        @for (key of visibleWidgets(); track key) {
+          <div class="home-slot" [class.home-slot--full]="fullRow().has(key)">
+            @switch (key) {
+              @case ('networth') { <ng-container [ngTemplateOutlet]="networthWidget" /> }
+              @case ('kpis') { <ng-container [ngTemplateOutlet]="kpisWidget" /> }
+              @case ('pace') { <ng-container [ngTemplateOutlet]="paceWidget" /> }
+              @case ('categories') { <ng-container [ngTemplateOutlet]="categoriesWidget" /> }
+              @case ('upcoming') { <ng-container [ngTemplateOutlet]="upcomingWidget" /> }
+              @case ('distribution') { <ng-container [ngTemplateOutlet]="distributionWidget" /> }
+              @case ('months') { <ng-container [ngTemplateOutlet]="monthsWidget" /> }
+              @case ('portfolio') { <ng-container [ngTemplateOutlet]="portfolioWidget" /> }
+              @case ('activity') { <ng-container [ngTemplateOutlet]="activityWidget" /> }
+            }
+          </div>
+        } @empty {
+          <p class="muted home-empty-layout">Has ocultado todos los bloques. Pulsa «Personalizar» para mostrarlos.</p>
+        }
+      </div>
+    }
+
+    <ng-template #networthWidget>
     <section class="card chart-card">
       <div class="chart-card-top">
         <div>
@@ -130,7 +166,9 @@ export function upcomingItems(
         <p class="skeleton chart-skeleton"></p>
       }
     </section>
+    </ng-template>
 
+    <ng-template #kpisWidget>
     <div class="home-kpis">
       @if (overview(); as data) {
         <section class="card home-kpi">
@@ -175,8 +213,9 @@ export function upcomingItems(
         }
       }
     </div>
+    </ng-template>
 
-    <div class="home-grid">
+    <ng-template #paceWidget>
       <section class="card">
         <header class="card-header">
           <h2>Ritmo de gasto</h2>
@@ -209,7 +248,9 @@ export function upcomingItems(
           <p class="skeleton chart-skeleton"></p>
         }
       </section>
+    </ng-template>
 
+    <ng-template #categoriesWidget>
       <section class="card">
         <header class="card-header">
           <h2>En qué gastas</h2>
@@ -241,7 +282,9 @@ export function upcomingItems(
           }
         }
       </section>
+    </ng-template>
 
+    <ng-template #upcomingWidget>
       <section class="card">
         <header class="card-header">
           <h2>Próximos movimientos</h2>
@@ -277,7 +320,9 @@ export function upcomingItems(
           }
         }
       </section>
+    </ng-template>
 
+    <ng-template #distributionWidget>
       <section class="card">
         <header class="card-header">
           <h2>Distribución del patrimonio</h2>
@@ -313,7 +358,9 @@ export function upcomingItems(
           }
         }
       </section>
+    </ng-template>
 
+    <ng-template #monthsWidget>
       <section class="card">
         <header class="card-header">
           <h2>Últimos meses</h2>
@@ -339,7 +386,9 @@ export function upcomingItems(
           <p class="skeleton chart-skeleton"></p>
         }
       </section>
+    </ng-template>
 
+    <ng-template #portfolioWidget>
       <section class="card">
         <header class="card-header">
           <h2>Hogar e inversiones</h2>
@@ -379,8 +428,9 @@ export function upcomingItems(
           }
         }
       </section>
-    </div>
+    </ng-template>
 
+    <ng-template #activityWidget>
     <section class="card feed">
       <header class="feed-header">
         <h2>Actividad reciente</h2>
@@ -407,6 +457,7 @@ export function upcomingItems(
         }
       </div>
     </section>
+    </ng-template>
 
     @if (editing(); as current) {
       <relay-transaction-drawer [transaction]="current === 'new' ? null : current" (changed)="onChanged($event)" (closed)="editing.set(null)" />
@@ -434,6 +485,9 @@ export function upcomingItems(
     .home-delta[data-tone='negative'], .home-badge[data-tone='negative'] { color: var(--amount-out); }
     .home-kpi .progress { margin-top: 6px; }
     .home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .home-slot { display: grid; min-width: 0; }
+    .home-slot--full { grid-column: 1 / -1; }
+    .home-empty-layout { grid-column: 1 / -1; padding: 24px; text-align: center; }
     .home-pace { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; }
     .home-pace-value { font-size: 20px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
     .home-pace-value--muted { color: var(--text-secondary); }
@@ -490,6 +544,7 @@ export function upcomingItems(
     .feed-row--compact { grid-template-columns: minmax(0, 8fr) minmax(0, 3fr) minmax(0, 2fr); }
     @media (max-width: 1100px) { .home-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 900px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 1100px) { .home-hide-sm { display: none; } }
     @media (max-width: 560px) {
       .home-kpis { grid-template-columns: minmax(0, 1fr); }
       .home-actions .button--outline { display: none; }
@@ -504,7 +559,21 @@ export class HomePage {
   private readonly reports = inject(Reports);
   private readonly overviewApi = inject(Overview);
   private readonly tx = inject(Transactions);
+  private readonly settings = inject(SettingsApi);
   protected readonly Number = Number;
+  /** Widget order and hidden widgets: a per-user preference. */
+  private readonly layout = new SectionLayout<HomeWidgetKey>('home-layout', DEFAULT_HOME_ORDER);
+  protected readonly defaultOrder = DEFAULT_HOME_ORDER;
+  protected readonly arranging = signal(false);
+  protected readonly savingLayout = signal(false);
+  protected readonly layoutError = signal<string | null>(null);
+  protected readonly visibleWidgets = computed(() => this.layout.order().filter((key) => !this.layout.isHidden(key)));
+  protected readonly hiddenWidgets = computed(() => [...this.layout.hidden()]);
+  protected readonly fullRow = computed(() => fullRowWidgets(this.visibleWidgets()));
+  protected readonly arrangeItems = computed<ArrangeItem[]>(() => {
+    const meta = new Map(HOME_WIDGETS.map((widget) => [widget.key, widget]));
+    return this.layout.order().map((key) => meta.get(key)!);
+  });
   protected readonly message = errorMessage;
   protected readonly ranges = RANGES;
   protected readonly range = signal<Range>('1m');
@@ -613,10 +682,28 @@ export class HomePage {
     void this.finance.refresh();
     void this.tx.loadReferences().catch(() => undefined);
     void this.loadDashboard();
+    void this.settings
+      .preferences()
+      .then((prefs) => this.layout.apply(prefs.home_section_order ?? [], prefs.home_hidden_sections ?? []))
+      .catch(() => undefined);
     effect(() => {
       const range = this.range();
       untracked(() => void this.loadSeries(range));
     });
+  }
+
+  protected async saveLayout(result: ArrangeResult): Promise<void> {
+    this.savingLayout.set(true);
+    this.layoutError.set(null);
+    try {
+      const prefs = await this.settings.updatePreferences({ home_section_order: result.order, home_hidden_sections: result.hidden });
+      this.layout.apply(prefs.home_section_order ?? result.order, prefs.home_hidden_sections ?? result.hidden);
+      this.arranging.set(false);
+    } catch (err) {
+      this.layoutError.set(errorMessage(err));
+    } finally {
+      this.savingLayout.set(false);
+    }
   }
 
   protected money(value: MoneyValue): string {

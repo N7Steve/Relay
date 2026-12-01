@@ -28,6 +28,7 @@ class Category < ApplicationRecord
   validates :name, exclusion: { in: [ UNCATEGORIZED_FILTER_VALUE ] }
 
   validate :category_level_limit
+  validate :lucide_icon_in_library, if: :will_save_change_to_lucide_icon?
 
   before_save :inherit_color_from_parent
 
@@ -223,6 +224,19 @@ class Category < ApplicationRecord
       "shapes"
     end
 
+    # Any Lucide name (see LucideIcons) is a valid category icon; unknown ones
+    # (from imports or older data) fall back to the default.
+    def icon_or_default(name)
+      LucideIcons.known?(name) ? name : "shapes"
+    end
+
+    # Curated suggestions for icon pickers (classic grid, Relay web bundle),
+    # with the current icon first when it is not among them.
+    def icon_choices(current = nil)
+      current.present? && icon_codes.exclude?(current) ? [ current, *icon_codes ] : icon_codes
+    end
+
+    # Curated icons pickers offer first; categories may use any Lucide icon.
     def icon_codes
       %w[
         activity alarm-clock ambulance anchor apple archive award axe
@@ -476,6 +490,10 @@ class Category < ApplicationRecord
       if (subcategory? && parent&.subcategory?) || (parent? && subcategory?)
         errors.add(:parent, "can't have more than 2 levels of subcategories")
       end
+    end
+
+    def lucide_icon_in_library
+      errors.add(:lucide_icon, :inclusion) if lucide_icon.present? && !LucideIcons.known?(lucide_icon)
     end
 
     def monetizable_currency

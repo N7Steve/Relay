@@ -10,7 +10,8 @@ import { RulesPage } from './rules';
 import { PreferencesSection, ProfileSection } from './settings/account';
 import { CategoriesSection, MerchantsSection, TagsSection } from './settings/catalog';
 import { DataSection } from './settings/data';
-import { ChangelogSection, FeedbackSection, GuidesSection } from './settings/help';
+import { PendingChangesSection } from './settings/pending-changes/pending-changes';
+import { PendingChangesStore } from './settings/pending-changes/store';
 import { HostingSection } from './settings/hosting';
 import { DebugSection, HealthSection, JobsSection } from './settings/instance-system';
 import { InstanceUsersSection } from './settings/instance-users';
@@ -34,15 +35,13 @@ export type SettingsSection =
   | 'data'
   | 'rules'
   | 'imports'
+  | 'pending_changes'
   | 'statements'
   | 'hosting'
   | 'users'
   | 'health'
   | 'jobs'
-  | 'debug'
-  | 'guides'
-  | 'changelog'
-  | 'feedback';
+  | 'debug';
 
 export interface SettingsItem {
   id: SettingsSection;
@@ -83,6 +82,7 @@ export const SETTINGS_GROUPS: { label: string; items: SettingsItem[] }[] = [
     items: [
       { id: 'rules', label: 'Reglas', icon: 'workflow', tone: 'indigo' },
       { id: 'imports', label: 'Importaciones', icon: 'file-up', tone: 'blue' },
+      { id: 'pending_changes', label: 'Cambios pendientes', icon: 'list-checks', tone: 'orange' },
     ],
   },
   {
@@ -102,14 +102,6 @@ export const SETTINGS_GROUPS: { label: string; items: SettingsItem[] }[] = [
       { id: 'health', label: 'Salud del sistema', icon: 'heart-pulse', tone: 'red', access: 'super_admin' },
       { id: 'jobs', label: 'Trabajos en segundo plano', icon: 'list-checks', tone: 'green', access: 'super_admin' },
       { id: 'debug', label: 'Depuración', icon: 'bug', tone: 'gray', access: 'super_admin' },
-    ],
-  },
-  {
-    label: 'Ayuda',
-    items: [
-      { id: 'guides', label: 'Guías', icon: 'book-open', tone: 'blue' },
-      { id: 'changelog', label: 'Novedades', icon: 'box', tone: 'violet' },
-      { id: 'feedback', label: 'Sugerencias', icon: 'megaphone', tone: 'orange' },
     ],
   },
 ];
@@ -155,15 +147,13 @@ export function settingsSection(value: string | null | undefined): SettingsSecti
     DataSection,
     RulesPage,
     ImportsPage,
+    PendingChangesSection,
     StatementsSection,
     HostingSection,
     InstanceUsersSection,
     HealthSection,
     JobsSection,
     DebugSection,
-    GuidesSection,
-    ChangelogSection,
-    FeedbackSection,
   ],
   styles: `
     :host { gap: 0 !important; }
@@ -198,6 +188,8 @@ export function settingsSection(value: string | null | undefined): SettingsSecti
     .menu-item[aria-current='page'] { color: var(--text-primary); font-weight: var(--font-weight-medium); background-color: var(--color-container);
       box-shadow: var(--shadow-border-xs); }
     .menu-item[aria-current='page'] .menu-icon { color: var(--color-white); background-color: var(--tone); }
+    .menu-badge { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; font-size: 11.5px; font-weight: var(--font-weight-semibold);
+      line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; color: var(--color-white); background-color: var(--color-orange-500); }
     .menu-classic { display: flex; align-items: center; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--border-primary);
       font-size: 13px; color: var(--text-secondary); text-decoration: none; }
     .menu-classic:hover { color: var(--text-primary); }
@@ -233,6 +225,9 @@ export function settingsSection(value: string | null | undefined): SettingsSecti
               <button type="button" role="listitem" class="menu-item" [style.--tone]="tone(item.tone)"
                 [attr.aria-current]="section() === item.id ? 'page' : null" (click)="open(item.id)">
                 <span class="menu-icon"><relay-icon [name]="item.icon" /></span>{{ item.label }}
+                @if (item.id === 'pending_changes' && pendingCount()) {
+                  <span class="menu-badge" [attr.aria-label]="pendingCount() + ' pendientes'">{{ pendingCount() }}</span>
+                }
               </button>
             }
           </div>
@@ -252,6 +247,7 @@ export function settingsSection(value: string | null | undefined): SettingsSecti
           @case ('merchants') { <relay-settings-merchants /> }
           @case ('rules') { <relay-rules /> }
           @case ('imports') { <relay-imports /> }
+          @case ('pending_changes') { <relay-settings-pending-changes /> }
           @case ('accounts') { <relay-settings-accounts /> }
           @case ('system') { <relay-settings-system /> }
           @case ('data') { <relay-settings-data /> }
@@ -261,9 +257,6 @@ export function settingsSection(value: string | null | undefined): SettingsSecti
           @case ('health') { <relay-settings-health /> }
           @case ('jobs') { <relay-settings-jobs /> }
           @case ('debug') { <relay-settings-debug /> }
-          @case ('guides') { <relay-settings-guides /> }
-          @case ('changelog') { <relay-settings-changelog /> }
-          @case ('feedback') { <relay-settings-feedback /> }
         }
       </div>
     </div>
@@ -276,6 +269,8 @@ export class SettingsPage {
   protected readonly groups = computed(() => visibleGroups(this.session.user()?.role));
   protected readonly classic = classicUrl('/settings/profile');
   protected readonly tone = toneVar;
+  /** Proposals waiting for approval, shown on the "Cambios pendientes" entry. */
+  protected readonly pendingCount = inject(PendingChangesStore).pendingCount;
   private readonly param = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('section'))));
   /** The section in the URL, or the profile when it does not exist or is not for this user. */
   protected readonly section = computed(() => {
@@ -286,6 +281,8 @@ export class SettingsPage {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
+    // The menu badge needs the proposals even when another section is open; the badge simply stays hidden on failure.
+    if (this.section() !== 'pending_changes') inject(PendingChangesStore).refresh().catch(() => undefined);
     // A new section starts at the top, like a new page (the shell's .main column scrolls, not the window).
     let previous: SettingsSection | null = null;
     effect(() => {

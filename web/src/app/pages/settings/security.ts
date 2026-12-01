@@ -1,67 +1,10 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import {
-  type ApiKey,
-  type CreatedApiKey,
-  type OauthGrant,
-  type PendingChange,
-  type PendingChangeGroup,
-  type SecurityOverview,
-  SettingsApi,
-  type UserSession,
-} from '../../core/settings';
-import { errorMessage } from '../../core/api';
-import { formatMoney, minorUnits } from '../../core/format';
+import { type ApiKey, type CreatedApiKey, type OauthGrant, type SecurityOverview, SettingsApi, type UserSession } from '../../core/settings';
 import { Icon } from '../../shared/icon';
 import { AccessSection } from './access';
 import { Feedback, SECTION_STYLES, formatDateTime, formatDay } from './shared';
 import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
-
-/** Labels of the classic pending-changes summary (settings.pending_changes.types). */
-const CHANGE_TYPES: Record<string, [string, string]> = {
-  expenses: ['gasto', 'gastos'],
-  income: ['ingreso', 'ingresos'],
-  transfers: ['transferencia', 'transferencias'],
-  transactions: ['movimiento', 'movimientos'],
-  categories: ['categoría', 'categorías'],
-  merchants: ['comercio', 'comercios'],
-  tags: ['etiqueta', 'etiquetas'],
-  rules: ['regla', 'reglas'],
-  trades: ['operación de inversión', 'operaciones de inversión'],
-  holdings: ['posición', 'posiciones'],
-  valuations: ['valoración', 'valoraciones'],
-  accounts: ['cuenta', 'cuentas'],
-  budgets: ['cambio de presupuesto', 'cambios de presupuesto'],
-  goals: ['cambio de objetivo', 'cambios de objetivos'],
-  agenda: ['cambio de agenda', 'cambios de agenda'],
-  files: ['importación o documento', 'importaciones o documentos'],
-  integrations: ['conexión o sincronización', 'conexiones o sincronizaciones'],
-  settings: ['cambio de perfil o ajustes', 'cambios de perfil o ajustes'],
-  organization: ['cambio de organización', 'cambios de organización'],
-  movements: ['cambio financiero', 'cambios financieros'],
-};
-
-const CHANGE_ACTIONS: Record<string, string> = {
-  create: 'Añadir',
-  update: 'Modificar',
-  delete: 'Eliminar',
-  prepare: 'Preparar',
-};
-
-const CHANGE_STATUSES: Record<PendingChange['status'], { label: string; tone: string }> = {
-  pending: { label: 'Pendiente de aprobación', tone: 'var(--color-warning)' },
-  approved: { label: 'Aprobada, en cola', tone: 'var(--color-gray-400)' },
-  applying: { label: 'Aplicando', tone: 'var(--color-warning)' },
-  applied: { label: 'Aplicada', tone: 'var(--color-success)' },
-  failed: { label: 'Detenida por un error', tone: 'var(--color-destructive)' },
-  rejected: { label: 'Descartada', tone: 'var(--color-gray-400)' },
-};
-
-/** "3 gastos" in the classic wording. */
-export function changeTypeLabel(type: string, count: number): string {
-  const [one, other] = CHANGE_TYPES[type] ?? ['cambio', 'cambios'];
-  return `${count} ${count === 1 ? one : other}`;
-}
 
 @Component({
   selector: 'relay-settings-security',
@@ -96,28 +39,12 @@ export function changeTypeLabel(type: string, count: number): string {
       .reveal-key { display: flex; gap: 8px; align-items: center; }
       .reveal-key input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-secondary); border-radius: 8px;
         font-family: var(--font-mono); font-size: 13px; color: var(--text-primary); background-color: var(--color-container); }
-      .proposal { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px 18px; border-top: 1px solid var(--border-primary);
-        box-shadow: inset 3px 0 0 var(--tone); }
-      .proposal:first-child { border-top: 0; }
-      .proposal .tag-soft { color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
-      .proposal-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
-      .groups { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 10px 12px; border-radius: 10px; list-style: none; font-size: 13px;
-        background-color: var(--color-surface-inset); }
-      .groups li { display: flex; gap: 8px; flex-wrap: wrap; }
-      .groups .action { font-weight: var(--font-weight-semibold); }
-      .groups .context { color: var(--text-secondary); }
-      .details summary { cursor: pointer; font-size: 13px; font-weight: var(--font-weight-medium); color: var(--text-secondary); }
-      .details table { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 12px; }
-      .details td, .details th { padding: 5px 6px; border-top: 1px solid var(--border-primary); text-align: left; vertical-align: top; }
-      .details th { font-size: 11px; font-weight: var(--font-weight-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-subdued); }
-      .details .before { color: var(--color-red-500); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--color-red-500) 40%, transparent); }
-      .details .after { color: var(--color-green-500); }
     `,
   ],
   template: `
     <relay-settings-head icon="shield-check" tone="green" title="Seguridad" subtitle="Acceso a tu cuenta, sesiones abiertas, claves de API y aplicaciones conectadas." />
     @if (!ready()) {
-      <relay-settings-skeleton shape="tiles:4 label card:2 card:2 label card:2 card:1 card:1" />
+      <relay-settings-skeleton shape="tiles:4 label card:2 card:2 label card:2 card:1" />
     }
     @if (feedback.error(); as message) {
       <relay-callout kind="danger">{{ message }}</relay-callout>
@@ -203,7 +130,7 @@ export function changeTypeLabel(type: string, count: number): string {
         <form class="key-form" (ngSubmit)="createKey()">
           <label class="form-field">
             <span class="form-field__label">Nombre</span>
-            <input class="form-field__input" name="key-name" placeholder="Por ejemplo, Hoja de presupuesto" [(ngModel)]="keyName" />
+            <input class="form-field__input" name="key-name" placeholder="Por ejemplo, Hoja de gastos" [(ngModel)]="keyName" />
           </label>
           <div class="scope-options" role="radiogroup" aria-label="Permisos">
             <label class="scope tone-blue">
@@ -240,79 +167,6 @@ export function changeTypeLabel(type: string, count: number): string {
           </div>
         } @empty {
           <p class="empty" style="padding: 14px 16px">No tienes claves de API activas.</p>
-        }
-      </div>
-    </section>
-
-    <section class="card">
-      <relay-card-head icon="list-checks" tone="orange" title="Cambios pendientes" subtitle="Lo que un asistente (MCP) ha propuesto. Tus datos no cambian hasta que lo apruebes."
-        [count]="pendingCount()" [divided]="true">
-        <button type="button" class="icon-button" aria-label="Actualizar" [disabled]="feedback.busy()" (click)="loadProposals()"><relay-icon name="refresh-cw" /></button>
-      </relay-card-head>
-      <div class="set-list">
-        @for (proposal of proposals(); track proposal.id) {
-          <div class="proposal" [style.--tone]="proposalStatus(proposal).tone">
-            <div class="proposal-head">
-              <span class="set-text">
-                <strong>{{ proposal.credential_name || 'Asistente' }} <span class="tag-soft">{{ proposalStatus(proposal).label }}</span></strong>
-                <small>{{ dateTime(proposal.created_at) }} · {{ proposal.operations_count }} operaciones@if (proposal.applied_count) { · {{ proposal.applied_count }} aplicadas }</small>
-              </span>
-              @if (proposal.review_token) {
-                <span class="set-control">
-                  <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="review(proposal, 'reject')">
-                    {{ confirmingReview() === proposal.id + 'reject' ? '¿Descartar?' : 'Descartar' }}
-                  </button>
-                  @if (proposal.status === 'pending') {
-                    <button type="button" class="button button--primary button--small" [disabled]="feedback.busy() || proposal.connection_unavailable"
-                      (click)="review(proposal, 'approve')">
-                      <relay-icon name="check" />{{ confirmingReview() === proposal.id + 'approve' ? '¿Aprobar todo?' : 'Aprobar' }}
-                    </button>
-                  }
-                </span>
-              }
-            </div>
-            @if (proposal.connection_unavailable) {
-              <relay-callout kind="warning">La conexión del asistente ya no está disponible: puedes descartar la propuesta, pero no aprobarla.</relay-callout>
-            }
-            <ul class="groups">
-              @for (group of proposal.groups; track $index) {
-                <li>
-                  <span class="action">{{ action(group) }}</span>
-                  <span>{{ typeLabel(group) }}</span>
-                  @if (groupContext(group); as context) {
-                    <span class="context">{{ context }}</span>
-                  }
-                </li>
-              }
-            </ul>
-            <details class="details">
-              <summary>Ver el detalle de los cambios</summary>
-              <table>
-                <thead><tr><th>Elemento</th><th>Campo</th><th>Antes</th><th>Después</th></tr></thead>
-                <tbody>
-                  @for (group of proposal.groups; track $index) {
-                    @for (detail of group.details; track $index) {
-                      @for (change of detail.changes; track $index; let first = $first) {
-                        <tr>
-                          <td>{{ first ? (detail.name || detail.operation) : '' }}</td>
-                          <td>{{ change.field }}</td>
-                          <td class="before">{{ display(change.before) }}</td>
-                          <td class="after">{{ display(change.after) }}</td>
-                        </tr>
-                      } @empty {
-                        <tr><td>{{ detail.name || detail.operation }}</td><td colspan="3">—</td></tr>
-                      }
-                      @if (detail.error) {
-                        <tr><td></td><td colspan="3" class="warn">{{ detail.error }}</td></tr>
-                      }
-                    }
-                  }
-                </tbody>
-              </table>
-            </details>
-          </div>
-        } @empty {
-          <p class="empty" style="padding: 14px 16px">{{ proposalsLoaded() ? 'No hay propuestas de asistentes.' : 'Cargando…' }}</p>
         }
       </div>
     </section>
@@ -355,17 +209,11 @@ export class SecuritySection {
   protected readonly keyScope = signal<'read' | 'read_write'>('read');
   protected readonly createdKey = signal<CreatedApiKey | null>(null);
   protected readonly copied = signal(false);
-  protected readonly proposals = signal<PendingChange[]>([]);
-  protected readonly proposalsLoaded = signal(false);
-  /** Every first request settled: the section shows its content at once. */
-  protected readonly ready = computed(() => this.feedback.ready() && this.proposalsLoaded());
-  protected readonly confirmingReview = signal<string | null>(null);
+  protected readonly ready = this.feedback.ready;
   protected keyName = '';
-  protected readonly pendingCount = computed(() => this.proposals().filter((proposal) => proposal.status === 'pending').length);
 
   constructor() {
     void this.load().finally(() => this.feedback.ready.set(true));
-    void this.loadProposals();
   }
 
   protected scopeLabel(scopes: string[]): string {
@@ -401,63 +249,6 @@ export class SecuritySection {
       this.copied.set(true);
     } catch {
       this.copied.set(document.execCommand?.('copy') ?? false);
-    }
-  }
-
-  protected proposalStatus(proposal: PendingChange): { label: string; tone: string } {
-    return CHANGE_STATUSES[proposal.status] ?? { label: proposal.status, tone: 'var(--color-gray-400)' };
-  }
-
-  protected action(group: PendingChangeGroup): string {
-    return CHANGE_ACTIONS[group.action] ?? group.action;
-  }
-
-  protected typeLabel(group: PendingChangeGroup): string {
-    return changeTypeLabel(group.type, group.count);
-  }
-
-  protected groupContext(group: PendingChangeGroup): string {
-    const accounts = group.accounts.map((account) => account.name ?? 'cuenta no disponible').join(' → ');
-    const parts = [accounts || group.names.join(', ')];
-    if (group.amount && group.currency) parts.push(formatAmount(group.amount, group.currency));
-    return parts.filter(Boolean).join(' · ');
-  }
-
-  protected display(value: unknown): string {
-    if (value === null || value === undefined) return '—';
-    if (Array.isArray(value)) return value.map((item) => this.display(item)).join(', ');
-    if (typeof value === 'object') {
-      const record = value as Record<string, unknown>;
-      if ('label' in record) return String(record['label'] ?? '—');
-      if ('proposed' in record) return `${record['proposed'] ?? 'nuevo'} (propuesto)`;
-      if ('unavailable' in record) return 'No disponible';
-      return JSON.stringify(value);
-    }
-    if (typeof value === 'boolean') return value ? 'Sí' : 'No';
-    return String(value);
-  }
-
-  protected async review(proposal: PendingChange, decision: 'approve' | 'reject'): Promise<void> {
-    const key = proposal.id + decision;
-    if (this.confirmingReview() !== key) {
-      this.confirmingReview.set(key);
-      return;
-    }
-    this.confirmingReview.set(null);
-    if (!proposal.review_token) return;
-    await this.feedback.run(decision === 'approve' ? 'Propuesta aprobada; se aplicará en unos segundos' : 'Propuesta descartada', async () => {
-      await this.api.reviewPendingChange(proposal.id, decision, proposal.review_token!);
-      await this.loadProposals();
-    });
-  }
-
-  protected async loadProposals(): Promise<void> {
-    try {
-      this.proposals.set(await this.api.pendingChanges());
-    } catch (err) {
-      this.feedback.error.set(errorMessage(err));
-    } finally {
-      this.proposalsLoaded.set(true);
     }
   }
 
@@ -521,10 +312,3 @@ export class SecuritySection {
   }
 }
 
-function formatAmount(amount: string, currency: string): string {
-  try {
-    return formatMoney(Math.round(Number(amount) * minorUnits(currency)), currency);
-  } catch {
-    return `${amount} ${currency}`;
-  }
-}

@@ -47,6 +47,10 @@ export interface Transaction {
   notes: string | null;
   classification: 'income' | 'expense';
   kind: string;
+  /** Managed-portfolio operation (read-only classification); valuations are value adjustments. */
+  native_operation?: 'valuation' | 'contribution' | 'withdrawal' | 'transfer' | null;
+  /** Managed valuation: the portfolio value it records (decimal string); null for historical ones. */
+  investment_value_target?: string | null;
   excluded: boolean;
   shared_expense: boolean;
   editable_fields: EditableField[];

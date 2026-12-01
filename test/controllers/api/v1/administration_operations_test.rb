@@ -22,6 +22,45 @@ class Api::V1::AdministrationOperationsTest < ActionDispatch::IntegrationTest
     assert_not response.body.include?("otp_secret")
   end
 
+  test "page layout preferences are stored per user and shared with the classic reports order" do
+    @user.update!(preferences: { "reports_collapsed_sections" => { "net_worth" => true } })
+    invoke("get_preferences", {})
+    assert_response :success
+    assert_equal [], response.parsed_body["reports_section_order"]
+    assert_equal [], response.parsed_body["home_hidden_sections"]
+
+    order = %w[net_worth cash_flow transactions_breakdown trends_insights]
+    invoke("update_preferences", reports_section_order: order, home_section_order: %w[activity networth], home_hidden_sections: %w[months], idempotency_key: "layout")
+    assert_response :success, response.body
+    assert_equal order, response.parsed_body["reports_section_order"]
+    assert_equal %w[activity networth], response.parsed_body["home_section_order"]
+    assert_equal %w[months], response.parsed_body["home_hidden_sections"]
+    @user.reload
+    assert_equal order, @user.reports_section_order
+    assert_equal({ "net_worth" => true }, @user.preferences["reports_collapsed_sections"])
+    assert_equal %w[months], @user.preferences["web_home_hidden_sections"]
+
+    invoke("update_preferences", home_hidden_sections: [], idempotency_key: "layout-shown")
+    assert_response :success, response.body
+    assert_equal [], response.parsed_body["home_hidden_sections"]
+    assert_nil @user.reload.preferences["web_home_hidden_sections"]
+    assert_equal order, @user.reports_section_order
+
+    invoke("update_preferences", reports_section_order: [ "Net Worth" ], idempotency_key: "layout-invalid")
+    assert_response :unprocessable_entity
+    invoke("update_preferences", home_section_order: %w[activity activity], idempotency_key: "layout-duplicate")
+    assert_response :unprocessable_entity
+    assert_equal order, @user.reload.reports_section_order
+
+    invoke("update_preferences", reports_section_order: [], idempotency_key: "layout-reset")
+    assert_response :success, response.body
+    assert_equal %w[trends_insights transactions_breakdown], @user.reload.reports_section_order
+
+    @key.update!(scopes: %w[read])
+    invoke("update_preferences", reports_section_order: %w[net_worth], idempotency_key: "layout-read-only")
+    assert_response :forbidden
+  end
+
   test "family preferences require family admin and validate currency and timezone" do
     invoke("update_family_settings", name: "Relay group", timezone: "Europe/Madrid", month_start_day: 10, idempotency_key: "family")
     assert_response :success, response.body

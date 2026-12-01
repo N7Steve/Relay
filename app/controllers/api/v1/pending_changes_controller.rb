@@ -4,16 +4,23 @@
 # Settings::PendingChangesController). Approving or rejecting needs a person:
 # only the Relay web session may call it, never the agent's own credential.
 class Api::V1::PendingChangesController < Api::V1::BaseController
-  before_action -> { authorize_scope!(:read) }, only: :index
+  before_action -> { authorize_scope!(:read) }, only: %i[index show]
   before_action -> { authorize_scope!(:write) }, only: %i[approve reject]
   before_action :require_web_session!
-  before_action :set_change_set, only: %i[approve reject]
+  before_action :set_change_set, only: %i[show approve reject]
 
   def index
     change_sets = Mcp::ChangeSet.for_actor(current_resource_owner).order(created_at: :desc).limit(50).to_a
     summary = Mcp::ChangeSet::Summary.new(change_sets: change_sets, actor: current_resource_owner)
 
     render json: { data: change_sets.map { |change_set| change_set_json(change_set, summary) } }
+  end
+
+  # One proposal with everything the review page needs: each operation with
+  # its current and proposed values (as of now) and the failure, if any.
+  def show
+    summary = Mcp::ChangeSet::Summary.new(change_sets: [ @change_set ], actor: current_resource_owner)
+    render json: change_set_json(@change_set, summary, full: true)
   end
 
   def approve
@@ -38,9 +45,9 @@ class Api::V1::PendingChangesController < Api::V1::BaseController
       render json: change_set_json(@change_set, summary)
     end
 
-    def change_set_json(change_set, summary)
+    def change_set_json(change_set, summary, full: false)
       reviewable = change_set.status.in?(%w[pending failed])
-      {
+      json = {
         id: change_set.id,
         status: change_set.status,
         created_at: change_set.created_at.iso8601,
@@ -49,11 +56,14 @@ class Api::V1::PendingChangesController < Api::V1::BaseController
         applied_count: change_set.operations.count { |operation| operation["status"] == "applied" },
         connection_unavailable: change_set.status == "pending" && change_set.connection_unavailable?,
         review_token: reviewable ? change_set.review_token : nil,
-        groups: summary.groups(change_set).map { |group| group_json(group) }
+        groups: summary.groups(change_set).map { |group| group_json(group, full: full) }
       }
+      return json unless full
+
+      json.merge(failure_message: change_set.overview.dig(:failure, "error_message"))
     end
 
-    def group_json(group)
+    def group_json(group, full: false)
       {
         type: group[:type],
         action: group[:action],
@@ -64,7 +74,7 @@ class Api::V1::PendingChangesController < Api::V1::BaseController
         amount: group[:amount]&.to_s,
         states: group[:states],
         details: group[:details].map do |detail|
-          detail.slice(:name, :operation, :state, :changes, :error)
+          detail.slice(:name, :operation, :state, :changes, :error, *(full ? [ :context ] : []))
         end
       }
     end

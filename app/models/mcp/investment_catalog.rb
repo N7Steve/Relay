@@ -32,6 +32,8 @@ class Mcp::InvestmentCatalog
       c.definition("update_valuation", valuation.merge(amount: c::MONEY, date: c::DATE, notes: c::STRING), required: %w[valuation_id amount date]),
       c.definition("delete_valuation", valuation, required: [ "valuation_id" ], destructive: true),
       c.definition("update_managed_portfolio_value", { account_id: c::ID, amount: c::MONEY, date: c::DATE, entry_id: c::ID }, required: %w[account_id amount date]),
+      c.definition("get_managed_portfolio_performance", { account_id: c::ID, start_date: c::DATE, end_date: c::DATE }, required: [ "account_id" ], read: true,
+        description: "Return of a managed portfolio over a window (default: its whole history to today): opening and closing value, net contributions (deposits less withdrawals), profit_loss = value change not explained by contributions, rate (provider time-weighted return, else profit_loss over opening value plus net contributions) and the daily cumulative profit_loss series."),
       c.definition("list_local_prices", c::PAGE.merge(security_id: c::ID), required: [ "security_id" ], read: true),
       c.definition("set_local_price", { security_id: c::ID, date: c::DATE, price: c::MONEY, currency: c::STRING }, required: %w[security_id date price currency]),
       c.definition("list_exchange_rates", c::PAGE.merge(from_currency: c::STRING, to_currency: c::STRING), required: %w[from_currency to_currency], read: true),

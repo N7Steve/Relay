@@ -431,7 +431,7 @@ class Family::DataImporter
           name: data["name"],
           color: data["color"] || Category::UNCATEGORIZED_COLOR,
           classification_unused: data["classification_unused"] || data["classification"] || "expense",
-          lucide_icon: data["lucide_icon"] || "shapes"
+          lucide_icon: Category.icon_or_default(data["lucide_icon"])
         )
         category.save!
         map_source!(:categories, old_id, category)

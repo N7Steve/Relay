@@ -97,6 +97,8 @@ const LOCAL_STYLES = `
       .acc-logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; font-size: 15px; font-weight: var(--font-weight-semibold);
         text-transform: uppercase; color: var(--tone); background-color: color-mix(in oklab, var(--tone) 14%, transparent);
         box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 22%, transparent); }
+      .acc-logo--img { overflow: hidden; background-color: var(--color-container); box-shadow: var(--shadow-border-xs); }
+      .acc-logo img { width: 100%; height: 100%; object-fit: cover; }
       .acc-main { display: flex; flex-direction: column; min-width: 0; color: inherit; text-decoration: none; }
       .acc-main strong { overflow: hidden; font-size: 14.5px; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
       .acc-main:hover strong { text-decoration: underline; }
@@ -193,8 +195,12 @@ const LOCAL_STYLES = `
           @for (account of group.accounts; track account.id) {
             <div class="acc" [class.acc--muted]="account.status !== 'active' || account.archived">
               <div class="acc-row">
-                <span class="acc-logo" [style.--tone]="style(account).color" aria-hidden="true">
-                  {{ (account.institution_name || account.name).charAt(0) }}
+                <span class="acc-logo" [class.acc-logo--img]="hasLogo(account)" [style.--tone]="style(account).color" aria-hidden="true">
+                  @if (hasLogo(account)) {
+                    <img [src]="account.logo_url" alt="" loading="lazy" (error)="logoFailed(account.id)" />
+                  } @else {
+                    {{ (account.institution_name || account.name).charAt(0) }}
+                  }
                 </span>
                 <a class="acc-main" [routerLink]="['/accounts', account.id]">
                   <strong>{{ account.name }}</strong>
@@ -297,6 +303,8 @@ export class AccountsSection {
   protected readonly loaded = signal(false);
   protected readonly ready = this.feedback.ready;
   protected readonly defaultId = signal('');
+  /** Accounts whose logo failed to load: they fall back to the initial. */
+  private readonly brokenLogos = signal<ReadonlySet<string>>(new Set());
   /** Account whose ⋮ menu is open. */
   protected readonly menuFor = signal<string | null>(null);
   /** Account whose sharing dialog is open. */
@@ -357,6 +365,14 @@ export class AccountsSection {
 
   protected style(account: ManagedAccount): { icon: string; color: string } {
     return ACCOUNT_TYPE_STYLE[TYPE_KEYS[account.accountable_type] ?? ''] ?? { icon: 'wallet', color: 'var(--text-secondary)' };
+  }
+
+  protected hasLogo(account: ManagedAccount): boolean {
+    return !!account.logo_url && !this.brokenLogos().has(account.id);
+  }
+
+  protected logoFailed(id: string): void {
+    this.brokenLogos.update((ids) => new Set([...ids, id]));
   }
 
   protected typeLabel(account: ManagedAccount): string {
@@ -698,7 +714,9 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
     </section>
 
     <section class="card">
-      <relay-card-head icon="refresh-cw" tone="indigo" title="Sincronizaciones recientes" [count]="syncs().length" [divided]="true" />
+      <relay-card-head icon="refresh-cw" tone="indigo" title="Sincronizaciones recientes" subtitle="Últimas importaciones de bancos y proveedores."
+        [count]="syncs().length" [divided]="true" collapsible [(open)]="syncsOpen" />
+      @if (syncsOpen()) {
       <div class="set-list">
         @for (sync of syncs(); track sync.id) {
           <div class="sync-row" [style.--tone]="syncStatus(sync).tone">
@@ -717,6 +735,7 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
           <p class="empty" style="padding: 14px 16px">{{ loaded() ? 'Sin sincronizaciones recientes.' : 'Cargando…' }}</p>
         }
       </div>
+      }
     </section>
 
     @if (isAdmin()) {
@@ -818,14 +837,18 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
       }
 
       <section class="card">
-        <relay-card-head icon="circle-alert" tone="red" title="Diagnóstico" subtitle="Avisos y errores recientes de sincronizaciones e importaciones." [divided]="true">
+        <relay-card-head icon="circle-alert" tone="red" title="Diagnóstico" subtitle="Avisos y errores recientes de sincronizaciones e importaciones." [divided]="true"
+          collapsible [(open)]="diagnosticsOpen">
+          @if (diagnosticsOpen()) {
           <select class="select inline-select" aria-label="Nivel" [ngModel]="level()" (ngModelChange)="setLevel($event)">
             <option value="">Todos los niveles</option>
             <option value="error">Errores</option>
             <option value="warn">Avisos</option>
             <option value="info">Información</option>
           </select>
+          }
         </relay-card-head>
+        @if (diagnosticsOpen()) {
         <div class="set-list">
           @for (entry of diagnostics(); track entry.id) {
             <div class="diag-row" [style.--tone]="tone(entry.level)">
@@ -841,6 +864,7 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
             </div>
           }
         </div>
+        }
       </section>
     }
 
@@ -865,6 +889,9 @@ export class SystemSection {
   protected readonly accounts = signal<ManagedAccount[]>([]);
   protected readonly syncs = signal<SyncRecord[]>([]);
   protected readonly expanded = signal<string | null>(null);
+  /** Both long lists start folded, like disclosures: the header shows how many there are. */
+  protected readonly syncsOpen = signal(false);
+  protected readonly diagnosticsOpen = signal(false);
   protected readonly bankAccounts = signal<BankAccount[]>([]);
   protected readonly bankAccountsLoaded = signal(false);
   protected readonly disconnecting = signal<BankConnection | null>(null);

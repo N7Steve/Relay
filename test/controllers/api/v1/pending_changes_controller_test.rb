@@ -26,6 +26,46 @@ class Api::V1::PendingChangesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "tags", row.dig("groups", 0, "type")
   end
 
+  test "shows one proposal with the proposed values of each change" do
+    sign_in @user
+
+    get "/api/v1/pending_changes/#{@change_set.id}"
+
+    assert_response :success
+    body = response.parsed_body
+    assert_equal @change_set.id, body["id"]
+    assert_equal "pending", body["status"]
+    assert body["review_token"].present?
+    assert body.key?("failure_message")
+    detail = body.dig("groups", 0, "details", 0)
+    assert_equal "create_tag", detail["operation"]
+    assert_equal "pending", detail["state"]
+    assert detail.key?("context")
+    change = detail["changes"].find { |row| row["field"] == "name" }
+    assert_nil change["before"]
+    assert_equal "Proposed tag", change["after"]
+  end
+
+  test "showing a proposal needs the web session, not the agent's key" do
+    get "/api/v1/pending_changes/#{@change_set.id}", headers: { "X-Api-Key" => @key.plain_key }
+
+    assert_response :forbidden
+  end
+
+  test "showing another family's proposal is not found" do
+    sign_in users(:empty)
+
+    get "/api/v1/pending_changes/#{@change_set.id}"
+
+    assert_response :not_found
+  end
+
+  test "showing without authentication is refused" do
+    get "/api/v1/pending_changes/#{@change_set.id}"
+
+    assert_response :unauthorized
+  end
+
   test "approving with the review token queues the proposal" do
     sign_in @user
 

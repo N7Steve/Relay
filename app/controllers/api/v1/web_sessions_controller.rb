@@ -123,6 +123,7 @@ class Api::V1::WebSessionsController < Api::V1::BaseController
           last_name: user.last_name,
           display_name: user.display_name,
           initials: user.initials,
+          avatar_url: avatar_url(user),
           role: user.role,
           admin: user.admin?,
           theme: user.theme,
@@ -142,5 +143,15 @@ class Api::V1::WebSessionsController < Api::V1::BaseController
           date_format: family.date_format
         }
       }
+    end
+
+    # The profile picture shown by the Relay web chrome, through the API's
+    # avatar endpoint; the version changes with every upload so a replaced
+    # picture is never served from the browser cache.
+    def avatar_url(user)
+      image = user.profile_image
+      return unless image.attached? && image.content_type.in?(Api::V1::LogosController::CONTENT_TYPES)
+
+      api_v1_user_avatar_path(user, v: image.blob.created_at.to_i)
     end
 end

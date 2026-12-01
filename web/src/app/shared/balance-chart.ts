@@ -41,7 +41,7 @@ let chartId = 0;
     @if (points().length > 1) {
       <div class="chart-frame" (pointermove)="hover($event)" (pointerleave)="active.set(null)">
         <svg class="chart" [attr.viewBox]="'0 0 ' + width + ' ' + height" preserveAspectRatio="none" role="img"
-          [attr.aria-label]="'Evolución del saldo'">
+          [attr.aria-label]="label()">
           <defs>
             <linearGradient [attr.id]="gradientId" x1="0" x2="0" y1="0" y2="1">
               <stop offset="0" stop-color="currentColor" stop-opacity="0.16" />
@@ -73,6 +73,9 @@ export class BalanceChart {
   readonly currency = input.required<string>();
   /** Trend colour: favourable, unfavourable or flat. */
   readonly tone = input<'positive' | 'negative' | 'neutral'>('neutral');
+  /** Values that read as gains or losses (a return) carry their sign in the readout. */
+  readonly signed = input(false);
+  readonly label = input('Evolución del saldo');
   protected readonly width = WIDTH;
   protected readonly height = HEIGHT;
   protected readonly gradientId = `balance-fill-${++chartId}`;
@@ -81,7 +84,7 @@ export class BalanceChart {
 
   protected readonly tooltip = computed(() => {
     const point = this.points()[this.active() ?? this.points().length - 1];
-    return point ? { value: formatMoney(point.cents, this.currency()), date: shortDate(point.date) } : { value: '', date: '' };
+    return point ? { value: formatMoney(point.cents, this.currency(), { sign: this.signed() }), date: shortDate(point.date) } : { value: '', date: '' };
   });
 
   protected hover(event: PointerEvent): void {

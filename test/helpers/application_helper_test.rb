@@ -38,6 +38,18 @@ class ApplicationHelperTest < ActionView::TestCase
     singleton_class.send(:remove_method, :lucide_icon) if singleton_class.method_defined?(:lucide_icon)
   end
 
+  test "#icon draws library icons lucide-rails lacks from the web build geometry" do
+    LucideIcons.stubs(:library_nodes).returns(
+      "broccoli" => [ [ "path", { "d" => "M10 13a3 3 0 0 1-2.1-5.1" } ], [ "script", { "src" => "x" } ] ]
+    )
+
+    result = icon("broccoli")
+
+    assert_includes result, %(<path d="M10 13a3 3 0 0 1-2.1-5.1"/>)
+    assert_includes result, "w-5 h-5"
+    assert_not_includes result, "script"
+  end
+
   test "#title(page_title)" do
     title("Test Title")
     assert_equal "Test Title", content_for(:title)
@@ -126,8 +138,9 @@ class ApplicationHelperTest < ActionView::TestCase
     assert_equal({ "data-theme" => "dark", "data-palette" => "relay", "data-theme-user-preference-value" => "relay" }, theme_root_attributes("relay"))
     assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "ilos" }, theme_root_attributes("ilos"))
     assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "grafito" }, theme_root_attributes("grafito"))
-    assert_equal({ "data-theme" => "light", "data-theme-user-preference-value" => "papel" }, theme_root_attributes("papel"))
-    assert_equal({ "data-theme" => "light", "data-theme-user-preference-value" => "niebla" }, theme_root_attributes("niebla"))
+    assert_equal({ "data-theme" => "light", "data-theme-user-preference-value" => "laguna" }, theme_root_attributes("laguna"))
+    assert_equal({ "data-theme" => "light", "data-theme-user-preference-value" => "duna" }, theme_root_attributes("duna"))
+    assert_equal({ "data-theme" => "dark", "data-theme-user-preference-value" => "malva" }, theme_root_attributes("malva"))
     assert_equal({ "data-theme" => "system", "data-theme-user-preference-value" => "system" }, theme_root_attributes(nil))
   end
 end

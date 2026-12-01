@@ -289,6 +289,11 @@ components:
               type: string
             initials:
               type: string
+            avatar_url:
+              type: string
+              nullable: true
+              description: Profile picture (GET /api/v1/users/{id}/avatar, versioned)
+                when the user has one; null shows the initials.
             role:
               type: string
               enum:
@@ -304,13 +309,15 @@ components:
               enum:
               - light
               - dark
-              - system
               - relay
               - ilos
               - grafito
-              - papel
-              - niebla
+              - laguna
+              - duna
+              - malva
               -
+              description: Retired themes are served as their successor (system as
+                light, papel as duna, niebla as laguna).
             locale:
               type: string
               nullable: true
@@ -2399,8 +2406,8 @@ components:
                 omitted; subcategories inherit parent color.'
             icon:
               type: string
-              description: Lucide icon name (e.g. "coffee"). Auto-suggested from the
-                name when omitted.
+              description: Any Lucide icon name (e.g. "coffee", "shopping-basket");
+                unknown names return 422. Auto-suggested from the name when omitted.
             parent_id:
               type: string
               format: uuid
@@ -2730,7 +2737,8 @@ components:
           type: integer
         connection_unavailable:
           type: boolean
-          description: The proposing connection was revoked; approving will fail
+          description: The proposing connection is no longer available; approving
+            applies the changes with the current permissions of the reviewer
         review_token:
           type: string
           nullable: true
@@ -2769,6 +2777,17 @@ components:
                 type: array
                 items:
                   type: object
+    PendingChangeDetail:
+      allOf:
+      - "$ref": "#/components/schemas/PendingChange"
+      - type: object
+        properties:
+          failure_message:
+            type: string
+            nullable: true
+            description: Why execution stopped, when the proposal failed
+        description: 'Each detail also carries `context`: date, amount, currency and
+          account of the item, as labels.'
     MerchantImportResult:
       type: object
       required:
@@ -3200,6 +3219,11 @@ components:
           -
           description: Managed-portfolio operation with a deterministic name and read-only
             classification
+        investment_value_target:
+          type: string
+          nullable: true
+          description: 'Managed-portfolio valuation: the total portfolio value it
+            records (decimal string); null for other transactions and historical adjustments'
         shared_expense:
           type: boolean
         excluded:
@@ -8527,6 +8551,21 @@ components:
       - date
       - idempotency_key
       additionalProperties: false
+    DailyInputGetManagedPortfolioPerformance:
+      type: object
+      properties:
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        start_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        end_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      required:
+      - account_id
+      additionalProperties: false
     DailyInputListLocalPrices:
       type: object
       properties:
@@ -9853,14 +9892,39 @@ components:
           enum:
           - light
           - dark
-          - system
           - relay
           - ilos
           - grafito
-          - papel
-          - niebla
+          - laguna
+          - duna
+          - malva
         preview_features_enabled:
           type: boolean
+        reports_section_order:
+          type: array
+          maxItems: 40
+          uniqueItems: true
+          items:
+            type: string
+            pattern: "^[a-z][a-z0-9_]{0,39}$"
+          description: Order of the report sections, shared with the classic reports.
+            Unknown keys are kept and ignored.
+        home_section_order:
+          type: array
+          maxItems: 40
+          uniqueItems: true
+          items:
+            type: string
+            pattern: "^[a-z][a-z0-9_]{0,39}$"
+          description: Order of the Relay web home widgets.
+        home_hidden_sections:
+          type: array
+          maxItems: 40
+          uniqueItems: true
+          items:
+            type: string
+            pattern: "^[a-z][a-z0-9_]{0,39}$"
+          description: Relay web home widgets hidden by the user.
         idempotency_key:
           type: string
           minLength: 1
@@ -19949,6 +20013,65 @@ paths:
               properties:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputUpdateManagedPortfolioValue"
+        required: true
+  "/api/v1/actions/get_managed_portfolio_performance":
+    post:
+      summary: 'Return of a managed portfolio over a window (default: its whole history
+        to today): opening and closing value, net contributions (deposits less withdrawals),
+        profit_loss = value change not explained by contributions, rate (provider
+        time-weighted return, else profit_loss over opening value plus net contributions)
+        and the daily cumulative profit_loss series.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetManagedPortfolioPerformance"
         required: true
   "/api/v1/actions/list_local_prices":
     post:
@@ -31029,6 +31152,35 @@ paths:
                     type: array
                     items:
                       "$ref": "#/components/schemas/PendingChange"
+  "/api/v1/pending_changes/{id}":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      summary: Show a proposal with its full change detail
+      tags:
+      - Pending changes
+      security:
+      - webSessionAuth: []
+      description: 'One proposal for review: each operation with its current and proposed
+        values (read now, not a history), its context and the failure message when
+        execution stopped. Relay web session only.'
+      responses:
+        '200':
+          description: proposal shown
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PendingChangeDetail"
+        '404':
+          description: proposal not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
   "/api/v1/pending_changes/{id}/approve":
     parameters:
     - name: id
@@ -33248,7 +33400,9 @@ paths:
       - Web session
       description: Always answers 200. Returns the CSRF token for the session cookie
         and, when signed in (here or in classic Relay), the user and family. Responses
-        are private and not cacheable.
+        are private and not cacheable. user.avatar_url links the profile picture when
+        there is one (null shows the initials); user.theme is always a current theme,
+        retired ones are served as their successor.
       responses:
         '200':
           description: session state

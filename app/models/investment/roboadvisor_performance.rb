@@ -79,6 +79,27 @@ class Investment::RoboadvisorPerformance
     Series.from_raw_values(values)
   end
 
+  # Return of the window as value minus capital: the cumulative P&L of
+  # profit_loss_series, the value at both ends, and the net contributions
+  # (deposits less withdrawals) that explain the rest of the change. The rate
+  # prefers the provider's time-weighted return; otherwise it divides the P&L
+  # by the capital at work (opening value plus net contributions).
+  def summary(period:)
+    range = period.date_range
+    series = profit_loss_series(period: period)
+    profit_loss = series.values.last&.value&.amount || 0.to_d
+    opening = opening_balance(range.begin) || 0.to_d
+    closing = account.balances.where(date: ..range.end).order(date: :desc).first&.balance || opening
+    contributions = closing - opening - profit_loss
+    capital = opening + contributions
+    rate = provider_rate_for(range) || (profit_loss / capital if capital.positive?)
+
+    { start_date: range.begin, end_date: range.end, currency: account.currency,
+      opening_value: opening, closing_value: closing, net_contributions: contributions,
+      profit_loss: profit_loss, rate: rate&.round(6),
+      series: series.values.map { |point| { date: point.date, value: point.value.amount } } }
+  end
+
   private
 
     def native_profit_loss_for(date_range)

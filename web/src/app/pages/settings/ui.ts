@@ -1,4 +1,4 @@
-import { Component, booleanAttribute, computed, input } from '@angular/core';
+import { Component, booleanAttribute, computed, input, model } from '@angular/core';
 import { Icon } from '../../shared/icon';
 
 /** Accent hues used across settings. Each section and card picks one to stand apart. */
@@ -52,38 +52,64 @@ export class SettingsHead {
 }
 
 /**
- * Card header: small tinted icon, title and hint, actions on the right.
- * Put it first inside a `.card`; add `divided` to draw a line under it.
+ * Card header: the title of a card, never one of its rows. A small inline
+ * glyph (no tile, so it cannot be mistaken for a `.set-row`), a semibold
+ * title and a hint, actions on the right. Put it first inside a `.card`; with
+ * `divided` it becomes a tinted header band separated from the card's rows.
+ * With `collapsible` it folds the card: bind `[(open)]` and render the body
+ * only while it is open (the whole header toggles it).
  */
 @Component({
   selector: 'relay-card-head',
   imports: [Icon],
-  host: { class: 'card-head', '[class.card-head--divided]': 'divided()', '[style.--tone]': 'color()' },
+  host: {
+    class: 'card-head',
+    '[class.card-head--divided]': 'divided()',
+    '[class.card-head--closed]': 'collapsible() && !open()',
+    '[style.--tone]': 'color()',
+  },
   styles: `
-    :host { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    :host(.card-head--divided) { margin: -16px -16px 0; padding: 14px 16px; border-bottom: 1px solid var(--border-primary); }
-    .tile {
-      display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; font-size: 17px;
-      color: var(--tone); background-color: color-mix(in oklab, var(--tone) 13%, transparent);
+    :host { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 32px; }
+    :host(.card-head--divided) {
+      margin: -16px -16px 0; padding: 12px 16px; border-bottom: 1px solid var(--border-primary);
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0; background-color: color-mix(in oklab, var(--color-surface-inset) 60%, transparent);
     }
-    .text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 180px; }
-    h3 { font-size: 15px; font-weight: var(--font-weight-semibold); letter-spacing: -0.005em; }
-    small { font-size: 12.5px; color: var(--text-secondary); }
-    .count { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: var(--font-weight-medium);
-      vertical-align: 2px; color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
+    .text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 180px; }
+    h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; line-height: 1.3; }
+    .glyph { flex-shrink: 0; width: 16px; height: 16px; color: var(--tone); }
+    small { font-size: 12.5px; line-height: 1.4; color: var(--text-secondary); }
+    small.indented { padding-left: 24px; }
+    .count { padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: var(--font-weight-medium);
+      color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
     .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    :host(.card-head--closed) { margin-bottom: -16px; border-bottom: 0; border-radius: var(--radius-xl); }
+    .text--toggle { cursor: pointer; user-select: none; }
+    .fold { margin-right: -6px; }
+    .fold relay-icon { transition: transform 160ms ease; }
+    .fold[aria-expanded='true'] relay-icon { transform: rotate(180deg); }
   `,
   template: `
-    @if (icon()) {
-      <span class="tile" aria-hidden="true"><relay-icon [name]="icon()!" /></span>
-    }
-    <div class="text">
-      <h3>{{ title() }}@if (count() !== null) {<span class="count">{{ count() }}</span>}</h3>
+    <div class="text" [class.text--toggle]="collapsible()" (click)="collapsible() && toggle()">
+      <h3>
+        @if (icon()) {
+          <relay-icon class="glyph" [name]="icon()!" />
+        }
+        <span>{{ title() }}</span>
+        @if (count() !== null) {
+          <span class="count">{{ count() }}</span>
+        }
+      </h3>
       @if (subtitle()) {
-        <small>{{ subtitle() }}</small>
+        <small [class.indented]="!!icon()">{{ subtitle() }}</small>
       }
     </div>
-    <div class="actions"><ng-content /></div>
+    <div class="actions">
+      <ng-content />
+      @if (collapsible()) {
+        <button type="button" class="icon-button fold" [attr.aria-expanded]="open()" [attr.aria-label]="(open() ? 'Ocultar ' : 'Mostrar ') + title()"
+          (click)="toggle()"><relay-icon name="chevron-down" /></button>
+      }
+    </div>
   `,
 })
 export class CardHead {
@@ -93,7 +119,13 @@ export class CardHead {
   readonly tone = input<Tone>('gray');
   readonly count = input<number | string | null>(null);
   readonly divided = input(false, { transform: booleanAttribute });
+  readonly collapsible = input(false, { transform: booleanAttribute });
+  readonly open = model(true);
   protected readonly color = computed(() => toneVar(this.tone()));
+
+  protected toggle(): void {
+    this.open.update((open) => !open);
+  }
 }
 
 /**
@@ -194,9 +226,12 @@ export function skeletonBlocks(shape: string): SkeletonBlock[] {
     .stat { height: 66px; border-radius: 10px; }
     .label { width: 120px; height: 10px; margin: 11px 0 -5px; }
     .card { gap: 0; }
-    .head { display: flex; align-items: center; gap: 12px; height: 69px; margin: -16px -16px 0; padding: 0 16px; border-bottom: 1px solid var(--border-primary); }
-    .head--plain { height: 34px; margin: 0 0 16px; padding: 0; border-bottom: 0; }
+    .head { display: flex; align-items: center; gap: 8px; height: 65px; margin: -16px -16px 0; padding: 0 16px; border-bottom: 1px solid var(--border-primary);
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0; background-color: color-mix(in oklab, var(--color-surface-inset) 60%, transparent); }
+    .head--plain { height: 40px; margin: 0 0 16px; padding: 0; border-bottom: 0; background-color: transparent; }
     .icon { flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; }
+    .head .icon { align-self: flex-start; width: 16px; height: 16px; margin-top: 22px; border-radius: 4px; }
+    .head--plain .icon { margin-top: 2px; }
     .lines { display: flex; flex-direction: column; gap: 7px; flex: 1; min-width: 0; }
     .line { width: 40%; height: 12px; }
     .line--sub { width: 70%; height: 10px; }

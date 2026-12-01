@@ -3,7 +3,8 @@ import { Title } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../core/api';
 import { type Account, Finance } from '../core/finance';
-import { formatMoney, isoDate } from '../core/format';
+import { formatMoney, isoDate, minorUnits } from '../core/format';
+import { toCents } from '../core/planning';
 import { storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
 import { Transactions } from '../core/transactions';
@@ -12,7 +13,7 @@ import { type BalancePoint, BalanceChart } from '../shared/balance-chart';
 import { Icon } from '../shared/icon';
 import { TransactionList } from '../shared/transaction-list';
 import { AccountFormDialog } from './accounts/account-form';
-import { AccountsApi, type AccountWithDetails } from './accounts/api';
+import { AccountsApi, type AccountWithDetails, type PortfolioPerformance } from './accounts/api';
 import { AccountHoldings } from './accounts/holdings';
 import { AccountShareDialog, type ShareTarget } from './accounts/share-dialog';
 import { INVESTMENT_TAX_TREATMENTS } from './accounts/options';
@@ -26,7 +27,11 @@ import { TabIndicator } from '../shared/tab-indicator';
 type Range = '7d' | '30d' | '90d' | 'ytd' | '365d' | '5y' | 'all';
 type Tab = 'activity' | 'holdings' | 'trades' | 'valuations' | 'loan';
 
-/** Tabs of an account page, in classic's order (UI::AccountPage#tabs), plus trades and balance updates. */
+/**
+ * Tabs of an account page, in classic's order (UI::AccountPage#tabs), plus trades and balance updates.
+ * Plain accounts open straight on their activity: their balance updates live in the page menu
+ * (hasBalanceMenu) instead of an Actividad/Saldos pair; positions and managed portfolios keep the tab.
+ */
 export function accountTabs(
   type: string | null | undefined,
   details: Pick<AccountWithDetails['details'], 'managed_portfolio' | 'supports_trades' | 'contract_managed'> | null,
@@ -35,8 +40,13 @@ export function accountTabs(
   if ((type === 'investment' && !details?.managed_portfolio) || type === 'crypto') tabs.unshift({ value: 'holdings', label: 'Posiciones' });
   if (type === 'investment' && details?.supports_trades && !details.managed_portfolio) tabs.push({ value: 'trades', label: 'Operaciones' });
   if (type === 'loan') tabs.push({ value: 'loan', label: 'Préstamo' });
-  else if (details) tabs.push({ value: 'valuations', label: details.managed_portfolio ? 'Valor' : 'Saldos' });
+  else if (details && (details.managed_portfolio || tabs.length > 1)) tabs.push({ value: 'valuations', label: details.managed_portfolio ? 'Valor' : 'Saldos' });
   return tabs;
+}
+
+/** Accounts whose balance updates moved from the removed Saldos tab to the page menu. */
+export function hasBalanceMenu(type: string | null | undefined, details: Parameters<typeof accountTabs>[1]): boolean {
+  return !!details && type !== 'loan' && !accountTabs(type, details).some((tab) => tab.value === 'valuations');
 }
 
 const RANGES: { value: Range; label: string; comparison: string }[] = [
@@ -108,6 +118,13 @@ interface BalancePage {
     ConfirmDialog,
     TabIndicator,
   ],
+  styles: `
+    .chart-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+    .chart-value[data-tone='positive'] { color: var(--amount-in); }
+    .chart-value[data-tone='negative'] { color: var(--amount-out); }
+    .performance-skeleton { display: inline-block; width: 9rem; height: 28px; }
+    .performance-note { margin: 0; padding: 0 16px 12px; font-size: 12.5px; }
+  `,
   template: `
     @if (account(); as current) {
       <header class="account-header">
@@ -137,6 +154,12 @@ interface BalancePage {
             <div class="popover popover--menu popover--right" role="menu" animate.leave="motion-pop-out">
               @if (canEdit()) {
                 <button type="button" role="menuitem" (click)="edit()"><relay-icon name="pencil-line" />{{ current.account_type === 'loan' ? 'Editar el préstamo' : 'Editar' }}</button>
+              }
+              @if (balanceMenu()) {
+                @if (canAddBalance()) {
+                  <button type="button" role="menuitem" (click)="menuOpen.set(false); balances.set('new')"><relay-icon name="circle-dollar-sign" />Nuevo saldo</button>
+                }
+                <button type="button" role="menuitem" (click)="menuOpen.set(false); balances.set('list')"><relay-icon name="list" />Historial de saldos</button>
               }
               @if (!managed()) {
                 <button type="button" role="menuitem" (click)="menuOpen.set(false); sharing.set(true)"><relay-icon name="users" />Compartir</button>
@@ -173,17 +196,43 @@ interface BalancePage {
 
       <section class="card chart-card">
         <div class="chart-card-top">
-          <div>
-            <p class="chart-title">{{ chartTitle() }}</p>
-            <p class="chart-value privacy-sensitive">{{ balance() }}</p>
-            @if (trend(); as change) {
-              <p class="trend" [attr.data-tone]="change.tone">
-                <span class="privacy-sensitive">{{ change.value }}</span>
-                <span class="trend-percent">(<relay-icon [name]="change.icon" />{{ change.percent }})</span>
-                <span class="muted">vs. {{ comparison() }}</span>
-              </p>
-            }
-          </div>
+          @if (performanceView()) {
+            <div>
+              <p class="chart-title">Rentabilidad</p>
+              @if (performance(); as result) {
+                <p class="chart-value privacy-sensitive" [attr.data-tone]="returnTone()">{{ signedMoney(result.profit_loss, result.currency) }}</p>
+                <p class="trend" [attr.data-tone]="returnTone()">
+                  @if (ratePercent(); as rate) {
+                    <span class="trend-percent"><relay-icon [name]="returnIcon()" />{{ rate }}</span>
+                  }
+                  <span class="muted">desde {{ comparison() }}</span>
+                </p>
+              } @else {
+                <p class="chart-value"><span class="skeleton performance-skeleton"></span></p>
+              }
+            </div>
+          } @else {
+            <div>
+              <p class="chart-title">{{ chartTitle() }}</p>
+              <p class="chart-value privacy-sensitive">{{ balance() }}</p>
+              @if (trend(); as change) {
+                <p class="trend" [attr.data-tone]="change.tone">
+                  <span class="privacy-sensitive">{{ change.value }}</span>
+                  <span class="trend-percent">(<relay-icon [name]="change.icon" />{{ change.percent }})</span>
+                  <span class="muted">vs. {{ comparison() }}</span>
+                </p>
+              }
+            </div>
+          }
+          <div class="chart-controls">
+          @if (portfolio()) {
+            <div class="segmented segmented--small" role="radiogroup" aria-label="Vista del gráfico" relayTabIndicator>
+              @for (option of chartViews; track option.value) {
+                <button type="button" role="radio" [class.active]="chartView() === option.value" [attr.aria-checked]="chartView() === option.value"
+                  (click)="chartView.set(option.value)">{{ option.label }}</button>
+              }
+            </div>
+          }
           <div class="popover-anchor">
             <button type="button" class="button button--outline period-button" [attr.aria-expanded]="rangeOpen()" (click)="rangeOpen.set(!rangeOpen())">
               {{ rangeLabel() }}<relay-icon name="chevron-down" />
@@ -202,14 +251,36 @@ interface BalancePage {
               <div class="menu-scrim" (click)="rangeOpen.set(false)"></div>
             }
           </div>
+          </div>
         </div>
-        @if (balanceError(); as message) {
-          <p class="alert alert--error" role="alert">{{ message }}</p>
-        }
-        @if (points(); as data) {
-          <relay-balance-chart [points]="data" [currency]="current.currency" [tone]="trend()?.tone ?? 'neutral'" />
+        @if (performanceView()) {
+          @if (performanceError(); as message) {
+            <p class="alert alert--error" role="alert">{{ message }}</p>
+          }
+          @if (performancePoints(); as data) {
+            <relay-balance-chart [points]="data" [currency]="current.currency" [tone]="returnTone()" [signed]="true" label="Evolución de la rentabilidad" />
+          } @else {
+            <p class="skeleton chart-skeleton"></p>
+          }
+          @if (performance(); as result) {
+            <p class="performance-note muted">
+              Valor <span class="privacy-sensitive">{{ money(result.closing_value, result.currency) }}</span>
+              @if (hasOpening(result)) {
+                − valor inicial <span class="privacy-sensitive">{{ money(result.opening_value, result.currency) }}</span>
+              }
+              − aportaciones netas <span class="privacy-sensitive">{{ money(result.net_contributions, result.currency) }}</span>.
+              Excluye aportaciones y retiradas; incluye comisiones.
+            </p>
+          }
         } @else {
-          <p class="skeleton chart-skeleton"></p>
+          @if (balanceError(); as message) {
+            <p class="alert alert--error" role="alert">{{ message }}</p>
+          }
+          @if (points(); as data) {
+            <relay-balance-chart [points]="data" [currency]="current.currency" [tone]="trend()?.tone ?? 'neutral'" />
+          } @else {
+            <p class="skeleton chart-skeleton"></p>
+          }
         }
       </section>
 
@@ -251,6 +322,10 @@ interface BalancePage {
       @if (editing()) {
         <relay-account-form animate.leave="motion-dialog-leave" [accountId]="current.id" (saved)="onSaved()" (closed)="editing.set(false)" />
       }
+      @if (balances() && details(); as info) {
+        <relay-account-valuations [account]="current" [details]="info" [asDialog]="true" [startWithNew]="balances() === 'new'"
+          (changed)="refresh()" (dismissed)="balances.set(null)" />
+      }
       @if (sharing() && shareTarget(); as target) {
         <relay-account-share animate.leave="motion-dialog-leave" [account]="target" (changed)="refresh()" (closed)="sharing.set(false)" />
       }
@@ -289,6 +364,16 @@ export class AccountDetailPage {
   protected readonly range = storedSignal<Range>('account-range', '30d');
   /** Chosen tab; null opens the account's first one. */
   protected readonly tab = signal<Tab | null>(null);
+  /** Managed portfolios: the chart shows the value or its return (classic's chart_view). */
+  protected readonly chartView = storedSignal<'value' | 'performance'>('portfolio-chart-view', 'value');
+  protected readonly chartViews = [
+    { value: 'value' as const, label: 'Valor' },
+    { value: 'performance' as const, label: 'Rentabilidad' },
+  ];
+  protected readonly performance = signal<PortfolioPerformance | null>(null);
+  protected readonly performanceError = signal<string | null>(null);
+  /** Balance updates of a plain account, from the page menu: their list or a new one. */
+  protected readonly balances = signal<'list' | 'new' | null>(null);
   protected readonly rangeOpen = signal(false);
   protected readonly menuOpen = signal(false);
   protected readonly points = signal<BalancePoint[] | null>(null);
@@ -315,6 +400,26 @@ export class AccountDetailPage {
   });
 
   protected readonly tabs = computed(() => accountTabs(this.account()?.account_type, this.details()));
+  protected readonly balanceMenu = computed(() => hasBalanceMenu(this.account()?.account_type, this.details()));
+  /** As the valuations card: writers of a manual account that no contract manages. */
+  protected readonly canAddBalance = computed(() => this.canEdit() && !!this.details() && !this.details()!.linked && !this.details()!.contract_managed);
+  protected readonly portfolio = computed(() => !!this.details()?.managed_portfolio);
+  protected readonly performanceView = computed(() => this.portfolio() && this.chartView() === 'performance');
+  protected readonly performancePoints = computed(() => {
+    const result = this.performance();
+    return result ? result.series.map((point) => ({ date: point.date, cents: toCents(point.value, minorUnits(result.currency)) })) : null;
+  });
+  protected readonly returnTone = computed(() => {
+    const value = Number(this.performance()?.profit_loss ?? 0);
+    return value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
+  });
+  protected readonly returnIcon = computed(() => (this.returnTone() === 'positive' ? 'trending-up' : this.returnTone() === 'negative' ? 'trending-down' : 'minus'));
+  protected readonly ratePercent = computed(() => {
+    const rate = this.performance()?.rate;
+    if (rate === null || rate === undefined) return null;
+    const percent = Number(rate) * 100;
+    return `${percent > 0 ? '+' : ''}${percent.toLocaleString('es-ES', { maximumFractionDigits: 2, minimumFractionDigits: 2 })} %`;
+  });
   /** Edit and imports: owner or full control (capabilities.write), as classic's menu. */
   protected readonly canEdit = computed(() => !!this.account()?.capabilities.write);
   protected readonly owned = computed(() => {
@@ -373,6 +478,14 @@ export class AccountDetailPage {
       if (!currency) return;
       untracked(() => void this.loadBalances(id, range, currency));
     });
+    effect(() => {
+      const id = this.id();
+      const range = this.range();
+      const show = this.performanceView();
+      this.tx.revision();
+      if (!show) return;
+      untracked(() => void this.loadPerformance(id, range));
+    });
     // Another account starts on its first tab.
     effect(() => {
       const id = this.id();
@@ -381,6 +494,8 @@ export class AccountDetailPage {
         this.menuOpen.set(false);
         this.editing.set(false);
         this.sharing.set(false);
+        this.balances.set(null);
+        this.performance.set(null);
         this.confirming.set(null);
         this.notice.set(null);
         this.actionError.set(null);
@@ -485,6 +600,31 @@ export class AccountDetailPage {
       }
     } catch {
       // The page still works from the list row; the extra tabs and actions wait for the details.
+    }
+  }
+
+  protected money(value: string, currency: string): string {
+    return formatMoney(toCents(value, minorUnits(currency)), currency);
+  }
+
+  protected signedMoney(value: string, currency: string): string {
+    return formatMoney(toCents(value, minorUnits(currency)), currency, { sign: true });
+  }
+
+  protected hasOpening(result: PortfolioPerformance): boolean {
+    return Number(result.opening_value) !== 0;
+  }
+
+  private performanceRequest = 0;
+
+  private async loadPerformance(id: string, range: Range): Promise<void> {
+    const request = ++this.performanceRequest;
+    this.performanceError.set(null);
+    try {
+      const result = await this.accounts.performance(id, rangeStart(range));
+      if (request === this.performanceRequest) this.performance.set(result);
+    } catch (err) {
+      if (request === this.performanceRequest) this.performanceError.set(errorMessage(err));
     }
   }
 

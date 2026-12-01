@@ -8,8 +8,9 @@ const DARK_PALETTES = ["relay"];
 const WEB_THEME_MODES = {
   ilos: "dark",
   grafito: "dark",
-  papel: "light",
-  niebla: "light",
+  laguna: "light",
+  duna: "light",
+  malva: "dark",
 };
 
 export default class extends Controller {

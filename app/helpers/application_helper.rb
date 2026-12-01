@@ -228,6 +228,11 @@ module ApplicationHelper
     def safe_lucide_icon(key, **opts)
       lucide_icon(key, **opts)
     rescue StandardError => e
+      # Newer Lucide names (categories can use the whole library Relay web
+      # ships) come from the web build's geometry when lucide-rails lacks them.
+      body = LucideIcons.svg_body(key)
+      return content_tag(:svg, body.html_safe, LucideRails.default_options.merge(opts)) if body.present?
+
       Rails.logger.warn("[ApplicationHelper] Falling back to key for unknown icon #{key.inspect}: #{e.message}")
       lucide_icon("key", **opts)
     end

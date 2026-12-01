@@ -6,7 +6,11 @@ class Mcp::AdministrationCatalog
     preview = { preview_token: { type: "string", maxLength: 16000 } }
     changes = { account_id: c::ID, user_id: c::ID, permission: { type: [ "string", "null" ], enum: [ nil, "full_control", "read_write", "read_only" ] }, role: { type: "string", enum: %w[guest member admin] } }
     actions = %w[update_account_share update_budget_share update_member_role delete_account unlink_account disconnect_bank]
-    preferences = { show_sidebar: c::BOOLEAN, default_period: c::STRING, default_account_order: c::STRING, theme: { type: "string", enum: User::THEMES }, preview_features_enabled: c::BOOLEAN }
+    sections = { type: "array", maxItems: 40, uniqueItems: true, items: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } }
+    preferences = { show_sidebar: c::BOOLEAN, default_period: c::STRING, default_account_order: c::STRING, theme: { type: "string", enum: User::THEMES }, preview_features_enabled: c::BOOLEAN,
+      reports_section_order: sections.merge(description: "Order of the report sections, shared with the classic reports. Unknown keys are kept and ignored."),
+      home_section_order: sections.merge(description: "Order of the Relay web home widgets."),
+      home_hidden_sections: sections.merge(description: "Relay web home widgets hidden by the user.") }
     family_attrs = { name: c::STRING, currency: c::STRING, country: c::STRING, date_format: c::STRING, timezone: c::STRING, locale: c::STRING,
       month_start_day: { type: "integer", minimum: 1, maximum: 28 }, personal_budgets: c::BOOLEAN, household_budget_enabled: c::BOOLEAN,
       moniker: { type: "string", enum: Family::MONIKERS }, default_account_sharing: { type: "string", enum: Family::SHARING_DEFAULTS }, enabled_currencies: { type: "array", maxItems: 100, items: c::STRING } }

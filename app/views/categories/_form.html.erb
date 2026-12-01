@@ -49,7 +49,7 @@
 
             <div class="flex flex-wrap gap-2 justify-center flex-col w-auto md:w-87">
               <h4 class="text-secondary text-sm"><%= t(".icon") %></h4>
-              <%= render DS::IconPicker.new(form: f, method: :lucide_icon, icons: Category.icon_codes) %>
+              <%= render DS::IconPicker.new(form: f, method: :lucide_icon, icons: Category.icon_choices(category.lucide_icon)) %>
             </div>
           </div>
         <% end %>

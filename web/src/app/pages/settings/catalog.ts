@@ -15,20 +15,11 @@ import {
 import { Transactions } from '../../core/transactions';
 import { merchantTone } from '../../shared/category-picker';
 import { Icon } from '../../shared/icon';
-import { LUCIDE } from '../../shared/lucide.generated';
+import { IconPicker } from '../../shared/icon-picker';
 import { CategoryPill, TagPill } from '../../shared/pills';
 import { CatalogDialog } from './catalog-dialog';
 import { Feedback, SECTION_STYLES, SWATCHES } from './shared';
 import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
-
-/** Icons shown first in the picker; the search covers every available icon. */
-const FEATURED_ICONS = [
-  'shapes', 'shopping-cart', 'shopping-bag', 'utensils', 'coffee', 'car', 'bus', 'train', 'plane', 'fuel', 'house',
-  'lightbulb', 'zap', 'droplet', 'wifi', 'phone', 'heart-pulse', 'pill', 'dumbbell', 'graduation-cap', 'book', 'baby',
-  'dog', 'paw-print', 'gift', 'shirt', 'scissors', 'film', 'music', 'gamepad-2', 'ticket', 'briefcase', 'banknote',
-  'piggy-bank', 'trending-up', 'landmark', 'receipt', 'credit-card', 'wallet', 'hand-coins', 'building', 'wrench',
-  'hammer', 'tree-palm', 'sparkles', 'tag',
-].filter((name) => name in LUCIDE);
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const NEUTRAL = '#737373';
@@ -190,7 +181,7 @@ interface CategoryGroup {
 @Component({
   selector: 'relay-settings-categories',
   host: { '[class.is-loading]': '!ready()' },
-  imports: [FormsModule, NgTemplateOutlet, Icon, CategoryPill, SettingsHead, CardHead, Callout, CatalogDialog, SettingsSkeleton],
+  imports: [FormsModule, NgTemplateOutlet, Icon, IconPicker, CategoryPill, SettingsHead, CardHead, Callout, CatalogDialog, SettingsSkeleton],
   styles: [
     SECTION_STYLES,
     CATALOG_STYLES,
@@ -234,17 +225,11 @@ interface CategoryGroup {
       .kind-tag { --tone: var(--text-secondary); }
       .kind-tag--expense { --tone: var(--amount-out); }
       .kind-tag--income { --tone: var(--amount-in); }
-      .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 6px; max-height: 200px; overflow-y: auto; padding: 2px; }
-      .icon-choice { display: grid; place-items: center; height: 38px; border: 0; border-radius: 10px; cursor: pointer; font-size: 18px;
-        color: var(--text-secondary); background-color: var(--color-container); box-shadow: var(--shadow-border-xs); }
-      .icon-choice:hover { color: var(--text-primary); }
-      .icon-choice[aria-pressed='true'] { color: var(--pick); background-color: color-mix(in oklab, var(--pick) 14%, var(--color-container));
-        box-shadow: 0 0 0 2px var(--pick); }
     `,
   ],
   template: `
     <relay-settings-head icon="shapes" tone="violet" title="Categorías"
-      subtitle="Ordenan tus gastos e ingresos en informes, presupuestos y reglas. Las cifras son de los últimos 12 meses.">
+      subtitle="Ordenan tus gastos e ingresos en informes y reglas. Las cifras son de los últimos 12 meses.">
       @if (isAdmin()) {
         <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="openMerge()">
           <relay-icon name="layers" />Fusionar
@@ -437,19 +422,7 @@ interface CategoryGroup {
 
         <section class="txd-card">
           <h3 class="txd-card-title"><relay-icon name="sparkles" />Icono</h3>
-          <label class="search">
-            <relay-icon name="search" />
-            <input type="search" name="icon-search" placeholder="Buscar icono en inglés (car, home, gift…)" aria-label="Buscar icono"
-              [ngModel]="iconQuery()" (ngModelChange)="iconQuery.set($event)" />
-          </label>
-          <div class="icons" [style.--pick]="previewColor()">
-            @for (choice of iconChoices(); track choice) {
-              <button type="button" class="icon-choice" [attr.aria-pressed]="icon() === choice" [attr.aria-label]="choice" [title]="choice"
-                (click)="icon.set(choice)"><relay-icon [name]="choice" /></button>
-            } @empty {
-              <p class="hint">Ningún icono coincide.</p>
-            }
-          </div>
+          <relay-icon-picker [value]="icon()" (valueChange)="icon.set($event)" [tone]="previewColor()" />
         </section>
 
         @if (current !== 'new') {
@@ -503,7 +476,7 @@ interface CategoryGroup {
       <relay-catalog-dialog animate.leave="motion-dialog-leave" eyebrow="Fusionar categorías" icon="layers" tone="var(--color-violet-500)" [wide]="true" (closed)="merging.set(false)">
         <section class="txd-card">
           <h3 class="txd-card-title"><relay-icon name="arrow-down-right" />Destino</h3>
-          <p class="hint">Los movimientos, presupuestos y subcategorías de las seleccionadas pasan al destino, y las seleccionadas se borran.</p>
+          <p class="hint">Los movimientos y subcategorías de las seleccionadas pasan al destino, y las seleccionadas se borran.</p>
           <label class="form-field">
             <span class="form-field__label">Fusionar en</span>
             <select class="form-field__input" [ngModel]="mergeTarget()" (ngModelChange)="mergeTarget.set($event)">
@@ -563,7 +536,6 @@ export class CategoriesSection {
     { value: 'unused', label: 'Sin movimientos' },
   ];
   protected readonly query = signal('');
-  protected readonly iconQuery = signal('');
   protected readonly color = signal(SWATCHES[0]);
   protected readonly icon = signal('shapes');
   protected readonly swatches = SWATCHES;
@@ -624,13 +596,6 @@ export class CategoriesSection {
     const id = current && current !== 'new' ? current.id : null;
     return this.roots().filter((category) => category.id !== id);
   });
-  protected readonly iconChoices = computed(() => {
-    const term = this.iconQuery().trim().toLowerCase();
-    if (!term) return FEATURED_ICONS.includes(this.icon()) ? FEATURED_ICONS : [this.icon(), ...FEATURED_ICONS];
-    return Object.keys(LUCIDE)
-      .filter((name) => name.includes(term))
-      .slice(0, 120);
-  });
   protected readonly sourceCount = computed(() => [...this.mergeSources()].filter((id) => id !== this.mergeTarget()).length);
   protected readonly parentName = computed(() => this.categories().find((category) => category.id === this.parentId())?.name ?? '');
   /** Subcategories take their parent's colour. */
@@ -671,7 +636,6 @@ export class CategoriesSection {
     this.merging.set(false);
     this.deleting.set(null);
     this.editor.set(category ?? 'new');
-    this.iconQuery.set('');
     this.catName.set(category?.name ?? '');
     this.parentId.set(category?.parent?.id ?? parent?.id ?? '');
     this.color.set(category?.color && HEX.test(category.color) ? category.color : (parent?.color ?? SWATCHES[0]));

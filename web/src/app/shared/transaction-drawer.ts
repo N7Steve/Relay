@@ -16,7 +16,7 @@ import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../core/api';
 import { classicUrl } from '../core/classic';
 import { type Account, Finance } from '../core/finance';
-import { formatMoney, isoDate, normalizeAmount, toDecimal } from '../core/format';
+import { formatMoney, isoDate, minorUnits, normalizeAmount, toDecimal } from '../core/format';
 import { storedSignal } from '../core/prefs';
 import {
   type EditableField,
@@ -27,7 +27,7 @@ import {
 import { AccountLogo } from './account-logo';
 import { CategoryPicker, MerchantMark, MerchantPicker } from './category-picker';
 import { Icon } from './icon';
-import { CategoryPill, TagPill, TransactionAvatar } from './pills';
+import { CategoryPill, TagPill, TransactionAvatar, valuationLook } from './pills';
 
 export type DrawerResult =
   | { kind: 'saved'; transaction: Transaction }
@@ -103,6 +103,8 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
               {{ isNewTransfer() ? 'Nueva transferencia' : 'Nueva transacción' }}
             } @else if (transfer()) {
               <relay-icon name="arrow-left-right" />{{ transferKind() }}
+            } @else if (current()!.native_operation === 'valuation') {
+              <relay-icon name="chart-line" />Valoración
             } @else {
               {{ current()!.classification === 'income' ? 'Ingreso' : 'Gasto' }}
             }
@@ -278,7 +280,34 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
               </label>
             }
             @if (current(); as tx) {
-              @if (!can('name') && !can('amount') && !can('date')) {
+              @if (tx.native_operation === 'valuation') {
+                <dl class="txd-facts-list">
+                  <div><dt>Cambio</dt><dd>{{ valuationLabel(tx) }}</dd></div>
+                  <div><dt>Fecha</dt><dd>{{ dateLabel(tx.date) }}</dd></div>
+                  <div><dt>Cuenta</dt><dd>{{ tx.account.name }}</dd></div>
+                </dl>
+                @if (tx.investment_value_target && canRevalue()) {
+                  <div class="form-grid">
+                    <label class="form-field">
+                      <span class="form-field__label">Valor total de la cartera</span>
+                      <span class="form-field__money">
+                        <input class="form-field__input" name="portfolio_value" inputmode="decimal" placeholder="0,00" [(ngModel)]="portfolioValue" />
+                        <span class="muted">{{ tx.currency }}</span>
+                      </span>
+                    </label>
+                    <label class="form-field">
+                      <span class="form-field__label">Fecha</span>
+                      <input class="form-field__input" type="date" name="portfolio_date" [max]="today" [(ngModel)]="portfolioDate" />
+                    </label>
+                  </div>
+                  <button type="button" class="button button--secondary button--small" [disabled]="saving() || !portfolioValue.trim() || !portfolioDate"
+                    (click)="revalue(tx)"><relay-icon name="chart-line" />Actualizar valor</button>
+                } @else if (tx.investment_value_target) {
+                  <p class="txd-hint small"><relay-icon name="chart-line" />Valor registrado de la cartera: <span class="privacy-sensitive">{{ money(tx.investment_value_target, tx.currency) }}</span></p>
+                } @else {
+                  <p class="txd-hint small"><relay-icon name="info" />Ajuste de valor histórico: se conservan su fecha e importe originales.</p>
+                }
+              } @else if (!can('name') && !can('amount') && !can('date')) {
                 <dl class="txd-facts-list">
                   <div><dt>Descripción</dt><dd>{{ tx.name }}</dd></div>
                   <div><dt>Fecha</dt><dd>{{ dateLabel(tx.date) }}</dd></div>
@@ -293,6 +322,12 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
             <section class="txd-card">
               <h3 class="txd-card-title"><relay-icon name="shapes" />Clasificación</h3>
               @if (!transfer()) {
+                @if (current()?.native_operation; as operation) {
+                  <div class="txd-field">
+                    <span class="txd-label">Tipo</span>
+                    <relay-category-pill [operation]="operation" />
+                  </div>
+                } @else {
                 <div class="txd-field">
                   <span class="txd-label">Categoría</span>
                   @if (can('category_id')) {
@@ -309,6 +344,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                     <relay-category-pill [category]="current()?.category ?? null" />
                   }
                 </div>
+                }
                 @if (can('merchant_id') && !isNewTransfer()) {
                   <div class="txd-field">
                     <span class="txd-label">Comercio</span>
@@ -605,6 +641,7 @@ export class TransactionDrawer {
     const current = this.current();
     if (!current) return '#737373';
     if (current.transfer) return TRANSFER_TONE;
+    if (current.native_operation === 'valuation') return valuationLook(current.signed_amount_cents).tone;
     return this.selectedCategory()?.color || current.category?.color || '#737373';
   });
   protected readonly transferKind = computed(
@@ -835,6 +872,45 @@ export class TransactionDrawer {
     });
   }
 
+  /** Portfolio value and date of a managed valuation being re-anchored (classic investment_values/show). */
+  protected portfolioValue = '';
+  protected portfolioDate = '';
+  /** Owners and full-control users update a managed portfolio's value. */
+  protected canRevalue(): boolean {
+    const id = this.current()?.account.id;
+    return !!this.finance.allAccounts().find((account) => account.id === id)?.capabilities.write;
+  }
+
+  protected valuationLabel(tx: Transaction): string {
+    return `${valuationLook(tx.signed_amount_cents).label} · ${this.signed(tx)}`;
+  }
+
+  protected money(value: string, currency: string): string {
+    return formatMoney(Math.round(Number(value) * minorUnits(currency)), currency);
+  }
+
+  /** Records a new total value for this valuation; Relay recomputes the change it represents. */
+  protected async revalue(tx: Transaction): Promise<void> {
+    await this.run(async () => {
+      const detail = await this.api.action<TransactionDetail>('get_transaction', { transaction_id: tx.id });
+      await this.api.write('update_managed_portfolio_value', {
+        account_id: tx.account.id,
+        entry_id: detail.id,
+        amount: normalizeAmount(this.portfolioValue),
+        date: this.portfolioDate,
+      });
+      await this.refreshCurrent(tx.id);
+      this.portfolioFields(this.current());
+      void this.finance.refresh();
+    });
+  }
+
+  private portfolioFields(transaction: Transaction | null): void {
+    const target = transaction?.investment_value_target;
+    this.portfolioValue = target && transaction ? toDecimal(Math.round(Number(target) * minorUnits(transaction.currency)), transaction.currency) : '';
+    this.portfolioDate = transaction?.date ?? '';
+  }
+
   private async refreshCurrent(id: string): Promise<void> {
     const updated = await this.tx.get(id);
     this.tx.revision.update((value) => value + 1);
@@ -892,6 +968,7 @@ export class TransactionDrawer {
     this.notes = transaction.notes ?? '';
     this.categoryId.set(transaction.category?.id ?? '');
     this.merchantId.set(transaction.merchant?.id ?? '');
+    this.portfolioFields(transaction);
     this.tagIds.set(new Set(transaction.tags.map((tag) => tag.id)));
   }
 

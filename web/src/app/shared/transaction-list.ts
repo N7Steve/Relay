@@ -214,7 +214,7 @@ interface BalancePage {
                         <relay-icon name="chevron-down" class="pill-caret" />
                       </button>
                     } @else {
-                      <relay-category-pill [category]="transaction.category" [transfer]="!!transaction.transfer" />
+                      <relay-category-pill [category]="transaction.category" [transfer]="!!transaction.transfer" [operation]="transaction.native_operation" />
                     }
                   </span>
                   <span class="col-amount amount privacy-sensitive"
@@ -374,6 +374,9 @@ export class TransactionList {
       const other = transaction.transfer.other_account?.name;
       const arrow = transaction.signed_amount_cents < 0 ? '→' : '←';
       return other ? `Transferencia • ${transaction.account.name} ${arrow} ${other}` : 'Transferencia';
+    }
+    if (transaction.native_operation === 'valuation') {
+      return this.accountId() ? 'Ajuste de valor de la cartera' : `${transaction.account.name} • Ajuste de valor de la cartera`;
     }
     const parts = [transaction.merchant?.name, this.accountId() ? null : transaction.account.name].filter(Boolean);
     return parts.join(' • ') || (this.accountId() ? '' : transaction.account.name);

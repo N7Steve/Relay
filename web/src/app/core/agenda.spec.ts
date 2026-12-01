@@ -5,6 +5,7 @@ import {
   annualTotals,
   calendarDays,
   endingBalances,
+  groupByType,
   isLoanManaged,
   isWritable,
   monthFlow,
@@ -106,6 +107,22 @@ describe('agenda planning', () => {
       { type: 'expense', currency: 'EUR', total: 850.5, done: 800, count: 2, open: 1 },
       { type: 'transfer', currency: 'USD', total: 100, done: 0, count: 1, open: 1 },
     ]);
+  });
+
+  it('splits movements into income, expense and transfer sections, skipping empty types', () => {
+    const rows = [
+      { key: 'a', type: 'expense' as const },
+      { key: 'b', type: 'transfer' as const },
+      { key: 'c', type: 'income' as const },
+      { key: 'd', type: 'expense' as const },
+    ];
+    expect(groupByType(rows)).toEqual([
+      { type: 'income', rows: [rows[2]] },
+      { type: 'expense', rows: [rows[0], rows[3]] },
+      { type: 'transfer', rows: [rows[1]] },
+    ]);
+    expect(groupByType(rows.filter((row) => row.type === 'expense')).map((group) => group.type)).toEqual(['expense']);
+    expect(groupByType([])).toEqual([]);
   });
 
   it('spreads quarterly and yearly expenses into a monthly provision', () => {

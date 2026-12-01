@@ -533,7 +533,7 @@ Rails.application.routes.draw do
       end
       # Settings flows that need a person in the browser: the Relay web session only
       resources :api_keys, only: [ :create ]
-      resources :pending_changes, only: [ :index ] do
+      resources :pending_changes, only: [ :index, :show ] do
         post :approve, on: :member
         post :reject, on: :member
       end

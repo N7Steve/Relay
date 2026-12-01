@@ -181,8 +181,15 @@ export function monthFlow(
     else row.open += 1;
     totals.set(key, row);
   }
-  const order: PaymentType[] = ['income', 'expense', 'transfer'];
-  return [...totals.values()].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.currency.localeCompare(b.currency));
+  return [...totals.values()].sort((a, b) => FLOW_ORDER.indexOf(a.type) - FLOW_ORDER.indexOf(b.type) || a.currency.localeCompare(b.currency));
+}
+
+/** Order of the Agenda's movement types: what comes in, what goes out, what moves between accounts. */
+export const FLOW_ORDER: readonly PaymentType[] = ['income', 'expense', 'transfer'];
+
+/** Rows split by payment type in FLOW_ORDER, empty types left out (classic's scheduled_payments/_occurrences). */
+export function groupByType<T extends { type: PaymentType }>(rows: readonly T[]): { type: PaymentType; rows: T[] }[] {
+  return FLOW_ORDER.map((type) => ({ type, rows: rows.filter((row) => row.type === type) })).filter((group) => group.rows.length > 0);
 }
 
 export interface PlanningRow {

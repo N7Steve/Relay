@@ -103,6 +103,34 @@ class Investment::RoboadvisorPerformanceTest < ActiveSupport::TestCase
     assert_equal [ 0, -4 ], performance.profit_loss_series(period: fee_period).map { |point| point.value.amount }
   end
 
+  test "summary splits the value change into net contributions and return" do
+    opening = Date.new(2026, 7, 31)
+    @account.balances.create!(date: opening, balance: 1000, currency: "USD", cash_adjustments: 1000)
+    @account.balances.create!(date: opening + 1, balance: 1200, currency: "USD", start_cash_balance: 1000, cash_inflows: 200)
+    @account.balances.create!(date: opening + 2, balance: 1250, currency: "USD", start_cash_balance: 1200, cash_adjustments: 50)
+    @account.balances.create!(date: opening + 3, balance: 1146, currency: "USD", start_cash_balance: 1250, cash_outflows: 104)
+    [ [ -200, "investment_contribution", 1 ], [ 100, "funds_movement", 3 ], [ 4, "standard", 3 ] ].each do |amount, kind, offset|
+      @account.entries.create!(name: kind, date: opening + offset, amount: amount, currency: "USD", entryable: Transaction.new(kind: kind))
+    end
+
+    summary = Investment::RoboadvisorPerformance.new(@account).summary(period: Period.new(start_date: opening + 1, end_date: opening + 3))
+
+    assert_equal 1000, summary[:opening_value]
+    assert_equal 1146, summary[:closing_value]
+    assert_equal 100, summary[:net_contributions]
+    assert_equal 46, summary[:profit_loss]
+    assert_in_delta 46 / 1100.0, summary[:rate], 0.000001
+    assert_equal [ 0, 0, 50, 46 ], summary[:series].map { |point| point[:value] }
+  end
+
+  test "summary has no rate or fabricated return without history" do
+    summary = Investment::RoboadvisorPerformance.new(@account).summary(period: Period.last_30_days)
+
+    assert_equal 0, summary[:profit_loss]
+    assert_nil summary[:rate]
+    assert_empty summary[:series]
+  end
+
   test "chart has no fabricated return when there is no history" do
     assert_empty Investment::RoboadvisorPerformance.new(@account).profit_loss_series(period: Period.last_30_days)
   end

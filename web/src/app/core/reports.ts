@@ -219,7 +219,8 @@ export interface CategoryBreakdown {
 }
 
 export interface CountRow {
-  name: string;
+  /** Null for the movements without merchant. */
+  name: string | null;
   amount: string;
   transactions_count: number;
   average: string;

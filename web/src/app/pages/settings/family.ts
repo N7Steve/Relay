@@ -116,9 +116,9 @@ type FamilyForm = Omit<FamilySettings, 'id' | 'enabled_currencies'>;
     `,
   ],
   template: `
-    <relay-settings-head icon="house" tone="orange" title="Hogar" subtitle="Datos comunes a todos los miembros: identidad, región, monedas y presupuestos." />
+    <relay-settings-head icon="house" tone="orange" title="Hogar" subtitle="Datos comunes a todos los miembros: identidad, región, monedas y mes contable." />
     @if (!ready()) {
-      <relay-settings-skeleton shape="hero label form:2 label form:3 card:2 label form:1" />
+      <relay-settings-skeleton shape="hero label form:2 label form:3 card:2 label card:1" />
     }
     @if (!admin()) {
       <relay-callout kind="info" icon="lock">Solo un administrador del hogar puede cambiar estos ajustes.</relay-callout>
@@ -272,9 +272,9 @@ type FamilyForm = Omit<FamilySettings, 'id' | 'enabled_currencies'>;
           </div>
         </section>
 
-        <p class="group-label">Presupuestos</p>
+        <p class="group-label">Informes</p>
         <fieldset class="card" [disabled]="!admin() || feedback.busy()">
-          <relay-card-head icon="piggy-bank" tone="violet" title="Presupuestos e informes" [divided]="true" />
+          <relay-card-head icon="chart-column" tone="violet" title="Mes contable" subtitle="Cómo se agrupan los movimientos por mes en informes y gráficos." [divided]="true" />
           <div class="set-list">
             <div class="set-row tone-violet">
               <span class="set-icon"><relay-icon name="calendar-range" /></span>
@@ -288,23 +288,6 @@ type FamilyForm = Omit<FamilySettings, 'id' | 'enabled_currencies'>;
                     <option [ngValue]="day">{{ day }}</option>
                   }
                 </select>
-              </span>
-            </div>
-            <div class="set-row tone-orange">
-              <span class="set-icon"><relay-icon name="house" /></span>
-              <span class="set-text"><strong>Presupuesto del hogar</strong><small>Un presupuesto común para todos los miembros.</small></span>
-              <span class="set-control">
-                <button type="button" role="switch" class="switch" aria-label="Presupuesto del hogar"
-                  [attr.aria-checked]="data.household_budget_enabled"
-                  (click)="data.household_budget_enabled = !data.household_budget_enabled"></button>
-              </span>
-            </div>
-            <div class="set-row tone-blue">
-              <span class="set-icon"><relay-icon name="user" /></span>
-              <span class="set-text"><strong>Presupuestos personales</strong><small>Cada miembro puede llevar además su propio presupuesto.</small></span>
-              <span class="set-control">
-                <button type="button" role="switch" class="switch" aria-label="Presupuestos personales"
-                  [attr.aria-checked]="data.personal_budgets" (click)="data.personal_budgets = !data.personal_budgets"></button>
               </span>
             </div>
           </div>

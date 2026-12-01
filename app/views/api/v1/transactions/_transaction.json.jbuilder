@@ -29,6 +29,8 @@ transfer = transaction.transfer
 native_operation = transaction.native_managed_operation
 json.kind transaction.kind
 json.native_operation native_operation
+# The portfolio value a managed valuation anchors to; nil for historical adjustments.
+json.investment_value_target transaction.investment_value_target&.to_s("F")
 json.shared_expense transaction.shared_expense?
 json.excluded transaction.entry.excluded?
 

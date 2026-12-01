@@ -12,6 +12,8 @@ export interface SessionUser {
   last_name: string | null;
   display_name: string;
   initials: string;
+  /** Profile picture (versioned avatar endpoint), or null to show the initials. */
+  avatar_url?: string | null;
   role: 'guest' | 'member' | 'admin' | 'super_admin';
   admin: boolean;
   theme: ThemeChoice | null;

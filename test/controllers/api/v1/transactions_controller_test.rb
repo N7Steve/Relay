@@ -740,6 +740,11 @@ class Api::V1::TransactionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "investment_value_adjustment", response.parsed_body["kind"]
     assert_equal "valuation", response.parsed_body["native_operation"]
     assert_equal [ "notes" ], response.parsed_body["editable_fields"]
+    assert_nil response.parsed_body["investment_value_target"]
+
+    valuation.transaction.update!(extra: { "investment_value" => { "target" => "1025.5", "opening_value" => "1000" } })
+    get api_v1_transaction_url(valuation.transaction), headers: api_headers(@api_key)
+    assert_equal "1025.5", response.parsed_body["investment_value_target"]
   end
 
   test "updating a transfer category requires annotation access to both accounts" do

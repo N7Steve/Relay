@@ -10,6 +10,7 @@ import { storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
 import { THEME_LABELS, Theme } from '../core/theme';
 import { Icon } from '../shared/icon';
+import { UserAvatar } from '../shared/user-avatar';
 import { AccountsPanel } from './accounts-panel';
 import { MENU, RAIL, navItemFor } from './nav';
 
@@ -19,7 +20,7 @@ const PANEL_MAX = 480;
 /** Classic layout: icon rail, resizable accounts panel and the page with a sticky top bar. */
 @Component({
   selector: 'relay-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, AccountsPanel],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, AccountsPanel, UserAvatar],
   template: `
     <div class="app" [class.nav-open]="navOpen()" [class.panel-hidden]="!panelVisible() || fullPage()" [class.full-page]="fullPage()" [style.--panel-width.px]="panelWidth()">
       <nav class="rail" aria-label="Secciones">
@@ -53,12 +54,12 @@ const PANEL_MAX = 480;
           </a>
           <button type="button" class="avatar-button" (click)="menuOpen.set(!menuOpen())" [attr.aria-expanded]="menuOpen()"
             aria-label="Menú de usuario">
-            <span class="avatar">{{ session.user()?.initials }}</span>
+            <span class="avatar"><relay-user-avatar [src]="session.user()?.avatar_url" [initials]="session.user()?.initials" /></span>
           </button>
           @if (menuOpen()) {
             <div class="user-menu" role="menu" animate.leave="motion-pop-out">
               <div class="user-menu-header">
-                <span class="avatar avatar--lg">{{ session.user()?.initials }}</span>
+                <span class="avatar avatar--lg"><relay-user-avatar [src]="session.user()?.avatar_url" [initials]="session.user()?.initials" /></span>
                 <span>
                   <strong>{{ session.user()?.display_name }}</strong>
                   <small>{{ session.user()?.email }}</small>

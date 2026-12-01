@@ -5,6 +5,44 @@ class CategoryTest < ActiveSupport::TestCase
     @family = families(:dylan_family)
   end
 
+  test "accepts any Lucide library icon, including names only Relay web ships" do
+    category = @family.categories.new(name: "Verduras", color: "#4da568", lucide_icon: "broccoli")
+
+    assert category.valid?, category.errors.full_messages.to_sentence
+    assert_not_includes Category.icon_codes, "broccoli"
+  end
+
+  test "keeps accepting older lucide-rails names stored by existing categories" do
+    category = @family.categories.new(name: "Casa", color: "#4da568", lucide_icon: "home")
+
+    assert category.valid?, category.errors.full_messages.to_sentence
+  end
+
+  test "rejects icon names outside the Lucide library" do
+    category = @family.categories.new(name: "Raro", color: "#4da568", lucide_icon: "not-a-real-icon")
+
+    assert_not category.valid?
+    assert category.errors.added?(:lucide_icon, :inclusion)
+  end
+
+  test "only validates the icon when it changes" do
+    category = categories(:food_and_drink)
+    category.update_column(:lucide_icon, "legacy-unknown-icon")
+
+    assert category.update(name: "Food & Drink renamed")
+  end
+
+  test "icon_or_default keeps library names and replaces unknown ones" do
+    assert_equal "circle-euro", Category.icon_or_default("circle-euro")
+    assert_equal "shapes", Category.icon_or_default("not-a-real-icon")
+    assert_equal "shapes", Category.icon_or_default(nil)
+  end
+
+  test "icon_choices lists the current icon first when it is not curated" do
+    assert_equal Category.icon_codes, Category.icon_choices("coffee")
+    assert_equal [ "broccoli", *Category.icon_codes ], Category.icon_choices("broccoli")
+  end
+
   test "replacing and destroying" do
     transactions = categories(:food_and_drink).transactions.to_a
 

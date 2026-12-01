@@ -1,6 +1,5 @@
 import { SETTINGS_GROUPS, canSee, settingsSection, visibleGroups } from '../settings';
 import { cleanCode, svgDataUrl } from './access';
-import { absolutizeAssets } from './help';
 import { decimalMoney, formatBytes } from './statements';
 
 describe('settings visibility', () => {
@@ -9,7 +8,8 @@ describe('settings visibility', () => {
   it('shows server sections like classic settings_helper.rb', () => {
     expect(ids('member')).not.toContain('statements');
     expect(ids('member')).not.toContain('hosting');
-    expect(ids('member')).toContain('guides');
+    expect(ids('member')).toContain('pending_changes');
+    expect(ids('member')).not.toContain('guides');
     expect(ids('admin')).toContain('statements');
     expect(ids('admin')).toContain('hosting');
     expect(ids('admin')).not.toContain('users');
@@ -35,13 +35,6 @@ describe('two-step verification helpers', () => {
 
   it('removes the spaces authenticator apps show', () => {
     expect(cleanCode(' 123 456 ')).toBe('123456');
-  });
-});
-
-describe('help pages', () => {
-  it('points guide images at the server assets', () => {
-    const html = '<img alt="x" src="/assets/guide-a.png"><a href="/assets/keep">';
-    expect(absolutizeAssets(html, (path) => `http://host:3002${path}`)).toBe('<img alt="x" src="http://host:3002/assets/guide-a.png"><a href="/assets/keep">');
   });
 });
 

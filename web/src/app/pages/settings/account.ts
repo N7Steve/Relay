@@ -9,14 +9,14 @@ import {
   type FamilySettings,
   type FullPreferences,
   LOCALE_OPTIONS,
-  type Member,
   PERIOD_OPTIONS,
   SettingsApi,
   withCurrent,
 } from '../../core/settings';
 import { THEME_CHOICES, THEME_LABELS, Theme, type ThemeChoice } from '../../core/theme';
 import { Icon } from '../../shared/icon';
-import { BUDGET_SHARE_LABELS, type BudgetPermission, type BudgetShare, SettingsAdminApi } from './admin-api';
+import { UserAvatar } from '../../shared/user-avatar';
+import { SettingsAdminApi } from './admin-api';
 import { ConfirmDialog } from './confirm-dialog';
 import { Feedback, SECTION_STYLES } from './shared';
 import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
@@ -27,7 +27,7 @@ const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 @Component({
   selector: 'relay-settings-profile',
   host: { '[class.is-loading]': '!ready()' },
-  imports: [FormsModule, Icon, ConfirmDialog, SettingsHead, CardHead, Callout, SettingsSkeleton],
+  imports: [FormsModule, Icon, ConfirmDialog, SettingsHead, CardHead, Callout, SettingsSkeleton, UserAvatar],
   styles: [
     SECTION_STYLES,
     `
@@ -36,7 +36,6 @@ const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
         font-size: 26px; font-weight: var(--font-weight-semibold); color: var(--color-white);
         background-image: linear-gradient(135deg, var(--color-indigo-500), var(--color-violet-500));
         box-shadow: 0 0 0 4px var(--color-container), 0 0 0 5px color-mix(in oklab, var(--color-indigo-500) 30%, transparent); }
-      .avatar-xl img { width: 100%; height: 100%; object-fit: cover; }
       .identity-text { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 200px; }
       .identity-name { font-size: 20px; font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; }
       .identity-mail { font-size: 13px; color: var(--text-secondary); }
@@ -66,11 +65,7 @@ const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
     <section class="card card--hero tone-indigo identity">
       <span class="avatar-xl" aria-hidden="true">
-        @if (avatarUrl() && !avatarBroken()) {
-          <img [src]="avatarUrl()" alt="" width="76" height="76" (error)="avatarBroken.set(true)" />
-        } @else {
-          {{ session.user()?.initials }}
-        }
+        <relay-user-avatar [src]="avatarUrl()" [initials]="session.user()?.initials" />
       </span>
       <div class="identity-text">
         <span class="identity-name">{{ session.user()?.display_name }}</span>
@@ -87,7 +82,7 @@ const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
           <relay-icon name="upload" />Cambiar foto
           <input class="file-input" type="file" accept="image/jpeg,image/png,image/webp" [disabled]="feedback.busy()" (change)="pickAvatar($event)" />
         </label>
-        @if (avatarUrl() && !avatarBroken()) {
+        @if (avatarUrl()) {
           <button type="button" class="button button--secondary button--small" [disabled]="feedback.busy()" (click)="removeAvatar()">
             <relay-icon name="trash-2" />Quitar
           </button>
@@ -216,12 +211,8 @@ export class ProfileSection {
   protected readonly confirming = signal<'reset' | 'delete' | null>(null);
   protected readonly resetting = signal(false);
   protected readonly resetProgress = signal('');
-  private readonly avatarVersion = signal(Date.now());
-  protected readonly avatarBroken = signal(false);
-  protected readonly avatarUrl = computed(() => {
-    const id = this.session.user()?.id;
-    return id ? `/api/v1/users/${id}/avatar?v=${this.avatarVersion()}` : null;
-  });
+  /** The session links the picture (versioned per upload), as the shell does. */
+  protected readonly avatarUrl = computed(() => this.session.user()?.avatar_url ?? null);
   protected firstName = '';
   protected lastName = '';
   protected locale = '';
@@ -283,15 +274,14 @@ export class ProfileSection {
     await this.feedback.run('Foto actualizada', async () => {
       const token = await this.admin$.upload(file);
       await this.admin$.setProfileImage(token);
-      this.avatarBroken.set(false);
-      this.avatarVersion.set(Date.now());
+      await this.session.refresh();
     });
   }
 
   protected async removeAvatar(): Promise<void> {
     await this.feedback.run('Foto eliminada', async () => {
       await this.admin$.setProfileImage(null);
-      this.avatarBroken.set(true);
+      await this.session.refresh();
     });
   }
 
@@ -329,12 +319,6 @@ export class ProfileSection {
   }
 }
 
-const SHARE_OPTIONS: { value: '' | BudgetPermission; label: string }[] = [
-  { value: '', label: 'Sin acceso' },
-  { value: 'read_only', label: BUDGET_SHARE_LABELS.read_only },
-  { value: 'read_write', label: BUDGET_SHARE_LABELS.read_write },
-];
-
 /** Mini preview per theme: rail/surface, card, text and accent (nav indicator + primary action), from each palette. */
 const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
   light: ['#f7f7f7', '#ffffff', '#171717', '#171717'],
@@ -342,12 +326,12 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
   relay: ['#080a1a', '#161935', '#e3e5f2', 'linear-gradient(120deg, #4c78ff, #8a5cff)'],
   ilos: ['#0b0d10', '#11151a', '#e6e9ef', '#4fd1c5'],
   grafito: ['#191b1e', '#212428', '#e8e9eb', '#a9bdd6'],
-  papel: ['#f3efe7', '#fffdf8', '#24201b', '#8c5a2e'],
-  niebla: ['#eef1f4', '#fbfcfd', '#18212d', '#3d5a80'],
-  system: ['#f0f0f0', '#0b0b0b', '#737373', '#737373'],
+  laguna: ['#eff4f5', '#ffffff', '#131c22', 'linear-gradient(135deg, #0f766e, #1d5fc4)'],
+  duna: ['#f6efe6', '#fffcf8', '#241b15', 'linear-gradient(135deg, #a4501f, #a8355a)'],
+  malva: ['#131018', '#1c1623', '#f1ecf6', 'linear-gradient(135deg, #cdb1f5, #e7a8c8)'],
 };
 
-/** Preferences: theme, defaults, interface and budget sharing (classic Preferencias + Apariencia). */
+/** Preferences: theme, defaults and interface (classic Preferencias + Apariencia). */
 @Component({
   selector: 'relay-settings-preferences',
   host: { '[class.is-loading]': '!ready()' },
@@ -361,7 +345,6 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
       .theme-check { color: var(--color-violet-500); font-size: 16px; }
       .theme[aria-checked='true'] { border-color: var(--color-violet-500) !important; box-shadow: 0 0 0 1px var(--color-violet-500) !important;
         background-color: color-mix(in oklab, var(--color-violet-500) 6%, var(--color-container)); }
-      .member { background-image: linear-gradient(135deg, color-mix(in oklab, var(--color-indigo-500) 30%, transparent), color-mix(in oklab, var(--color-violet-500) 30%, transparent)); color: var(--text-primary); }
       .theme { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--border-secondary); border-radius: 12px;
         background-color: var(--color-container); cursor: pointer; font-size: 13px; font-weight: var(--font-weight-medium); color: var(--text-primary); text-align: left; }
       .theme:hover { border-color: var(--border-primary); }
@@ -375,18 +358,13 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
       .preview i:first-child::after { left: 0; top: 12px; width: 3px; height: 12px; background: var(--p-accent); }
       .preview i:last-child::after { left: 8px; right: 35%; top: 10px; height: 6px; background-color: currentColor; opacity: 0.3; }
       .preview i:last-child::before { right: 8px; bottom: 9px; width: 24px; height: 9px; background: var(--p-accent); }
-      .preview--system { grid-template-columns: 1fr 1fr; }
-      .preview--system i:last-child { margin: 0; border-radius: 0; }
-      .preview--system i::after, .preview--system i::before { display: none; }
-      .member { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; flex-shrink: 0; font-size: 12px;
-        font-weight: var(--font-weight-medium); color: var(--text-secondary); background-color: var(--color-surface-inset); }
       .inline-select { width: auto; min-width: 150px; padding: 6px 8px; font-size: 13px; }
     `,
   ],
   template: `
     <relay-settings-head icon="palette" tone="violet" title="Preferencias" subtitle="Apariencia y valores por defecto de tu usuario. Se comparten con Relay clásico." />
     @if (!ready()) {
-      <relay-settings-skeleton shape="label card-:1 card:2 label card:3" />
+      <relay-settings-skeleton shape="label card-:1 label card:2 card:2" />
     }
     @if (feedback.error(); as message) {
       <relay-callout kind="danger">{{ message }}</relay-callout>
@@ -398,12 +376,12 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
     @if (prefs(); as current) {
       <p class="group-label">Apariencia</p>
       <section class="card">
-        <relay-card-head icon="sun-moon" tone="violet" title="Tema" subtitle="Sistema sigue el modo claro u oscuro del dispositivo." />
+        <relay-card-head icon="sun-moon" tone="violet" title="Tema" subtitle="Laguna, Duna y Malva añaden color y degradados al estilo Ilos." />
         <div class="themes" role="radiogroup" aria-label="Tema">
           @for (option of themes; track option) {
             <button type="button" role="radio" class="theme" [attr.aria-checked]="current.theme === option"
               [disabled]="feedback.busy()" (click)="setTheme(option)">
-              <span class="preview" [class.preview--system]="option === 'system'" [style]="preview(option)"><i></i><i></i></span>
+              <span class="preview" [style]="preview(option)"><i></i><i></i></span>
               <span class="theme-label">
                 {{ themeLabel(option) }}
                 @if (current.theme === option) {
@@ -471,7 +449,7 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
             <span class="set-icon"><relay-icon name="sparkles" /></span>
             <span class="set-text">
               <strong>Funciones en vista previa <span class="tag-soft tone-orange">Beta</span></strong>
-              <small>Activa las secciones que aún están en pruebas, como Insights y presupuestos personales.</small>
+              <small>Activa las secciones que aún están en pruebas, como Insights.</small>
             </span>
             <span class="set-control">
               <button type="button" role="switch" class="switch" aria-label="Funciones en vista previa"
@@ -482,37 +460,11 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
         </div>
       </section>
       <relay-callout kind="info" icon="globe">Zona horaria, formato de fecha, país e inicio de mes son comunes a todo el hogar: están en <strong>Hogar · General</strong>.</relay-callout>
-
-      @if (personalBudgets() && current.preview_features_enabled) {
-        <p class="group-label">Presupuesto personal</p>
-        <section class="card">
-          <relay-card-head icon="users" tone="indigo" title="Compartir tu presupuesto" subtitle="Quién puede ver o editar tu presupuesto personal." [count]="others().length" [divided]="true" />
-          <div class="set-list">
-            @for (member of others(); track member.id) {
-              <div class="set-row">
-                <span class="member" aria-hidden="true">{{ initials(member) }}</span>
-                <span class="set-text"><strong>{{ fullName(member) }}</strong><small>{{ shareFor(member.id) ? shareLabel(shareFor(member.id)) : 'No ve tu presupuesto' }}</small></span>
-                <span class="set-control">
-                  <select class="select inline-select" [attr.aria-label]="'Acceso de ' + fullName(member)" [disabled]="feedback.busy()"
-                    [ngModel]="shareFor(member.id)" (ngModelChange)="share(member, $event)">
-                    @for (option of shareOptions; track option.value) {
-                      <option [value]="option.value">{{ option.label }}</option>
-                    }
-                  </select>
-                </span>
-              </div>
-            } @empty {
-              <p class="empty" style="padding: 12px 16px">No hay más miembros en el hogar.</p>
-            }
-          </div>
-        </section>
-      }
     }
   `,
 })
 export class PreferencesSection {
   private readonly api = inject(SettingsApi);
-  private readonly admin$ = inject(SettingsAdminApi);
   private readonly session = inject(Session);
   private readonly theme = inject(Theme);
   protected readonly feedback = new Feedback();
@@ -521,18 +473,10 @@ export class PreferencesSection {
   protected readonly themes = THEME_CHOICES;
   protected readonly periods = PERIOD_OPTIONS;
   protected readonly orders = ACCOUNT_ORDER_OPTIONS;
-  protected readonly shareOptions = SHARE_OPTIONS;
-  protected readonly personalBudgets = signal(false);
-  private readonly members = signal<Member[]>([]);
-  private readonly shares = signal<BudgetShare[]>([]);
-  protected readonly others = computed(() => this.members().filter((member) => member.id !== this.session.user()?.id && member.active));
 
   constructor() {
     void this.feedback.load(async () => {
-      const [prefs, family] = await Promise.all([this.api.preferences(), this.api.family()]);
-      this.prefs.set(prefs);
-      this.personalBudgets.set(family.personal_budgets);
-      if (family.personal_budgets) await this.loadShares();
+      this.prefs.set(await this.api.preferences());
     });
   }
 
@@ -543,22 +487,6 @@ export class PreferencesSection {
   protected preview(choice: ThemeChoice): Record<string, string> {
     const [rail, card, ink, accent] = THEME_PREVIEWS[choice];
     return { '--p-rail': rail, '--p-card': card, '--p-ink': ink, '--p-accent': accent };
-  }
-
-  protected fullName(member: Member): string {
-    return [member.first_name, member.last_name].filter(Boolean).join(' ') || 'Sin nombre';
-  }
-
-  protected initials(member: Member): string {
-    return `${member.first_name?.[0] ?? ''}${member.last_name?.[0] ?? ''}`.toUpperCase() || '?';
-  }
-
-  protected shareLabel(permission: string): string {
-    return BUDGET_SHARE_LABELS[permission as BudgetPermission] ?? permission;
-  }
-
-  protected shareFor(userId: string): string {
-    return this.shares().find((share) => share.viewer_id === userId)?.permission ?? '';
   }
 
   protected async setTheme(choice: ThemeChoice): Promise<void> {
@@ -574,18 +502,5 @@ export class PreferencesSection {
       this.prefs.set(await this.api.updatePreferences(changes));
       if ('preview_features_enabled' in changes) await this.session.refresh();
     });
-  }
-
-  protected async share(member: Member, permission: '' | BudgetPermission): Promise<void> {
-    await this.feedback.run('Acceso a tu presupuesto actualizado', async () => {
-      await this.admin$.updateBudgetShare(member.id, permission || null);
-    });
-    await this.loadShares();
-  }
-
-  private async loadShares(): Promise<void> {
-    const [members, shares] = await Promise.all([this.api.members(), this.admin$.budgetShares()]);
-    this.members.set(members);
-    this.shares.set(shares);
   }
 }

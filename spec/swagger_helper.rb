@@ -172,9 +172,10 @@ RSpec.configure do |config|
                   last_name: { type: :string, nullable: true },
                   display_name: { type: :string },
                   initials: { type: :string },
+                  avatar_url: { type: :string, nullable: true, description: 'Profile picture (GET /api/v1/users/{id}/avatar, versioned) when the user has one; null shows the initials.' },
                   role: { type: :string, enum: %w[guest member admin super_admin] },
                   admin: { type: :boolean },
-                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'system', 'relay', 'ilos', 'grafito', 'papel', 'niebla', nil ] },
+                  theme: { type: :string, nullable: true, enum: [ 'light', 'dark', 'relay', 'ilos', 'grafito', 'laguna', 'duna', 'malva', nil ], description: 'Retired themes are served as their successor (system as light, papel as duna, niebla as laguna).' },
                   locale: { type: :string, nullable: true },
                   preview_features: { type: :boolean },
                   family_manager: { type: :boolean, description: 'Super admin who manages the other members\' accounts (Family section).' },
@@ -1130,7 +1131,7 @@ RSpec.configure do |config|
                 properties: {
                   name: { type: :string, description: 'Category name (required, unique within family)' },
                   color: { type: :string, description: 'Hex color code (e.g. #22c55e). Defaults to #6172F3 if omitted; subcategories inherit parent color.' },
-                  icon: { type: :string, description: 'Lucide icon name (e.g. "coffee"). Auto-suggested from the name when omitted.' },
+                  icon: { type: :string, description: 'Any Lucide icon name (e.g. "coffee", "shopping-basket"); unknown names return 422. Auto-suggested from the name when omitted.' },
                   parent_id: { type: :string, format: :uuid, nullable: true, description: 'Parent category ID. Must belong to the same family. Categories support up to 2 levels of nesting.' }
                 }
               }
@@ -1290,7 +1291,7 @@ RSpec.configure do |config|
               credential_name: { type: :string, nullable: true, description: 'Agent connection that proposed the changes' },
               operations_count: { type: :integer },
               applied_count: { type: :integer },
-              connection_unavailable: { type: :boolean, description: 'The proposing connection was revoked; approving will fail' },
+              connection_unavailable: { type: :boolean, description: 'The proposing connection is no longer available; approving applies the changes with the current permissions of the reviewer' },
               review_token: { type: :string, nullable: true, description: 'Pass to approve or reject. Expires after an hour and when the proposal changes.' },
               groups: {
                 type: :array,
@@ -1310,6 +1311,18 @@ RSpec.configure do |config|
                 }
               }
             }
+          },
+          PendingChangeDetail: {
+            allOf: [
+              { '$ref' => '#/components/schemas/PendingChange' },
+              {
+                type: :object,
+                properties: {
+                  failure_message: { type: :string, nullable: true, description: 'Why execution stopped, when the proposal failed' }
+                },
+                description: 'Each detail also carries `context`: date, amount, currency and account of the item, as labels.'
+              }
+            ]
           },
           MerchantImportResult: {
             type: :object,
@@ -1538,6 +1551,8 @@ RSpec.configure do |config|
               kind: { type: :string, description: 'Accounting kind, e.g. standard, funds_movement, investment_contribution or investment_value_adjustment' },
               native_operation: { type: :string, nullable: true, enum: [ 'valuation', 'contribution', 'withdrawal', 'transfer', nil ],
                                   description: 'Managed-portfolio operation with a deterministic name and read-only classification' },
+              investment_value_target: { type: :string, nullable: true,
+                                         description: 'Managed-portfolio valuation: the total portfolio value it records (decimal string); null for other transactions and historical adjustments' },
               shared_expense: { type: :boolean },
               excluded: { type: :boolean },
               editable_fields: { type: :array, items: { type: :string, enum: %w[name date amount category_id merchant_id tag_ids notes shared_expense] },

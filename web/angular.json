@@ -23,6 +23,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "{icon-nodes.json,tags.json,LICENSE}",
+                "input": "node_modules/lucide-static",
+                "output": "icons/lucide"
               }
             ],
             "styles": [

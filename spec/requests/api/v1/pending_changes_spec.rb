@@ -37,6 +37,29 @@ RSpec.describe 'API V1 Pending changes', type: :request do
     end
   end
 
+  path '/api/v1/pending_changes/{id}' do
+    parameter name: :id, in: :path, type: :string, required: true
+
+    get 'Show a proposal with its full change detail' do
+      tags 'Pending changes'
+      security [ { webSessionAuth: [] } ]
+      produces 'application/json'
+      description 'One proposal for review: each operation with its current and proposed values (read now, not a history), '                   'its context and the failure message when execution stopped. Relay web session only.'
+
+      response '200', 'proposal shown' do
+        schema '$ref' => '#/components/schemas/PendingChangeDetail'
+        let(:id) { change_set.id }
+        run_test!
+      end
+
+      response '404', 'proposal not found' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+        let(:id) { SecureRandom.uuid }
+        run_test!
+      end
+    end
+  end
+
   path '/api/v1/pending_changes/{id}/approve' do
     parameter name: :id, in: :path, type: :string, required: true
     let(:id) { change_set.id }

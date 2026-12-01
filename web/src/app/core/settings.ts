@@ -11,6 +11,11 @@ export interface FullPreferences {
   default_account_order: string;
   theme: ThemeChoice;
   preview_features_enabled: boolean;
+  /** Report sections in the user's order, shared with the classic reports (empty: default order). */
+  reports_section_order?: string[];
+  /** Home widgets in the user's order and the hidden ones (empty: defaults). */
+  home_section_order?: string[];
+  home_hidden_sections?: string[];
 }
 
 export interface FamilySettings {
@@ -126,13 +131,18 @@ export interface PendingChangeGroup {
   count: number;
   amount: string | null;
   states: Record<string, number>;
-  details: {
-    name: string | null;
-    operation: string;
-    state: string;
-    error: string | null;
-    changes: { field: string; before: unknown; after: unknown }[];
-  }[];
+  details: PendingChangeDetail[];
+}
+
+/** One item a proposal changes: current and proposed value per field (read now, not a history). */
+export interface PendingChangeDetail {
+  name: string | null;
+  operation: string;
+  state: string;
+  error: string | null;
+  changes: { field: string; before: unknown; after: unknown }[];
+  /** Only from GET /pending_changes/:id: date, amount, currency and account of the item. */
+  context?: unknown[];
 }
 
 export interface PendingChange {
@@ -145,6 +155,8 @@ export interface PendingChange {
   connection_unavailable: boolean;
   review_token: string | null;
   groups: PendingChangeGroup[];
+  /** Only from GET /pending_changes/:id: why execution stopped. */
+  failure_message?: string | null;
 }
 
 export interface Backup {
@@ -425,6 +437,11 @@ export class SettingsApi {
 
   async pendingChanges(): Promise<PendingChange[]> {
     return (await this.api.get<{ data: PendingChange[] }>('/pending_changes')).data;
+  }
+
+  /** One proposal with the full change detail (classic settings/pending_changes#show). */
+  pendingChange(id: string): Promise<PendingChange> {
+    return this.api.get(`/pending_changes/${encodeURIComponent(id)}`);
   }
 
   reviewPendingChange(id: string, decision: 'approve' | 'reject', reviewToken: string): Promise<PendingChange> {

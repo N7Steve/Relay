@@ -197,6 +197,31 @@ class Api::V1::CategoriesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "coffee", persisted.lucide_icon
   end
 
+  test "create accepts any Lucide library icon" do
+    post "/api/v1/categories",
+      params: { category: { name: "Verduras", color: "#22c55e", icon: "broccoli" } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :created
+    assert_equal "broccoli", JSON.parse(response.body)["icon"]
+  end
+
+  test "create and update reject icons outside the Lucide library" do
+    assert_no_difference -> { @user.family.categories.count } do
+      post "/api/v1/categories",
+        params: { category: { name: "Raro", color: "#22c55e", icon: "not-a-real-icon" } },
+        headers: api_headers(read_write_api_key)
+    end
+    assert_response :unprocessable_entity
+
+    patch "/api/v1/categories/#{@category.id}",
+      params: { category: { icon: "not-a-real-icon" } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :unprocessable_entity
+    assert_not_equal "not-a-real-icon", @category.reload.lucide_icon
+  end
+
   test "create auto-suggests icon when omitted" do
     post "/api/v1/categories",
       params: { category: { name: "Groceries Imported", color: "#407706" } },

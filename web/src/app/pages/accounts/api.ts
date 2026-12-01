@@ -59,6 +59,26 @@ export interface AccountWithDetails extends Account {
   details: AccountDetails;
 }
 
+/**
+ * get_managed_portfolio_performance: a managed portfolio's return over a window
+ * (Investment::RoboadvisorPerformance#summary). Decimal strings in the account currency.
+ */
+export interface PortfolioPerformance {
+  start_date: string;
+  end_date: string;
+  currency: string;
+  opening_value: string;
+  closing_value: string;
+  /** Deposits less withdrawals in the window. */
+  net_contributions: string;
+  /** Value change not explained by contributions: closing − opening − net contributions. */
+  profit_loss: string;
+  /** Fraction (0.05 = 5 %); null when there is no capital to measure it against. */
+  rate: string | null;
+  /** Cumulative profit_loss per day, starting at zero. */
+  series: { date: string; value: string }[];
+}
+
 /** A balance update (Valuation entry) from list_valuations. */
 export interface ValuationRow {
   id: string;
@@ -185,6 +205,11 @@ export class AccountsApi {
 
   updateManagedValue(accountId: string, amount: string, date: string): Promise<unknown> {
     return this.api.write('update_managed_portfolio_value', { account_id: accountId, amount, date });
+  }
+
+  /** Return of a managed portfolio since `startDate` (its whole history when omitted). */
+  performance(accountId: string, startDate?: string): Promise<PortfolioPerformance> {
+    return this.api.action('get_managed_portfolio_performance', { account_id: accountId, ...(startDate ? { start_date: startDate } : {}) });
   }
 
   // Holdings

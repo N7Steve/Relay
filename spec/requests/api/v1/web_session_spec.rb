@@ -13,7 +13,9 @@ RSpec.describe 'API V1 Web Session', type: :request do
       tags 'Web session'
       produces 'application/json'
       description 'Always answers 200. Returns the CSRF token for the session cookie and, when signed in ' \
-                  '(here or in classic Relay), the user and family. Responses are private and not cacheable.'
+                  '(here or in classic Relay), the user and family. Responses are private and not cacheable. ' \
+                  'user.avatar_url links the profile picture when there is one (null shows the initials); ' \
+                  'user.theme is always a current theme, retired ones are served as their successor.'
 
       response '200', 'session state' do
         schema '$ref' => '#/components/schemas/WebSession'

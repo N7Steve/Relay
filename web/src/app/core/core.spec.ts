@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { classicUrl } from './classic';
 import { type Account, groupAccounts } from './finance';
 import { Session, csrfInterceptor } from './session';
-import { THEME_CHOICES, THEME_LABELS, applyTheme, nextTheme, themeMode } from './theme';
+import { THEME_CHOICES, THEME_LABELS, applyTheme, nextTheme, normalizeTheme, themeMode } from './theme';
 
 function account(name: string, type: string, classification: 'asset' | 'liability'): Account {
   return {
@@ -58,35 +58,44 @@ describe('classicUrl', () => {
 describe('applyTheme', () => {
   it('maps the Relay palette onto the dark theme like the classic controller', () => {
     const root = document.createElement('html');
-    applyTheme(root, 'relay', false);
+    applyTheme(root, 'relay');
     expect(root.dataset['theme']).toBe('dark');
     expect(root.dataset['palette']).toBe('relay');
 
-    applyTheme(root, 'system', false);
+    applyTheme(root, 'light');
     expect(root.dataset['theme']).toBe('light');
     expect(root.dataset['palette']).toBeUndefined();
-
-    applyTheme(root, 'system', true);
-    expect(root.dataset['theme']).toBe('dark');
   });
 
-  it('layers the sober palettes on their base mode', () => {
+  it('layers the web palettes on their base mode', () => {
     const root = document.createElement('html');
-    for (const [choice, mode] of [['ilos', 'dark'], ['grafito', 'dark'], ['papel', 'light'], ['niebla', 'light']] as const) {
-      applyTheme(root, choice, choice === 'papel');
+    const modes = [['ilos', 'dark'], ['grafito', 'dark'], ['laguna', 'light'], ['duna', 'light'], ['malva', 'dark']] as const;
+    for (const [choice, mode] of modes) {
+      applyTheme(root, choice);
       expect([choice, root.dataset['theme'], root.dataset['palette']]).toEqual([choice, mode, choice]);
     }
 
-    applyTheme(root, 'dark', false);
+    applyTheme(root, 'dark');
     expect(root.dataset['theme']).toBe('dark');
     expect(root.dataset['palette']).toBeUndefined();
   });
 
   it('maps every choice to a base mode and label', () => {
-    expect(themeMode('niebla', true)).toBe('light');
-    expect(themeMode('ilos', false)).toBe('dark');
-    expect(themeMode('light', true)).toBe('light');
+    expect(themeMode('laguna')).toBe('light');
+    expect(themeMode('malva')).toBe('dark');
+    expect(themeMode('light')).toBe('light');
     for (const choice of THEME_CHOICES) expect(THEME_LABELS[choice]).toBeTruthy();
+  });
+
+  it('maps retired and missing themes to a current choice', () => {
+    expect(normalizeTheme('papel', true)).toBe('duna');
+    expect(normalizeTheme('niebla', true)).toBe('laguna');
+    expect(normalizeTheme('system', true)).toBe('dark');
+    expect(normalizeTheme('system', false)).toBe('light');
+    expect(normalizeTheme(null, false)).toBe('light');
+    expect(normalizeTheme('neon', true)).toBe('dark');
+    expect(normalizeTheme('malva', false)).toBe('malva');
+    expect(THEME_CHOICES).not.toContain('system' as never);
   });
 
   it('cycles through every theme and wraps around', () => {
@@ -99,7 +108,7 @@ describe('applyTheme', () => {
     expect(seen.size).toBe(THEME_CHOICES.length);
     expect(choice).toBe(THEME_CHOICES[0]);
     expect(nextTheme('relay')).toBe('ilos');
-    expect(nextTheme('system')).toBe('light');
+    expect(nextTheme('malva')).toBe('light');
   });
 });
 

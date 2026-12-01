@@ -44,6 +44,39 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @user.email, response.parsed_body.dig("user", "email")
   end
 
+  test "the session links the profile picture, or none so the initials show" do
+    @user.profile_image.purge if @user.profile_image.attached?
+    sign_in @user
+
+    get api_v1_web_session_url
+    assert_nil response.parsed_body.dig("user", "avatar_url")
+    assert_equal @user.initials, response.parsed_body.dig("user", "initials")
+
+    file_fixture("profile_image.png").open("rb") do |image|
+      @user.profile_image.attach(io: image, filename: "avatar.png", content_type: "image/png")
+    end
+
+    get api_v1_web_session_url
+    avatar_url = response.parsed_body.dig("user", "avatar_url")
+    assert_equal api_v1_user_avatar_path(@user, v: @user.profile_image.blob.created_at.to_i), avatar_url
+
+    get avatar_url
+    assert_response :success
+    assert_equal "image/webp", response.media_type
+  end
+
+  test "the session serves retired themes as their successor" do
+    User.where(id: @user.id).update_all([ "theme = ?", "niebla" ])
+    sign_in @user
+
+    get api_v1_web_session_url
+    assert_equal "laguna", response.parsed_body.dig("user", "theme")
+
+    post "/api/v1/actions/get_preferences", params: { arguments: {} }, as: :json
+    assert_response :success
+    assert_equal "laguna", response.parsed_body["theme"]
+  end
+
   test "wrong credentials are rejected without a session" do
     post api_v1_web_session_url, params: { email: @user.email, password: "wrong" }, as: :json
 
