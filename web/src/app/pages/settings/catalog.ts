@@ -1126,8 +1126,8 @@ type MerchantFilter = 'all' | 'used' | 'unused';
         @for (merchant of visible(); track merchant.id) {
           <article class="tile" [style.--mark]="tone(merchant)">
             <span class="mark" aria-hidden="true">
-              @if (merchant.logo_url && !broken().has(merchant.id)) {
-                <img [src]="merchant.logo_url" alt="" width="44" height="44" loading="lazy" (error)="markBroken(merchant.id)" />
+              @if (merchant.logo_url && !broken().has(merchant.logo_url) ? merchant.logo_url : null; as url) {
+                <img [src]="url" alt="" width="44" height="44" loading="lazy" (error)="markBroken(url)" />
               } @else {
                 {{ merchant.name.trim().charAt(0) }}
               }
@@ -1330,7 +1330,7 @@ export class MerchantsSection {
   });
 
   constructor() {
-    void this.load().finally(() => this.feedback.ready.set(true));
+    void this.feedback.load(() => this.load());
     void this.loadUsage();
   }
 
@@ -1350,8 +1350,8 @@ export class MerchantsSection {
     return formatMoney(cents, this.currency);
   }
 
-  protected markBroken(id: string): void {
-    this.broken.update((ids) => new Set(ids).add(id));
+  protected markBroken(url: string): void {
+    this.broken.update((urls) => new Set(urls).add(url));
   }
 
   protected openEditor(merchant: SettingsMerchant | null): void {
@@ -1392,6 +1392,7 @@ export class MerchantsSection {
         this.feedback.flash(updated.converted ? 'Comercio guardado como comercio del hogar' : 'Comercio guardado');
       }
       await this.load();
+      this.tx.revision.update((value) => value + 1);
     });
     if (ok) this.closeEditor();
   }
@@ -1458,12 +1459,9 @@ export class MerchantsSection {
   }
 
   private async load(): Promise<void> {
-    await this.feedback.run(null, async () => {
-      const merchants = await this.api.merchants();
-      this.merchants.set(sortByName(merchants));
-      // The transaction merchant picker reads the same list.
-      this.tx.merchants.set(this.merchants().map((merchant) => ({ id: merchant.id, name: merchant.name, logo_url: merchant.logo_url })));
-      this.loaded.set(true);
-    });
+    this.merchants.set(sortByName(await this.api.merchants()));
+    // The transaction merchant picker reads the same list.
+    this.tx.merchants.set(this.merchants().map((merchant) => ({ id: merchant.id, name: merchant.name, logo_url: merchant.logo_url })));
+    this.loaded.set(true);
   }
 }

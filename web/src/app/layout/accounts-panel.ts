@@ -125,7 +125,7 @@ export class AccountsPanel {
   protected readonly groups = computed(() => {
     const tab = this.tab();
     const accounts = (this.finance.accounts() ?? []).filter(
-      (account) => account.status !== 'disabled' && (tab === 'all' || account.classification === tab),
+      (account) => !account.archived && account.status !== 'disabled' && (tab === 'all' || account.classification === tab),
     );
     return groupAccounts(accounts);
   });

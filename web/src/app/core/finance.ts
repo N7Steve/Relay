@@ -33,6 +33,7 @@ export interface Account {
   subtype: string | null;
   subtype_label?: string;
   status: string;
+  archived?: boolean;
   institution_name: string | null;
   logo_url: string | null;
   capabilities: { read: boolean; annotate: boolean; write: boolean };
@@ -153,6 +154,14 @@ export class Finance {
       this.pending = null;
     });
     return this.pending;
+  }
+
+  async updateAccountLogo({ id, logo_url }: Pick<Account, 'id' | 'logo_url'>): Promise<void> {
+    // Apply the saved logo after any overview request that started before the upload.
+    await this.pending;
+    const update = (accounts: Account[]) => accounts.map((account) => (account.id === id ? { ...account, logo_url } : account));
+    this.accounts.update((accounts) => (accounts ? update(accounts) : accounts));
+    this.familyAccounts.update(update);
   }
 
   private async load(): Promise<void> {

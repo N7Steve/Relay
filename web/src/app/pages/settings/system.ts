@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { classicUrl } from '../../core/classic';
-import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPE_STYLE, Finance } from '../../core/finance';
+import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPE_STYLE, type Account, Finance } from '../../core/finance';
 import { formatMoney, minorUnits } from '../../core/format';
 import type { Paged } from '../../core/planning';
 import { toCents } from '../../core/planning';
@@ -199,8 +199,8 @@ const LOCAL_STYLES = `
             <div class="acc" [class.acc--muted]="account.status !== 'active' || account.archived">
               <div class="acc-row">
                 <span class="acc-logo" [class.acc-logo--img]="hasLogo(account)" [style.--tone]="style(account).color" aria-hidden="true">
-                  @if (hasLogo(account)) {
-                    <img [src]="account.logo_url" alt="" loading="lazy" (error)="logoFailed(account.id)" />
+                  @if (hasLogo(account) && account.logo_url; as url) {
+                    <img [src]="url" alt="" loading="lazy" (error)="logoFailed(url)" />
                   } @else {
                     {{ (account.institution_name || account.name).charAt(0) }}
                   }
@@ -291,7 +291,8 @@ const LOCAL_STYLES = `
       <relay-account-form animate.leave="motion-dialog-leave" (saved)="onCreated()" (closed)="creating.set(false)" />
     }
     @if (editing(); as account) {
-      <relay-account-form animate.leave="motion-dialog-leave" [accountId]="account.id" (saved)="onEdited()" (closed)="editing.set(null)" />
+      <relay-account-form animate.leave="motion-dialog-leave" [accountId]="account.id" (saved)="onEdited()"
+        (logoChanged)="updateLogo($event)" (closed)="editing.set(null)" />
     }
   `,
 })
@@ -306,7 +307,7 @@ export class AccountsSection {
   protected readonly loaded = signal(false);
   protected readonly ready = this.feedback.ready;
   protected readonly defaultId = signal('');
-  /** Accounts whose logo failed to load: they fall back to the initial. */
+  /** Failed image URLs fall back to the account initial. */
   private readonly brokenLogos = signal<ReadonlySet<string>>(new Set());
   /** Account whose ⋮ menu is open. */
   protected readonly menuFor = signal<string | null>(null);
@@ -371,11 +372,15 @@ export class AccountsSection {
   }
 
   protected hasLogo(account: ManagedAccount): boolean {
-    return !!account.logo_url && !this.brokenLogos().has(account.id);
+    return !!account.logo_url && !this.brokenLogos().has(account.logo_url);
   }
 
-  protected logoFailed(id: string): void {
-    this.brokenLogos.update((ids) => new Set([...ids, id]));
+  protected logoFailed(url: string): void {
+    this.brokenLogos.update((urls) => new Set(urls).add(url));
+  }
+
+  protected updateLogo({ id, logo_url }: Pick<Account, 'id' | 'logo_url'>): void {
+    this.accounts.update((accounts) => accounts.map((account) => (account.id === id ? { ...account, logo_url } : account)));
   }
 
   protected typeLabel(account: ManagedAccount): string {

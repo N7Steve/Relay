@@ -81,7 +81,7 @@ module Api::V1::WebSessionSupport
       image = user.profile_image
       return unless image.attached? && image.content_type.in?(Api::V1::LogosController::CONTENT_TYPES)
 
-      api_v1_user_avatar_path(user, v: image.blob.created_at.to_i)
+      api_v1_user_avatar_path(user, v: image.blob.id)
     end
 
     # Email links built for a request made from the Relay web app land in the

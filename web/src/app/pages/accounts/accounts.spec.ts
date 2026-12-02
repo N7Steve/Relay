@@ -1,5 +1,11 @@
+import { TestBed } from '@angular/core/testing';
+import { Api } from '../../core/api';
+import { Finance } from '../../core/finance';
+import { SettingsApi } from '../../core/settings';
 import { accountTabs, hasBalanceMenu } from '../account-detail';
-import type { AccountWithDetails } from './api';
+import { SettingsAdminApi } from '../settings/admin-api';
+import { AccountFormDialog } from './account-form';
+import { AccountsApi, type AccountWithDetails } from './api';
 import { holdingReturn, percent } from './holdings';
 import { accountPayload, accountableType, centsToInput, draftFrom, emptyDraft, signedAmount, subtypeOptions } from './options';
 import { activityLabel, securityId, type TradeDraft, tradePayload } from './trades';
@@ -48,6 +54,66 @@ function account(overrides: Partial<AccountWithDetails> = {}): AccountWithDetail
     ...overrides,
   };
 }
+
+describe('account logo editing', () => {
+  beforeEach(() => {
+    // jsdom does not implement the native dialog method.
+    if (!HTMLDialogElement.prototype.showModal) {
+      Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { value: vi.fn(), configurable: true });
+    }
+  });
+
+  afterEach(() => {
+    if (vi.isMockFunction(HTMLDialogElement.prototype.showModal)) Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  });
+
+  it('updates the form and shared account data when an image is uploaded or removed', async () => {
+    const original = account({ logo_url: '/original.png' });
+    const updated = account({ logo_url: '/custom.png', details: details({ custom_logo: true }) });
+    const api = {
+      details: vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(updated).mockResolvedValueOnce(original),
+      setLogo: vi.fn().mockResolvedValue(undefined),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: Api, useValue: {} },
+        { provide: AccountsApi, useValue: api },
+        { provide: SettingsApi, useValue: { family: async () => ({ currency: 'EUR' }) } },
+        { provide: SettingsAdminApi, useValue: { upload: async () => 'upload-token' } },
+      ],
+    });
+    const finance = TestBed.inject(Finance);
+    finance.accounts.set([original]);
+    const fixture = TestBed.createComponent(AccountFormDialog);
+    fixture.componentRef.setInput('accountId', original.id);
+    fixture.detectChanges();
+
+    const form: HTMLElement = fixture.nativeElement;
+    const logo = () => form.querySelector('relay-account-logo img');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(logo()?.getAttribute('src')).toBe(original.logo_url);
+    });
+    logo()!.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(logo()).toBeNull();
+
+    const input = form.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(['image'], 'custom.png', { type: 'image/png' })] });
+    input.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(logo()?.getAttribute('src')).toBe(updated.logo_url);
+    });
+
+    expect(api.setLogo).toHaveBeenLastCalledWith(original.id, 'upload-token');
+    expect(finance.accounts()?.[0].logo_url).toBe(updated.logo_url);
+
+    form.querySelector<HTMLButtonElement>('.logo-row button')!.click();
+    await vi.waitFor(() => expect(finance.accounts()?.[0].logo_url).toBe(original.logo_url));
+    expect(api.setLogo).toHaveBeenLastCalledWith(original.id, null);
+  });
+});
 
 describe('account form payloads', () => {
   it('maps web account types to the Rails classes', () => {

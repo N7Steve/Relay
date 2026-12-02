@@ -1,7 +1,9 @@
 import { Component, type OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Finance } from '../../core/finance';
 import { isoDate } from '../../core/format';
 import { SettingsApi } from '../../core/settings';
+import { AccountLogo } from '../../shared/account-logo';
 import { Icon } from '../../shared/icon';
 import { SettingsAdminApi } from '../settings/admin-api';
 import { CatalogDialog } from '../settings/catalog-dialog';
@@ -43,7 +45,7 @@ const BALANCE_LABELS: Record<string, string> = {
  */
 @Component({
   selector: 'relay-account-form',
-  imports: [FormsModule, Icon, CatalogDialog, Callout],
+  imports: [FormsModule, Icon, AccountLogo, CatalogDialog, Callout],
   styles: `
     .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
     .type { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 0; border-radius: 12px; text-align: left; font: inherit;
@@ -348,9 +350,12 @@ const BALANCE_LABELS: Record<string, string> = {
             <div class="switch-line">
               <span><strong>Logo propio</strong><small class="hint">{{ account()?.details?.custom_logo ? 'Usa la imagen que subiste.' : 'Se usa el logo de la entidad.' }}</small></span>
               <span class="logo-row">
+                @if (account(); as current) {
+                  <relay-account-logo [account]="current" />
+                }
                 <label class="button button--secondary button--small">
                   <relay-icon name="upload" />Subir imagen
-                  <input class="file-input" type="file" accept="image/png,image/jpeg,image/webp" (change)="uploadLogo($event)" />
+                  <input class="file-input" type="file" accept="image/png,image/jpeg,image/webp" [disabled]="feedback.busy()" (change)="uploadLogo($event)" />
                 </label>
                 @if (account()?.details?.custom_logo) {
                   <button type="button" class="button button--secondary button--small" [disabled]="feedback.busy()" (click)="removeLogo()">Quitar</button>
@@ -379,6 +384,7 @@ const BALANCE_LABELS: Record<string, string> = {
 })
 export class AccountFormDialog implements OnInit {
   private readonly api = inject(AccountsApi);
+  private readonly finance = inject(Finance);
   private readonly admin = inject(SettingsAdminApi);
   private readonly settings = inject(SettingsApi);
   /** Account id to edit; empty to create one. */
@@ -386,6 +392,7 @@ export class AccountFormDialog implements OnInit {
   /** Type to create, skipping the picker. */
   readonly presetType = input<AccountableType | null>(null, { alias: 'type' });
   readonly saved = output<string>();
+  readonly logoChanged = output<Pick<AccountWithDetails, 'id' | 'logo_url'>>();
   readonly closed = output<void>();
   protected readonly feedback = new Feedback();
   protected readonly today = isoDate(new Date());
@@ -473,13 +480,14 @@ export class AccountFormDialog implements OnInit {
   }
 
   protected async uploadLogo(event: Event): Promise<void> {
-    const file = (event.target as HTMLInputElement).files?.[0];
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
     const id = this.accountId();
     if (!file || !id) return;
     await this.feedback.run(null, async () => {
       const token = await this.admin.upload(file);
-      await this.api.setLogo(id, token);
-      this.account.set(await this.api.details(id));
+      await this.setLogo(id, token);
     });
   }
 
@@ -487,9 +495,16 @@ export class AccountFormDialog implements OnInit {
     const id = this.accountId();
     if (!id) return;
     await this.feedback.run(null, async () => {
-      await this.api.setLogo(id, null);
-      this.account.set(await this.api.details(id));
+      await this.setLogo(id, null);
     });
+  }
+
+  private async setLogo(id: string, token: string | null): Promise<void> {
+    await this.api.setLogo(id, token);
+    const account = await this.api.details(id);
+    this.account.set(account);
+    await this.finance.updateAccountLogo(account);
+    this.logoChanged.emit(account);
   }
 
   private async start(): Promise<void> {

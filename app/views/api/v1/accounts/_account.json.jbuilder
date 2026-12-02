@@ -15,6 +15,7 @@ json.account_type account.accountable_type&.underscore
 json.subtype account.subtype
 json.subtype_label account.short_subtype_label
 json.status account.status
+json.archived account.archived
 # Shared household account (members split its expenses; see get_household_report).
 json.household account.household?
 # Part of the balance that counts in the requesting user's net worth: their

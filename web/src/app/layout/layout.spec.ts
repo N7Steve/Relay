@@ -1,6 +1,11 @@
-import { type Account, type AccountGroup, groupTotal } from '../core/finance';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { type Account, type AccountGroup, Finance, groupTotal } from '../core/finance';
+import { Session } from '../core/session';
 import { rangeStart, trendTone } from '../pages/account-detail';
 import { sparklinePath } from '../shared/sparkline';
+import { AccountsPanel } from './accounts-panel';
 
 function account(id: string, cents: number, extra: Partial<Account> = {}): Account {
   return {
@@ -19,6 +24,31 @@ function account(id: string, cents: number, extra: Partial<Account> = {}): Accou
     ...extra,
   };
 }
+
+describe('AccountsPanel', () => {
+  it('updates account links and group totals when an account is archived', () => {
+    const active = account('active-account', 500);
+    const archived = account('archived-account', 1500);
+    const accounts = signal([active, archived]);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: Finance, useValue: { accounts, familyAccounts: signal([]) } },
+        { provide: Session, useValue: { family: signal(null) } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AccountsPanel);
+    const panel: HTMLElement = fixture.nativeElement;
+    fixture.detectChanges();
+    expect(panel.querySelectorAll('.side-account')).toHaveLength(2);
+
+    accounts.set([active, { ...archived, archived: true }]);
+    fixture.detectChanges();
+    expect(panel.querySelectorAll('.side-account')).toHaveLength(1);
+    expect(panel.querySelector('.side-account-name')?.textContent).toContain(active.name);
+    expect(panel.querySelector('.disclosure-total')?.textContent).toContain('5,00');
+  });
+});
 
 describe('groupTotal', () => {
   it('leaves out accounts excluded from net worth and other currencies, like the classic sidebar', () => {

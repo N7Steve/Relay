@@ -238,8 +238,8 @@ export class MerchantPicker {
   selector: 'relay-merchant-mark',
   host: { class: 'merchant-mark', '[style.--pill]': 'tone()' },
   template: `
-    @if (logo() && !failed()) {
-      <img [src]="logo()" alt="" loading="lazy" (error)="failed.set(true)" />
+    @if (shown(); as url) {
+      <img [src]="url" alt="" loading="lazy" (error)="failed.set(url)" />
     } @else {
       <span>{{ name().charAt(0) }}</span>
     }
@@ -248,6 +248,10 @@ export class MerchantPicker {
 export class MerchantMark {
   readonly name = input.required<string>();
   readonly logo = input<string | null>(null);
-  protected readonly failed = signal(false);
+  protected readonly failed = signal<string | null>(null);
+  protected readonly shown = computed(() => {
+    const url = this.logo();
+    return url !== this.failed() ? url : null;
+  });
   protected readonly tone = computed(() => merchantTone(this.name()));
 }

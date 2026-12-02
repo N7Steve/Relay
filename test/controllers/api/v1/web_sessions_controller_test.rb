@@ -46,6 +46,7 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the session links the profile picture, or none so the initials show" do
+    freeze_time
     @user.profile_image.purge if @user.profile_image.attached?
     sign_in @user
 
@@ -59,11 +60,21 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
 
     get api_v1_web_session_url
     avatar_url = response.parsed_body.dig("user", "avatar_url")
-    assert_equal api_v1_user_avatar_path(@user, v: @user.profile_image.blob.created_at.to_i), avatar_url
+    assert_equal api_v1_user_avatar_path(@user, v: @user.profile_image.blob.id), avatar_url
 
     get avatar_url
     assert_response :success
     assert_equal "image/webp", response.media_type
+
+    file_fixture("profile_image.png").open("rb") do |image|
+      @user.profile_image.attach(io: image, filename: "replacement.png", content_type: "image/png")
+    end
+
+    get api_v1_web_session_url
+    assert_response :success
+    replacement_url = response.parsed_body.dig("user", "avatar_url")
+    assert_equal api_v1_user_avatar_path(@user, v: @user.profile_image.blob.id), replacement_url
+    refute_equal avatar_url, replacement_url
   end
 
   test "the session serves retired themes as their successor" do

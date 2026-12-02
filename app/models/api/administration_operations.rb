@@ -337,7 +337,7 @@ module Api::AdministrationOperations
       image = member.profile_image
       return unless image.attached? && image.content_type.in?(Api::V1::LogosController::CONTENT_TYPES)
 
-      Rails.application.routes.url_helpers.api_v1_user_avatar_path(member, v: image.blob.created_at.to_i)
+      Rails.application.routes.url_helpers.api_v1_user_avatar_path(member, v: image.blob.id)
     end
 
     def authorize_administration_arguments!(name, args)

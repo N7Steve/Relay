@@ -96,7 +96,7 @@ class Api::V1::AdministrationOperationsTest < ActionDispatch::IntegrationTest
     assert_response :success, response.body
     rows = response.parsed_body["data"].index_by { |row| row["id"] }
     avatar_url = rows.dig(member.id, "avatar_url")
-    assert_equal api_v1_user_avatar_path(member, v: member.reload.profile_image.blob.created_at.to_i), avatar_url
+    assert_equal api_v1_user_avatar_path(member, v: member.reload.profile_image.blob.id), avatar_url
     assert_nil rows.dig(@user.id, "avatar_url")
     assert_not response.body.include?(member.email)
 

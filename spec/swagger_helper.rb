@@ -285,6 +285,7 @@ RSpec.configure do |config|
               subtype: { type: :string, nullable: true },
               capabilities: { '$ref' => '#/components/schemas/AccountCapabilities' },
               status: { type: :string, enum: %w[active draft disabled pending_deletion] },
+              archived: { type: :boolean, description: 'Hidden from account navigation when true' },
               household: { type: :boolean, description: 'Shared household account whose expenses members split' },
               finance_share: { type: :number, description: "Part of the balance in the requesting user's net worth: their weight in a household account they belong to, 1 otherwise" },
               shared: { type: :boolean, description: 'Shared with other family members' },

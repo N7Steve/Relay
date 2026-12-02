@@ -519,6 +519,9 @@ components:
           - draft
           - disabled
           - pending_deletion
+        archived:
+          type: boolean
+          description: Hidden from account navigation when true
         household:
           type: boolean
           description: Shared household account whose expenses members split
@@ -11589,9 +11592,10 @@ paths:
   "/api/v1/accounts":
     get:
       summary: List accounts
-      description: Effective read, annotate and write capabilities are included per
-        account. Token write scope never grants account access. The logo URL is included
-        when the account has an available bank or custom logo.
+      description: Effective read, annotate and write capabilities and the archived
+        flag are included per account. Token write scope never grants account access.
+        The logo URL is included when the account has an available bank or custom
+        logo.
       tags:
       - Accounts
       security:
@@ -34076,9 +34080,9 @@ paths:
       - Web session
       description: Always answers 200. Returns the CSRF token for the session cookie
         and, when signed in (here or in classic Relay), the user and family. Responses
-        are private and not cacheable. user.avatar_url links the profile picture when
-        there is one (null shows the initials); user.theme is always a current theme,
-        retired ones are served as their successor.
+        are private and not cacheable. user.avatar_url changes with each uploaded
+        profile picture (null shows the initials); user.theme is always a current
+        theme, retired ones are served as their successor.
       responses:
         '200':
           description: session state

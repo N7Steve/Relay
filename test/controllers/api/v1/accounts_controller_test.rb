@@ -97,9 +97,15 @@ class Api::V1::AccountsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "describes accounts for the web sidebar and adds sparklines on request" do
+    archived = accounts(:depository)
+    archived.update!(archived: true)
+
     get "/api/v1/accounts", params: { per_page: 100 }, headers: api_headers(@api_key)
     assert_response :success
-    account = response.parsed_body["accounts"].first
+    listed = response.parsed_body["accounts"]
+    assert_equal true, listed.find { |account| account["id"] == archived.id }.fetch("archived")
+    account = listed.find { |account| account["id"] != archived.id }
+    assert_equal false, account["archived"]
     assert account.key?("subtype_label")
     assert_includes [ true, false ], account["shared"]
     assert_includes [ true, false ], account["excluded_from_net_worth"]
