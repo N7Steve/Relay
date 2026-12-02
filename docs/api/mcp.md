@@ -27,9 +27,9 @@ MCP indica consultarlas antes de preparar cambios. Esto cubre los clientes
 contexto original y su catálogo compartido, sin las instrucciones MCP.
 
 Cada usuario puede añadir o borrar sus **Instrucciones personalizadas** en
-**Ajustes → Preferencias → MCP**. Relay añade ese texto a las instrucciones
-de la instalación en `initialize` y `get_context` para los clientes MCP
-autenticados como ese usuario. `get_context` devuelve la versión guardada en
+**Ajustes → Preferencias → MCP**, en Relay web o en el clásico. Relay añade
+ese texto a las instrucciones de la instalación en `initialize` y `get_context`
+para los clientes MCP autenticados como ese usuario. `get_context` devuelve la versión guardada en
 cada consulta. Si el cliente usa solo `initialize`, debe reconectarse para
 recibir los cambios.
 

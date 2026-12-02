@@ -85,9 +85,11 @@ export function cleanCode(value: string): string {
     SECTION_STYLES,
     `
       :host { gap: 16px; }
-      .panel { display: flex; flex-direction: column; gap: 12px; margin: 0 16px 14px 62px; padding: 14px; border-radius: 12px;
+      /* Not ".panel": that global class is the shell's accounts panel, hidden
+         (opacity 0, fixed off-screen on narrow screens) together with it. */
+      .access-step { display: flex; flex-direction: column; gap: 12px; margin: 0 16px 14px 62px; padding: 14px; border-radius: 12px;
         background-color: var(--color-surface-inset); animation: reveal 160ms ease-out; }
-      @media (max-width: 640px) { .panel { margin-left: 16px; } }
+      @media (max-width: 640px) { .access-step { margin-left: 16px; } }
       .qr-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
       @media (max-width: 640px) { .qr-grid { grid-template-columns: minmax(0, 1fr); } }
       .qr { width: 184px; height: 184px; padding: 8px; border-radius: 12px; background-color: var(--color-white); }
@@ -125,7 +127,7 @@ export function cleanCode(value: string): string {
           </span>
         </div>
         @if (changingPassword()) {
-          <form class="panel motion-expand" animate.leave="motion-collapse" (ngSubmit)="savePassword()">
+          <form class="access-step motion-expand" animate.leave="motion-collapse" (ngSubmit)="savePassword()">
             <div class="fields">
               @if (state()?.has_password !== false) {
                 <label class="form-field wide">
@@ -171,7 +173,7 @@ export function cleanCode(value: string): string {
           </span>
         </div>
         @if (enrolment(); as current) {
-          <div class="panel">
+          <div class="access-step">
             @if (current.step === 'scan') {
               <div class="qr-grid">
                 <img class="qr" [src]="current.qr" alt="Código QR para la app de autenticación" width="184" height="184" />

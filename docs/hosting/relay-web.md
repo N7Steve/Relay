@@ -62,6 +62,9 @@ port, so signing in or out on 3002 or 3003 applies to both.
   with CSRF and Rack::Attack limits on every pre-login write. The web pages
   use the classic paths (`/registration/new`, `/password_reset/new|edit`,
   `/invitations/:token/accept`), so emailed links work on either port.
+- Custom MCP instructions (`/api/v1/mcp_instructions`, Ajustes · Preferencias ·
+  MCP) are read and saved only with the browser session: API keys and OAuth
+  tokens, the agents those instructions steer, get 403.
 - SSO and passkeys stay in deprecated classic Relay (3003) for now; after
   signing in there, the web app is already signed in.
 

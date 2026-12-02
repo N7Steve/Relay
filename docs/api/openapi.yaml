@@ -3253,9 +3253,9 @@ components:
             - import_protected
             - forecast_behavior
           description: Fields the caller may change on this movement, considering
-            account access, splits, paired transfers, native portfolio operations and
-            locks (excluded, import_protected and forecast_behavior are set with the
-            update_transaction action)
+            account access, splits, paired transfers, native portfolio operations
+            and locks (excluded, import_protected and forecast_behavior are set with
+            the update_transaction action)
         deletable:
           type: boolean
           description: Whether the caller may delete it; a loan's or Agenda's movement
@@ -9939,6 +9939,10 @@ components:
           - nebulosa
         preview_features_enabled:
           type: boolean
+        shared_expenses_enabled:
+          type: boolean
+          description: 'Show shared expenses (report cards, forms, badges). Display
+            only: shared_expense marks are kept.'
         reports_section_order:
           type: array
           maxItems: 40
@@ -15917,12 +15921,12 @@ paths:
         required: true
   "/api/v1/actions/get_spending_trend":
     post:
-      summary: Cumulative daily spending of a period (at most 92 days) against
-        the previous month at the same day count, plus average, the average
-        cumulative spending of the last 12 months on the period's days (the
-        period moved back by whole months, 12 windows ending before it starts;
-        average_periods counts the windows with history, null average without
-        any). Uses authenticated account permissions and Relay financial rules.
+      summary: Cumulative daily spending of a period (at most 92 days) against the
+        previous month at the same day count, plus average, the average cumulative
+        spending of the last 12 months on the period's days (the period moved back
+        by whole months, 12 windows ending before it starts; average_periods counts
+        the windows with history, null average without any). Uses authenticated account
+        permissions and Relay financial rules.
       tags:
       - Daily operations
       security:
@@ -27435,16 +27439,15 @@ paths:
         to, the members'' combined wealth (assets, liabilities, net, in the family
         currency) with its net history up to today (from history_start_date, default
         one year ago, and never before the first recorded balance, so an early date
-        returns all of it), each member''s lifetime position in the selected
-        account''s common fund (default account: the first deposit account; contributed,
-        contributed_common, contributed_specific, withdrawn, shortfall = common contributions
-        still missing to match the member who put in most by weight, ahead = how far
-        that member leads the next one), contribution_months (each member''s common
-        contributions per month in the account currency for the twelve months up to
-        end_date or since the first contribution: [{ month, members: { user_id: amount
-        } }]), and that account''s adjustments and expenses in the period. portfolio,
-        history, lifetime or contribution_months are null when an exchange rate is
-        missing.'
+        returns all of it), each member''s lifetime position in the selected account''s
+        common fund (default account: the first deposit account; contributed, contributed_common,
+        contributed_specific, withdrawn, shortfall = common contributions still missing
+        to match the member who put in most by weight, ahead = how far that member
+        leads the next one), contribution_months (each member''s common contributions
+        per month in the account currency for the twelve months up to end_date or
+        since the first contribution: [{ month, members: { user_id: amount } }]),
+        and that account''s adjustments and expenses in the period. portfolio, history,
+        lifetime or contribution_months are null when an exchange rate is missing.'
       tags:
       - Daily operations
       security:
@@ -31254,6 +31257,80 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/mcp_instructions":
+    get:
+      summary: Show the custom MCP instructions
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: 'Text Relay appends to the installation''s MCP instructions for
+        the signed-in user. Relay web session only: API keys and OAuth tokens cannot
+        read or change it.'
+      responses:
+        '200':
+          description: custom instructions
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - instructions
+                - max_length
+                properties:
+                  instructions:
+                    type: string
+                    nullable: true
+                    description: Custom instructions appended for this user's MCP
+                      clients
+                  max_length:
+                    type: integer
+                    description: Maximum number of characters
+    patch:
+      summary: Update the custom MCP instructions
+      tags:
+      - Account security
+      security:
+      - webSessionAuth: []
+      description: Saves the text trimmed; a blank one removes the instructions. Relay
+        web session only.
+      parameters: []
+      responses:
+        '200':
+          description: instructions saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - instructions
+                - max_length
+                properties:
+                  instructions:
+                    type: string
+                    nullable: true
+                    description: Custom instructions appended for this user's MCP
+                      clients
+                  max_length:
+                    type: integer
+                    description: Maximum number of characters
+        '422':
+          description: text over the limit
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - instructions
+              properties:
+                instructions:
+                  type: string
+        required: true
   "/api/v1/merchants":
     get:
       summary: List merchants

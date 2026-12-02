@@ -397,7 +397,13 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
   nebulosa: ['#0c0919', '#151029', '#eceaf8', 'linear-gradient(135deg, #a5b4fc, #f0abfc)'],
 };
 
-/** Preferences: theme, defaults and interface (classic Preferencias + Apariencia). */
+/** Custom MCP instructions (GET/PATCH /api/v1/mcp_instructions, Relay web session only). */
+interface McpInstructions {
+  instructions: string | null;
+  max_length: number;
+}
+
+/** Preferences: theme, defaults, interface and MCP instructions (classic Preferencias + Apariencia). */
 @Component({
   selector: 'relay-settings-preferences',
   host: { '[class.is-loading]': '!ready()' },
@@ -425,6 +431,10 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
       .preview i:last-child::after { left: 8px; right: 35%; top: 10px; height: 6px; background-color: currentColor; opacity: 0.3; }
       .preview i:last-child::before { right: 8px; bottom: 9px; width: 24px; height: 9px; background: var(--p-accent); }
       .inline-select { width: auto; min-width: 150px; padding: 6px 8px; font-size: 13px; }
+      .mcp-form { display: flex; flex-direction: column; gap: 12px; }
+      .mcp-form textarea { min-height: 132px; line-height: 1.5; }
+      .mcp-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      .mcp-foot small { flex: 1 1 320px; color: var(--text-secondary); font-size: 12.5px; }
     `,
   ],
   template: `
@@ -548,12 +558,34 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
           </div>
         </div>
       </section>
+      @if (mcp(); as limits) {
+        <p class="group-label">Asistentes</p>
+        <section class="card">
+          <relay-card-head icon="bot" tone="indigo" title="MCP"
+            subtitle="Explica a los agentes conectados a tu usuario cómo gestionas tus cuentas y cómo concilias los movimientos." [divided]="true" />
+          <form class="mcp-form" (ngSubmit)="saveInstructions()">
+            <label class="form-field">
+              <span class="form-field__label">Instrucciones personalizadas</span>
+              <textarea class="form-field__input" name="instructions" rows="6" [maxlength]="limits.max_length" [(ngModel)]="instructions"
+                placeholder="Si una transferencia indica «Parte del alquiler», comprueba si es un reembolso de un gasto compartido antes de clasificarla como ingreso."></textarea>
+            </label>
+            <div class="mcp-foot">
+              <small>{{ instructions.length }} / {{ limits.max_length }} caracteres. Deja el campo vacío para eliminar tus instrucciones.
+                Los clientes que solo leen las instrucciones al conectarse deben reconectarse para ver los cambios.</small>
+              <button type="submit" class="button button--primary" [disabled]="feedback.busy() || instructions === (limits.instructions ?? '')">
+                <relay-icon name="check" />Guardar instrucciones
+              </button>
+            </div>
+          </form>
+        </section>
+      }
       <relay-callout kind="info" icon="globe">Zona horaria, formato de fecha, país e inicio de mes son comunes a todo el hogar: están en <strong>Hogar · General</strong>.</relay-callout>
     }
   `,
 })
 export class PreferencesSection {
   private readonly api = inject(SettingsApi);
+  private readonly http = inject(Api);
   private readonly session = inject(Session);
   private readonly theme = inject(Theme);
   protected readonly feedback = new Feedback();
@@ -564,11 +596,28 @@ export class PreferencesSection {
   protected readonly compactRail = inject(LayoutPrefs).compactRail;
   protected readonly periods = PERIOD_OPTIONS;
   protected readonly orders = ACCOUNT_ORDER_OPTIONS;
+  /** Saved instructions and limit; `instructions` is the draft being typed. */
+  protected readonly mcp = signal<McpInstructions | null>(null);
+  protected instructions = '';
 
   constructor() {
     void this.feedback.load(async () => {
-      this.prefs.set(await this.api.preferences());
+      const [prefs, mcp] = await Promise.all([this.api.preferences(), this.http.get<McpInstructions>('/mcp_instructions')]);
+      this.prefs.set(prefs);
+      this.setMcp(mcp);
     });
+  }
+
+  protected async saveInstructions(): Promise<void> {
+    const text = this.instructions.trim();
+    await this.feedback.run(text ? 'Instrucciones MCP guardadas' : 'Instrucciones MCP eliminadas', async () => {
+      this.setMcp(await this.http.patch<McpInstructions>('/mcp_instructions', { instructions: text }));
+    });
+  }
+
+  private setMcp(mcp: McpInstructions): void {
+    this.mcp.set(mcp);
+    this.instructions = mcp.instructions ?? '';
   }
 
   protected themeLabel(choice: ThemeChoice): string {

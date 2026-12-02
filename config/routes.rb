@@ -470,6 +470,7 @@ Rails.application.routes.draw do
       resource :email_change, only: %i[show create] do
         post :resend
       end
+      resource :mcp_instructions, only: %i[show update]
       resources :family_members, only: :destroy
 
       # Android build bundled with this server image
