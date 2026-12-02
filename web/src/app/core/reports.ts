@@ -163,11 +163,14 @@ export interface SankeyLink {
 
 export interface CashFlow {
   currency: string;
-  income: string;
-  spending: string;
-  net_savings: string;
-  savings_rate: string | null;
-  sankey?: { nodes: SankeyNode[]; links: SankeyLink[] };
+  period: { start_date: string; end_date: string };
+  sankey: {
+    income: string;
+    spending: string;
+    net_savings: string;
+    nodes: SankeyNode[];
+    links: SankeyLink[];
+  };
 }
 
 export interface TrendPoint {
@@ -325,8 +328,8 @@ export class Reports {
     return this.api.action('get_activity_report', this.range(period));
   }
 
-  cashFlow(month: Date): Promise<CashFlow> {
-    return this.api.action('get_cash_flow', { month: isoDate(new Date(month.getFullYear(), month.getMonth(), 1)), include_sankey: true });
+  cashFlow(through: Date, startDay: number): Promise<CashFlow> {
+    return this.api.get('/cash_flow', { view: 'sankey', ...this.range({ start: customMonthStart(through, startDay), end: through }) });
   }
 
   spendingTrend(period: ReportPeriod): Promise<SpendingTrend> {

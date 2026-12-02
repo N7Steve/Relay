@@ -1,7 +1,9 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { changeLabel } from '../pages/reports';
 import { TestBed } from '@angular/core/testing';
 import { ReportSpendingTrend, spreadLabels } from '../shared/report-charts';
-import { cumulativePaths, periodDays, periodFor, periodLabel, sankeyLayout, shiftPeriod } from './reports';
+import { Reports, cumulativePaths, periodDays, periodFor, periodLabel, sankeyLayout, shiftPeriod } from './reports';
 
 describe('report periods', () => {
   const today = new Date(2026, 10, 30);
@@ -35,6 +37,24 @@ describe('report periods', () => {
     expect(changeLabel('12.34')).toBe('+12,3 %');
     expect(changeLabel('-5')).toBe('−5 %');
     expect(changeLabel(null)).toBeNull();
+  });
+});
+
+describe('cash flow report', () => {
+  it.each([
+    [25, new Date(2026, 11, 2), '2026-11-25', '2026-12-02'],
+    [25, new Date(2026, 11, 24), '2026-11-25', '2026-12-24'],
+    [25, new Date(2026, 11, 25), '2026-12-25', '2026-12-25'],
+    [1, new Date(2026, 11, 2), '2026-12-01', '2026-12-02'],
+  ])('requests the month starting on day %i through %s', async (startDay, through, start, end) => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const pending = TestBed.inject(Reports).cashFlow(through, startDay);
+    const request = http.expectOne({ method: 'GET', url: `/api/v1/cash_flow?view=sankey&start_date=${start}&end_date=${end}` });
+    const period = { start_date: start, end_date: end };
+    request.flush({ currency: 'EUR', period, sankey: { income: '100', spending: '25', net_savings: '75', nodes: [], links: [] } });
+    expect(await pending).toMatchObject({ period, sankey: { spending: '25' } });
+    http.verify();
   });
 });
 

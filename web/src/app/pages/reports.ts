@@ -126,7 +126,7 @@ interface MyHousehold {
     }
 
     <!-- ── Resumen ─────────────────────────────────────────── -->
-    <div class="report-kpis">
+    <div class="report-kpis" [class.report-kpis--without-shared]="!sharedExpenses()">
       @if (activity(); as data) {
         <section class="report-kpi" style="--tone: var(--amount-in)">
           <p class="report-kpi-label"><span class="report-kpi-icon"><relay-icon name="trending-up" /></span>Ingresos</p>
@@ -153,7 +153,7 @@ interface MyHousehold {
           <p class="report-kpi-value privacy-sensitive" [class.amount--income]="Number(data.net_savings.amount) > 0"
             [class.amount--debt]="Number(data.net_savings.amount) < 0">{{ amount(data.net_savings.amount, data.currency) }}</p>
           <p class="report-kpi-foot">
-            <span class="delta-chip" title="Tasa de ahorro sobre los ingresos">{{ savingsRate(data) }}</span>
+            <span class="delta-chip" title="Tasa de ahorro sobre los ingresos">{{ savingsRate(data.current.income.amount, data.net_savings.amount) }}</span>
             <span class="muted privacy-sensitive">{{ sharedExpenses() && adjusted(data) ? 'Ajustado ' + amount(data.adjusted_savings.amount, data.currency) : 'Anterior ' + previousSavings(data) }}</span>
           </p>
         </section>
@@ -215,20 +215,21 @@ interface MyHousehold {
     <!-- ── Flujo de caja ───────────────────────────────────── -->
     <ng-template #flowSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'flow', icon: 'waves', tone: 'var(--color-blue-500)', title: 'Flujo de caja', subtitle: cashFlowMonth() }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'flow', icon: 'waves', tone: 'var(--color-blue-500)', title: 'Flujo de caja', subtitle: cashFlowPeriodLabel() }" />
       @if (sections.isOpen('flow')) {
         @if (cashFlow(); as flow) {
+          @let totals = flow.sankey;
           <div class="mini-totals">
-            <div><span>Entradas</span><strong class="amount--income privacy-sensitive">{{ amount(flow.income, flow.currency) }}</strong></div>
-            <div><span>Salidas</span><strong class="amount--debt privacy-sensitive">{{ amount(flow.spending, flow.currency) }}</strong></div>
-            <div><span>Neto</span><strong class="privacy-sensitive" [class.amount--income]="Number(flow.net_savings) > 0"
-              [class.amount--debt]="Number(flow.net_savings) < 0">{{ signedAmount(flow.net_savings, flow.currency) }}</strong></div>
-            <div><span>Tasa de ahorro</span><strong>{{ rate(flow.savings_rate) }}</strong></div>
+            <div><span>Entradas</span><strong class="amount--income privacy-sensitive">{{ amount(totals.income, flow.currency) }}</strong></div>
+            <div><span>Salidas</span><strong class="amount--debt privacy-sensitive">{{ amount(totals.spending, flow.currency) }}</strong></div>
+            <div><span>Neto</span><strong class="privacy-sensitive" [class.amount--income]="Number(totals.net_savings) > 0"
+              [class.amount--debt]="Number(totals.net_savings) < 0">{{ signedAmount(totals.net_savings, flow.currency) }}</strong></div>
+            <div><span>Tasa de ahorro</span><strong>{{ savingsRate(totals.income, totals.net_savings) }}</strong></div>
           </div>
-          @if (flow.sankey?.nodes?.length) {
-            <relay-report-sankey [nodes]="flow.sankey!.nodes" [links]="flow.sankey!.links" [currency]="flow.currency" />
+          @if (totals.nodes.length) {
+            <relay-report-sankey [nodes]="totals.nodes" [links]="totals.links" [currency]="flow.currency" />
           } @else {
-            <p class="chart-empty muted">Sin movimientos en este mes.</p>
+            <p class="chart-empty muted">Sin movimientos en este periodo.</p>
           }
         } @else {
           <div class="mini-totals">@for (i of [1, 2, 3, 4]; track i) {<div><p class="skeleton skeleton-line"></p></div>}</div>
@@ -270,7 +271,7 @@ interface MyHousehold {
     <!-- ── Tendencias ──────────────────────────────────────── -->
     <ng-template #monthsSection>
     <section class="card report">
-      <ng-container *ngTemplateOutlet="head; context: { key: 'months', icon: 'chart-column', tone: 'var(--color-violet-500)', title: 'Tendencias', subtitle: '12 meses hasta ' + cashFlowMonth() }" />
+      <ng-container *ngTemplateOutlet="head; context: { key: 'months', icon: 'chart-column', tone: 'var(--color-violet-500)', title: 'Tendencias', subtitle: '12 meses hasta ' + trendMonth() }" />
       @if (sections.isOpen('months')) {
         @if (summary(); as data) {
           <div class="mini-totals">
@@ -636,8 +637,9 @@ interface MyHousehold {
     :host { display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
     .header-actions { display: flex; gap: 8px; }
     .header-actions .button.active { border-color: var(--color-indigo-500); color: var(--color-indigo-500); }
-    /* Summary: two rows of three, fewer columns when narrow. */
     .report-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .report-kpis--without-shared { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @container (min-width: 860px) { .report-kpis--without-shared { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
     @container (max-width: 680px) { .report-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @container (max-width: 400px) { .report-kpis { grid-template-columns: minmax(0, 1fr); } }
     .period-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
@@ -819,12 +821,11 @@ export class ReportsPage {
   protected readonly endInput = computed(() => isoDate(this.period().end));
   protected readonly trendAvailable = computed(() => periodDays(this.period()) <= 92);
   protected readonly canGoForward = computed(() => this.period().end < this.todayStart());
-  /** Month shown in the Sankey: the period's last month, never after the current one. */
-  private readonly flowMonth = computed(() => {
-    const end = this.cappedEnd(this.period());
-    return new Date(end.getFullYear(), end.getMonth(), 1);
+  protected readonly cashFlowPeriodLabel = computed(() => {
+    const period = this.cashFlow()?.period;
+    return period ? periodLabel({ type: 'monthly', start: parseDate(period.start_date), end: parseDate(period.end_date) }) : null;
   });
-  protected readonly cashFlowMonth = computed(() => longMonth.format(this.flowMonth()));
+  protected readonly trendMonth = computed(() => longMonth.format(this.cappedEnd(this.period())));
   protected readonly bars = computed(() => monthBars(this.summary()?.months ?? []));
   protected readonly reversedMonths = computed(() => [...(this.summary()?.months ?? [])].reverse());
 
@@ -1011,14 +1012,9 @@ export class ReportsPage {
     return this.amount(String(value), data.currency);
   }
 
-  private savingsRatio(data: ActivityReport): number | null {
-    const income = Number(data.current.income.amount);
-    return income > 0 ? (Number(data.net_savings.amount) / income) * 100 : null;
-  }
-
-  protected savingsRate(data: ActivityReport): string {
-    const ratio = this.savingsRatio(data);
-    return ratio === null ? '—' : this.rate(String(ratio));
+  protected savingsRate(income: string, savings: string): string {
+    const total = Number(income);
+    return this.rate(total > 0 ? String((Number(savings) / total) * 100) : null);
   }
 
   protected clamp(value: string | null): number {
@@ -1191,7 +1187,7 @@ export class ReportsPage {
     };
 
     run(this.activity, () => this.reports.activity(period));
-    run(this.cashFlow, () => this.reports.cashFlow(this.flowMonth()));
+    run(this.cashFlow, () => this.reports.cashFlow(end, this.startDay() ?? 1));
     if (periodDays(period) <= 92) run(this.trend, () => this.reports.spendingTrend(period));
     run(this.merchants, () => this.reports.merchants(period));
     run(this.tags, () => this.reports.tags(period));
