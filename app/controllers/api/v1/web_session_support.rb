@@ -59,6 +59,7 @@ module Api::V1::WebSessionSupport
           preview_features: user.preview_features_enabled?,
           family_manager: user.family_manager?,
           show_family_accounts: user.show_family_accounts?,
+          shared_expenses: user.shared_expenses_enabled?,
           impersonated: session_record.active_impersonator_session.present?
         },
         family: {

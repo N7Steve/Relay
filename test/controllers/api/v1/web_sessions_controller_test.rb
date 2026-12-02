@@ -29,6 +29,7 @@ class Api::V1::WebSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @user.family.currency, body.dig("family", "currency")
     assert_equal false, body.dig("user", "family_manager")
     assert_equal true, body.dig("user", "show_family_accounts")
+    assert_equal @user.shared_expenses_enabled?, body.dig("user", "shared_expenses")
     assert cookies[:session_token].present?
 
     # The classic interface accepts the same cookie.

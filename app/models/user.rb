@@ -785,6 +785,23 @@ class User < ApplicationRecord
     preferences&.dig("preview_features_enabled") == true
   end
 
+  # Whether shared expenses show up in Relay web (reports cards, forms,
+  # badges). A display choice only: the shared_expense marks stay on every
+  # movement and series. Without an explicit choice it follows whether the
+  # user already marks any, so members who never split expenses do not see it.
+  def shared_expenses_enabled?
+    stored = preferences&.dig("shared_expenses_enabled")
+    return stored == true unless stored.nil?
+
+    uses_shared_expenses?
+  end
+
+  def uses_shared_expenses?
+    accounts = Account.accessible_by(self).where(family_id: family_id).select(:id)
+    Transaction.joins(:entry).where(shared_expense: true, entries: { account_id: accounts }).exists? ||
+      ScheduledPayment.where(shared_expense: true, account_id: accounts).exists?
+  end
+
   # Whether the Family group appears in the account sidebar. Defaults on; the
   # Family page keeps listing those accounts either way.
   def show_family_accounts?

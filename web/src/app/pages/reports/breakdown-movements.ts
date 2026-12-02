@@ -8,6 +8,7 @@ import { type Transaction, Transactions } from '../../core/transactions';
 import { Icon } from '../../shared/icon';
 import { type DrawerResult, TransactionDrawer } from '../../shared/transaction-drawer';
 import { type BreakdownMovement, type BreakdownMovements, type BreakdownRowRef, BreakdownApi } from './breakdown-api';
+import { Session } from '../../core/session';
 
 /**
  * The movements behind one row of the transactions breakdown, listed inline
@@ -76,7 +77,7 @@ import { type BreakdownMovement, type BreakdownMovements, type BreakdownRowRef, 
       <span class="text">
         <strong>{{ item.name }}</strong>
         <small>{{ date(item.date) }}@if (item.merchant && item.merchant.name !== item.name) { · {{ item.merchant.name }}} · {{ item.account.name }}@if (item.category && showCategory()) { · {{ item.category.name }}}
-          @if (item.shared_expense) { · <relay-icon name="users" title="Gasto compartido" />}</small>
+          @if (item.shared_expense && sharedExpenses()) { · <relay-icon name="users" title="Gasto compartido" />}</small>
       </span>
       <span class="amount privacy-sensitive" [style.color]="tone()">{{ amount(item.amount, currency()) }}</span>
     </ng-template>
@@ -88,6 +89,7 @@ import { type BreakdownMovement, type BreakdownMovements, type BreakdownRowRef, 
 })
 export class BreakdownMovementsList {
   private readonly api = inject(BreakdownApi);
+  protected readonly sharedExpenses = inject(Session).sharedExpenses;
   private readonly transactions = inject(Transactions);
 
   readonly period = input.required<ReportPeriod>();

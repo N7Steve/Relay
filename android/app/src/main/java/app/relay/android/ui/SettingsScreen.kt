@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -33,6 +34,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,6 +92,23 @@ import app.relay.android.data.DiskState
         SectionLabel("Tema", Modifier.padding(top = 8.dp))
         Panel(Modifier.fillMaxWidth().enter(3), padding = 8.dp) {
             ThemePicker(Relay.choice, vm::setTheme)
+        }
+
+        SectionLabel("Preferencias", Modifier.padding(top = 8.dp))
+        Panel(Modifier.fillMaxWidth().enter(3)) {
+            val shared = session.summary?.sharedExpenses ?: true
+            Row(Modifier.fillMaxWidth().clickable { vm.setSharedExpenses(!shared) }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Group, null, tint = if (shared) Relay.violet else Relay.muted, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Gastos compartidos", style = MaterialTheme.typography.bodyLarge, color = Relay.text)
+                    Text("Muestra sus marcas y la opción en cada gasto, también en Relay web. Al ocultarlo no se borra nada.",
+                        style = MaterialTheme.typography.labelSmall, color = Relay.muted)
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = shared, onCheckedChange = vm::setSharedExpenses,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Relay.violet, checkedThumbColor = Color.White))
+            }
         }
 
         SectionLabel("Aplicación", Modifier.padding(top = 8.dp))

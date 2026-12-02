@@ -32,6 +32,7 @@ import { CategoryPicker } from './category-picker';
 import { CategoryPill, TagPill, TransactionAvatar, operationOf } from './pills';
 import { type DrawerResult, TransactionDrawer } from './transaction-drawer';
 import { TransactionFiltersBar } from './transaction-filters';
+import { Session } from '../core/session';
 
 const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -134,7 +135,7 @@ interface BalancePage {
                     <span class="feed-text">
                       <span class="feed-title">
                         <span class="truncate">{{ transaction.name }}</span>
-                        @if (transaction.shared_expense) {
+                        @if (transaction.shared_expense && sharedExpenses()) {
                           <relay-icon name="users" class="tiny-icon" title="Gasto compartido" />
                         }
                       </span>
@@ -212,6 +213,7 @@ interface BalancePage {
 })
 export class TransactionList {
   protected readonly tx = inject(Transactions);
+  protected readonly sharedExpenses = inject(Session).sharedExpenses;
   protected readonly operationOf = operationOf;
   private readonly finance = inject(Finance);
   private readonly api = inject(Api);

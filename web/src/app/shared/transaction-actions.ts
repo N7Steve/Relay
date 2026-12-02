@@ -9,6 +9,7 @@ import { type LedgerEntry, type SplitPart, type Transaction, Transactions, categ
 import { AGENDA_DIALOG_STYLES } from '../pages/agenda/dialogs';
 import { Icon } from './icon';
 import { type SplitDraft, initialDrafts, splitParts, splitRemainder } from './transaction-split';
+import { Session } from '../core/session';
 
 const DIALOG_STYLES =
   AGENDA_DIALOG_STYLES +
@@ -99,7 +100,7 @@ function ledgerAmount(transaction: Pick<Transaction, 'signed_amount_cents' | 'cu
               <span><strong>Confirmar automáticamente</strong><small class="muted">Crea la transacción en su fecha sin pedir confirmación.</small></span>
             </label>
           }
-          @if (transaction().classification !== 'income') {
+          @if (transaction().classification !== 'income' && sharedExpenses()) {
             <label class="toggle">
               <input type="checkbox" name="shared" [(ngModel)]="shared" />
               <span><strong>Gasto compartido</strong><small class="muted">Se reparte con el resto del hogar.</small></span>
@@ -121,6 +122,7 @@ function ledgerAmount(transaction: Pick<Transaction, 'signed_amount_cents' | 'cu
 })
 export class TransactionScheduleDialog implements OnInit {
   private readonly agenda = inject(AgendaApi);
+  protected readonly sharedExpenses = inject(Session).sharedExpenses;
   private readonly tx = inject(Transactions);
   readonly transaction = input.required<Transaction>();
   readonly done = output<string>();

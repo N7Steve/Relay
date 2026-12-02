@@ -23,6 +23,8 @@ export interface SessionUser {
   family_manager?: boolean;
   /** Whether the Familia group appears in the accounts sidebar. */
   show_family_accounts?: boolean;
+  /** Whether shared expenses show up (Ajustes · Preferencias); display only, the marks stay. */
+  shared_expenses?: boolean;
   impersonated: boolean;
 }
 
@@ -61,6 +63,8 @@ export class Session {
 
   readonly user = computed(() => this.state()?.user ?? null);
   readonly family = computed(() => this.state()?.family ?? null);
+  /** Shared expenses are shown (reports cards, forms, badges) unless the user turned them off. */
+  readonly sharedExpenses = computed(() => this.state()?.user?.shared_expenses !== false);
   readonly isAuthenticated = computed(() => this.state()?.authenticated === true);
   readonly mfaRequired = computed(() => this.state()?.mfa_required === true);
 

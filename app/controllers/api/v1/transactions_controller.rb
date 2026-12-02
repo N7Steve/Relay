@@ -18,8 +18,10 @@ class Api::V1::TransactionsController < Api::V1::BaseController
 
   def index
     family = current_resource_owner.family
-    accessible_account_ids = family.accounts
-      .accessible_by(current_resource_owner)
+    # A family manager opens another member's account through Family: asking
+    # for it by id reaches it, but it never joins the unfiltered list.
+    accounts = account_filter? ? family.accounts.reachable_by(current_resource_owner) : family.accounts.accessible_by(current_resource_owner)
+    accessible_account_ids = accounts
       .where.not(status: "pending_deletion")
       .select(:id)
     transactions_query = family.transactions
@@ -36,8 +38,8 @@ class Api::V1::TransactionsController < Api::V1::BaseController
       { entry: { account: :household_members } },
       :category, :merchant, :tags,
       { recorded_household_contribution: { contributor: { profile_image_attachment: :blob } } },
-      transfer_as_outflow: { inflow_transaction: { entry: { account: { owner: { profile_image_attachment: :blob } } } } },
-      transfer_as_inflow: { outflow_transaction: { entry: { account: { owner: { profile_image_attachment: :blob } } } } }
+      transfer_as_outflow: { inflow_transaction: { entry: { account: [ :household_members, { owner: { profile_image_attachment: :blob } } ] } } },
+      transfer_as_inflow: { outflow_transaction: { entry: { account: [ :household_members, { owner: { profile_image_attachment: :blob } } ] } } }
     ).reverse_chronological
 
     # Handle pagination with Pagy
@@ -265,13 +267,17 @@ class Api::V1::TransactionsController < Api::V1::BaseController
       render json: { error: "validation_failed", message: "Transaction could not be #{verb}", errors: [ e.message.sub(/\Adate/, "Date") ] }, status: :unprocessable_entity
     end
 
+    def account_filter?
+      params[:account_id].present? || params[:account_ids].present?
+    end
+
     def set_transaction
       raise ActiveRecord::RecordNotFound unless valid_uuid?(params[:id])
 
       family = current_resource_owner.family
       @transaction = family.transactions
-        .joins(entry: :account)
-        .merge(Account.accessible_by(current_resource_owner))
+        .joins(:entry)
+        .where(entries: { account_id: family.accounts.reachable_by(current_resource_owner).select(:id) })
         .find(params[:id])
       @entry = @transaction.entry
     rescue ActiveRecord::RecordNotFound

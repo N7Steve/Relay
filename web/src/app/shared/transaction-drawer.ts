@@ -30,6 +30,7 @@ import { Icon } from './icon';
 import { CategoryPill, TagPill, TransactionAvatar, operationOf, valuationLook } from './pills';
 import { TransactionMatchDialog, TransactionScheduleDialog, TransactionSplitDialog, TransactionTradeDialog } from './transaction-actions';
 import { TransactionAttachments } from './transaction-attachments';
+import { Session } from '../core/session';
 
 export type DrawerResult =
   | { kind: 'saved'; transaction: Transaction }
@@ -205,7 +206,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                 @if (tx.merchant; as merchant) {
                   <span class="txd-fact"><relay-icon name="store" />{{ merchant.name }}</span>
                 }
-                @if (tx.shared_expense) {
+                @if (tx.shared_expense && sharedExpenses()) {
                   <span class="txd-fact"><relay-icon name="users" />Gasto compartido</span>
                 }
                 @if (tx.counterparty_owner; as owner) {
@@ -660,6 +661,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
 })
 export class TransactionDrawer {
   protected readonly tx = inject(Transactions);
+  protected readonly sharedExpenses = inject(Session).sharedExpenses;
   private readonly finance = inject(Finance);
   /** The transaction to show; null opens the creation form. */
   readonly transaction = input<Transaction | null>(null);
@@ -745,7 +747,7 @@ export class TransactionDrawer {
     const extra = this.options();
     if (!extra) return '';
     const parts = [
-      extra.shared_expense ? 'Compartido' : null,
+      extra.shared_expense && this.sharedExpenses() ? 'Compartido' : null,
       extra.forecast_behavior !== 'normal' ? FORECAST_OPTIONS.find((item) => item.value === extra.forecast_behavior)?.short : null,
       extra.excluded ? 'Excluida' : null,
       extra.import_protected ? 'Protegida' : null,
@@ -833,6 +835,8 @@ export class TransactionDrawer {
   }
 
   protected can(field: EditableField): boolean {
+    // Ajustes · Gastos compartidos off: the mark stays, the option is not offered.
+    if (field === 'shared_expense' && !this.sharedExpenses()) return false;
     return this.editable().includes(field);
   }
 

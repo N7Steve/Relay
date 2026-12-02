@@ -173,7 +173,7 @@ internal enum class Picker { Category, Merchant, Tags }
                 },
             ) { picker = Picker.Merchant }
             if ("tag_ids" in fields) TagsChoice(tagIds.mapNotNull(knownTags::get), state.saving) { picker = Picker.Tags }
-            if ("shared_expense" in fields) SharedExpenseCheck(shared, !state.saving) { shared = it }
+            if ("shared_expense" in fields && LocalSharedExpenses.current) SharedExpenseCheck(shared, !state.saving) { shared = it }
             // «Aportación al hogar», «Ajuste del hogar» and «Reparto del hogar» save at once, as in Relay web.
             if (transaction.lockedBy != "loan_contract") HouseholdOptions(transaction, vm, enabled = !state.saving)
             if ("notes" in fields) NotesField(notes, !state.saving) { notes = it }

@@ -266,7 +266,7 @@ fun transactionIcon(transaction: Transaction): ImageVector? = when (transaction.
     MovementType.Valuation -> if (transaction.isIncome) Icons.Outlined.TrendingUp else Icons.Outlined.TrendingDown
     MovementType.Contribution -> Icons.Outlined.Savings
     MovementType.Withdrawal -> Icons.Outlined.AccountBalanceWallet
-    MovementType.Transfer -> if (transaction.isHouseholdContribution) Icons.Outlined.House else Icons.Outlined.SwapHoriz
+    MovementType.Transfer -> if (transaction.isHouseholdContribution || transaction.counterpartyHousehold) Icons.Outlined.House else Icons.Outlined.SwapHoriz
     MovementType.Interest -> Icons.Outlined.Percent
     else -> null
 }

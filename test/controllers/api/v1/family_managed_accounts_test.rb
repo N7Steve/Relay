@@ -52,6 +52,27 @@ class Api::V1::FamilyManagedAccountsTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, @partner_account.id
   end
 
+  test "the REST transactions list opens a family-managed account by id but never mixes it in" do
+    entry = @partner_account.entries.create!(name: "Partner purchase", date: Date.current, amount: 25, currency: @partner_account.currency,
+      entryable: Transaction.new)
+    headers = { "X-Api-Key" => @key.display_key }
+
+    get "/api/v1/transactions", params: { account_id: @partner_account.id, per_page: 100 }, headers: headers
+    assert_response :success
+    assert_includes response.parsed_body.fetch("transactions").map { |row| row["id"] }, entry.entryable_id
+
+    get "/api/v1/transactions/#{entry.entryable_id}", headers: headers
+    assert_response :success
+
+    get "/api/v1/transactions", params: { per_page: 100 }, headers: headers
+    assert_response :success
+    assert_not_includes response.parsed_body.fetch("transactions").map { |row| row["id"] }, entry.entryable_id
+
+    @manager.update!(role: :member)
+    get "/api/v1/transactions", params: { account_id: @partner_account.id }, headers: headers
+    assert_empty response.parsed_body.fetch("transactions")
+  end
+
   private
     def invoke(operation, args)
       post "/api/v1/actions/#{operation}", params: { arguments: args }, headers: { "X-Api-Key" => @key.display_key }, as: :json

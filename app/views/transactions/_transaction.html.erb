@@ -11,8 +11,10 @@
 <% visible_transfer = transfer && can_view_transfer?(transfer) %>
 <% transaction_security_logo_url = transaction.activity_security&.display_logo_url %>
 <% transaction_merchant_logo_url = transaction.merchant&.display_logo_url(family: Current.family) %>
-<% contributor = transaction.household_contribution&.contributor %>
-<% counterparty_owner = transaction.transfer_counterparty_owner if transaction.transfer? && !contributor %>
+<%# The contributor only on the household account's own leg; the sending side shows the household. %>
+<% contributor = transaction.recorded_household_contribution&.contributor %>
+<% household_counterparty = transaction.transfer? && !contributor && transaction.counterparty_household? %>
+<% counterparty_owner = transaction.transfer_counterparty_owner if transaction.transfer? && !contributor && !household_counterparty %>
 <% member = contributor || (counterparty_owner unless counterparty_owner == Current.user) %>
 <% open_path = if visible_transfer
      transfer_path(transfer)
@@ -63,6 +65,15 @@
             <div class="hidden lg:flex shrink-0">
               <% if member %>
                 <%= render "transactions/member_avatar", member: member %>
+              <% elsif household_counterparty %>
+                <div data-testid="transaction-household-avatar">
+                  <%= render DS::FilledIcon.new(
+                    icon: "house",
+                    hex_color: Category::TRANSFER_COLOR,
+                    size: "lg",
+                    rounded: true
+                  ) %>
+                </div>
               <% elsif transaction.transfer? %>
                 <%= render DS::FilledIcon.new(
                   icon: "arrow-right-left",

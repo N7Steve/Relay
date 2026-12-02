@@ -127,6 +127,8 @@ if counterparty_owner
 else
   json.counterparty_owner nil
 end
+# The other side is a household account: shown as the household, not as a member.
+json.counterparty_household transaction.counterparty_household?
 
 # Additional metadata
 json.created_at transaction.created_at.iso8601

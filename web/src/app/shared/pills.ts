@@ -5,6 +5,8 @@ import { UserAvatar, userAvatarUrl } from './user-avatar';
 
 const UNCATEGORIZED = { name: 'Sin categoría', color: '#737373', icon: 'circle-dashed' };
 const TRANSFER = { name: 'Transferencia', color: '#444CE7', icon: 'arrow-right-left' };
+/** The household account on the other side of a movement (its sending or receiving member account). */
+const HOUSEHOLD = { color: 'var(--color-blue-500)', icon: 'house' };
 /** Managed-portfolio operations: a fixed classification instead of a category (classic investment_values.operations). */
 const OPERATIONS: Record<string, { name: string; color: string; icon: string }> = {
   valuation: { name: 'Valoración', color: 'var(--color-blue-500)', icon: 'chart-line' },
@@ -66,7 +68,8 @@ export class TagPill {
  * Row avatar (36px), in the classic order: transfer icon, merchant logo, then
  * the category icon tinted with its colour. A movement with a member behind it
  * (counterparty_owner: a household contributor or a partner's transfer) shows
- * that member's photo, or their initials without one.
+ * that member's photo, or their initials without one. The sending side of a
+ * movement to or from a household account shows the house instead.
  */
 @Component({
   selector: 'relay-transaction-avatar',
@@ -98,6 +101,7 @@ export class TransactionAvatar {
     const transaction = this.transaction();
     if (transaction.native_operation === 'valuation') return valuationLook(transaction.signed_amount_cents).tone;
     if (transaction.kind === 'loan_interest') return OPERATIONS['loan_interest'].color;
+    if (transaction.counterparty_household) return HOUSEHOLD.color;
     if (transaction.transfer) return TRANSFER.color;
     if (transaction.counterparty_owner) return '#737373';
     return transaction.category?.color || UNCATEGORIZED.color;
@@ -106,6 +110,7 @@ export class TransactionAvatar {
     const transaction = this.transaction();
     if (transaction.native_operation === 'valuation') return valuationLook(transaction.signed_amount_cents).icon;
     if (transaction.kind === 'loan_interest') return OPERATIONS['loan_interest'].icon;
+    if (transaction.counterparty_household) return HOUSEHOLD.icon;
     if (transaction.transfer) return TRANSFER.icon;
     return transaction.category?.icon || 'shapes';
   });

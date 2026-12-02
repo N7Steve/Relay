@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 interface StateStore {
     fun read(): DiskState
@@ -153,6 +154,7 @@ class RelayRepository(
         }
         val cashFlow = async { optionalReport { this@RelayRepository.cashFlow(reportingMonthStart(end, startDay.await()), end) } }
         val history = async { optionalReport { netWorthSeries(range, end) } }
+        val sharedExpenses = async { optionalReport { preferences().sharedExpensesEnabled } ?: mutable.value?.summary?.sharedExpenses ?: true }
         val sheetResult = sheet.await()
         sheetResult.exceptionOrNull()?.let { error ->
             if (error !is ApiException || error.status != 422) throw error
@@ -160,7 +162,7 @@ class RelayRepository(
         // 422: Relay refuses to total amounts it cannot convert to the family currency.
         val sheetError = sheetResult.exceptionOrNull()?.let { "Faltan tipos de cambio para calcular el patrimonio en tu moneda principal." }
         val summary = Summary(accounts.await(), sheetResult.getOrNull(), sheetError, clock(), cashFlow.await(), history.await(),
-            range, startDay.await())
+            range, startDay.await(), sharedExpenses.await())
         save { if (it.signedIn) it.copy(summary = summary) else it }
         summary
     }
@@ -213,6 +215,22 @@ class RelayRepository(
 
     /** One loan: instalment split, rate revisions and the amortization schedule. */
     suspend fun loan(accountId: String): LoanDetail = api.json.decodeFromString(authorized("/loans/$accountId"))
+
+    private suspend fun preferences(): UserPreferences = try {
+        api.json.decodeFromString(authorized("/actions/get_preferences", method = "POST", body = fields("arguments" to fields())))
+    } catch (error: ApiException) {
+        if (error.status == 401) throw error
+        UserPreferences(mutable.value?.summary?.sharedExpenses ?: true)
+    }
+
+    /** Ajustes · Gastos compartidos: shows or hides them for this user everywhere (Relay web too); nothing is erased. */
+    suspend fun setSharedExpenses(enabled: Boolean) {
+        val saved: UserPreferences = api.json.decodeFromString(authorized("/actions/update_preferences", method = "POST", body = fields("arguments" to fields(
+            "shared_expenses_enabled" to JsonPrimitive(enabled),
+            "idempotency_key" to value(UUID.randomUUID().toString()),
+        ))))
+        save { state -> state.copy(summary = state.summary?.copy(sharedExpenses = saved.sharedExpensesEnabled)) }
+    }
 
     suspend fun setDefaultAccount(accountId: String?) {
         save { it.copy(preferences = it.preferences.copy(defaultAccountId = accountId)) }

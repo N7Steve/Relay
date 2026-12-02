@@ -155,14 +155,28 @@ class Transaction < ApplicationRecord
   # the owner on the other side of a transfer, even when that is the viewer:
   # every member's contributions must be told apart. Elsewhere (including the
   # household's own payments out) it is only another member's side of a
-  # transfer (e.g. a partner paying into a shared account).
+  # transfer (e.g. a partner paying into a shared account), never the owner
+  # of a household account on the other side (see #counterparty_household?).
   def counterparty_member_for(viewer)
     if entry&.account&.household? && entry.amount.negative?
       recorded_household_contribution&.contributor || transfer_counterparty_owner
-    else
+    elsif !counterparty_household?
       owner = transfer_counterparty_owner
       owner unless owner == viewer
     end
+  end
+
+  # A movement outside a household account whose other side is in one (a
+  # contribution sent to it, or money it paid out): clients show the household,
+  # not whoever happens to own that account.
+  def counterparty_household?
+    return false if entry&.account&.household?
+
+    xfer = paired_transfer
+    return false unless xfer
+
+    sibling = xfer.inflow_transaction_id == id ? xfer.outflow_transaction : xfer.inflow_transaction
+    sibling&.entry&.account&.household? || false
   end
 
   # All kinds where money moves between accounts (transfer? returns true).

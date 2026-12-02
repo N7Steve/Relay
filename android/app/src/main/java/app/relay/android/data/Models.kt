@@ -82,6 +82,13 @@ enum class NetWorthRange(val label: String, val days: Long) {
     val netWorthRange: NetWorthRange = NetWorthRange.Month,
     /** Family setting: the day each reporting month starts (1–28). */
     val monthStartDay: Int = 1,
+    /** User preference (Ajustes · Gastos compartidos): display only, the marks stay on every movement. */
+    val sharedExpenses: Boolean = true,
+)
+
+/** `POST /actions/get_preferences`: only the fields the app follows. */
+@Serializable data class UserPreferences(
+    @SerialName("shared_expenses_enabled") val sharedExpensesEnabled: Boolean = true,
 )
 
 @Serializable data class CashFlow(
@@ -346,6 +353,8 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     @SerialName("created_at") val createdAt: String? = null,
     /** Set when the other side of the transfer belongs to another member. */
     @SerialName("counterparty_owner") val counterpartyOwner: MemberRef? = null,
+    /** The other side is a household account: the sending side shows the house, not that account's owner. */
+    @SerialName("counterparty_household") val counterpartyHousehold: Boolean = false,
 ) {
     val isIncome get() = signedAmountCents > 0
 

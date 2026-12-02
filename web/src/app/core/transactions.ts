@@ -79,6 +79,8 @@ export interface Transaction {
   } | null;
   /** The member behind the movement: a household contributor (the caller included) or a partner's side of a transfer. */
   counterparty_owner: { id: string; name: string; initials: string; avatar_key?: string | null } | null;
+  /** The other side is a household account (a contribution sent to it, or money it paid out). */
+  counterparty_household?: boolean;
 }
 
 export interface Page<T> {

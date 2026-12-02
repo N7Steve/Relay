@@ -255,6 +255,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         worthJob = job
     }
 
+    fun setSharedExpenses(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                repository.setSharedExpenses(enabled)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                noticeState.value = "No se pudo guardar la preferencia: ${describe(error)}"
+            }
+        }
+    }
+
     fun setDefaultAccount(accountId: String?) {
         viewModelScope.launch { repository.setDefaultAccount(accountId) }
     }

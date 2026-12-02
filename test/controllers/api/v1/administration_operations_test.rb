@@ -22,6 +22,29 @@ class Api::V1::AdministrationOperationsTest < ActionDispatch::IntegrationTest
     assert_not response.body.include?("otp_secret")
   end
 
+  test "shared expenses display follows use until chosen and never touches the marks" do
+    account = @user.family.accounts.create!(name: "Mine", balance: 0, currency: "USD", accountable: Depository.new, owner: @user)
+    entry = account.entries.create!(name: "Dinner", date: Date.current, amount: 40, currency: "USD", entryable: Transaction.new)
+    Transaction.joins(entry: :account).merge(Account.accessible_by(@user)).update_all(shared_expense: false)
+    ScheduledPayment.where(account_id: Account.accessible_by(@user).select(:id)).update_all(shared_expense: false)
+
+    invoke("get_preferences", {})
+    assert_equal false, response.parsed_body["shared_expenses_enabled"]
+
+    entry.transaction.update!(shared_expense: true)
+    invoke("get_preferences", {})
+    assert_equal true, response.parsed_body["shared_expenses_enabled"]
+
+    invoke("update_preferences", shared_expenses_enabled: false, idempotency_key: "shared-off")
+    assert_response :success, response.body
+    assert_equal false, response.parsed_body["shared_expenses_enabled"]
+    assert_equal false, @user.reload.shared_expenses_enabled?
+    assert entry.transaction.reload.shared_expense, "hiding shared expenses keeps the mark"
+
+    invoke("update_preferences", shared_expenses_enabled: true, idempotency_key: "shared-on")
+    assert_equal true, @user.reload.shared_expenses_enabled?
+  end
+
   test "page layout preferences are stored per user and shared with the classic reports order" do
     @user.update!(preferences: { "reports_collapsed_sections" => { "net_worth" => true } })
     invoke("get_preferences", {})

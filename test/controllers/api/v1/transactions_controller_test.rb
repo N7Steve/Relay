@@ -1126,6 +1126,33 @@ end
     assert_nil response.parsed_body["counterparty_owner"]
   end
 
+  test "the sending side of a contribution shows the household, not the owner of its account" do
+    member = users(:family_member)
+    household = @family.accounts.create!(name: "Hipoteca", balance: 0, currency: "USD", accountable: Depository.new, owner: member)
+    household.share_with!(@user, permission: "full_control")
+    household.replace_household_members!([ { user_id: @user.id }, { user_id: member.id } ])
+    mine = @family.accounts.create!(name: "Mine", balance: 1000, currency: "USD", accountable: Depository.new, owner: @user)
+    contribution = Transfer::Creator.new(family: @family, source_account_id: mine.id, destination_account_id: household.id,
+      date: Date.current, amount: 50).create
+
+    get api_v1_transaction_url(contribution.outflow_transaction), headers: api_headers(@api_key)
+    assert_response :success
+    assert_nil response.parsed_body["counterparty_owner"]
+    assert_equal true, response.parsed_body["counterparty_household"]
+
+    # The household's own leg still names the contributor, the caller included.
+    get api_v1_transaction_url(contribution.inflow_transaction), headers: api_headers(@api_key)
+    assert_equal @user.id, response.parsed_body.dig("counterparty_owner", "id")
+    assert_equal false, response.parsed_body["counterparty_household"]
+
+    # Money the household pays out to a member's own account reads the same on the receiving side.
+    payout = Transfer::Creator.new(family: @family, source_account_id: household.id, destination_account_id: mine.id,
+      date: Date.current, amount: 20).create
+    get api_v1_transaction_url(payout.inflow_transaction), headers: api_headers(@api_key)
+    assert_nil response.parsed_body["counterparty_owner"]
+    assert_equal true, response.parsed_body["counterparty_household"]
+  end
+
   test "index renders transfer rows without per-transfer transaction lookups" do
     transfer = create_transfer_between_accounts
 

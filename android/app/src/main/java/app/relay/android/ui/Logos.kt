@@ -36,6 +36,9 @@ import okhttp3.Request
 
 internal val LocalLogos = staticCompositionLocalOf<LogoLoader?> { null }
 
+/** Ajustes · Gastos compartidos: off hides their marks and the option (the data stays). */
+internal val LocalSharedExpenses = staticCompositionLocalOf { true }
+
 /** Where a logo comes from: a public HTTPS URL, or a stored image read through the API. */
 internal data class LogoSource(val key: String, val apiPath: String?)
 

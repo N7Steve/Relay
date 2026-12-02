@@ -83,7 +83,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
                 else -> {
                     val context = LocalContext.current
                     val logos = remember(state.server, state.user?.id) { LogoLoader(state, context.applicationContext, vm::logo) }
-                    CompositionLocalProvider(LocalLogos provides logos) { Shell(vm, state) }
+                    CompositionLocalProvider(LocalLogos provides logos, LocalSharedExpenses provides (state.summary?.sharedExpenses ?: true)) { Shell(vm, state) }
                 }
             }
         }

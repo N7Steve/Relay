@@ -19,6 +19,7 @@ import { BreakdownMarket } from './breakdown-market';
 import { BreakdownMovementsList } from './breakdown-movements';
 import { BreakdownTransfers } from './breakdown-transfers';
 import { SheetsDialog } from './sheets-dialog';
+import { Session } from '../../core/session';
 
 /** Groups ordered by amount or by number of movements, like the classic table headers. */
 export function sortGroups<T extends { total: string; count: number }>(rows: readonly T[], by: BreakdownSort, direction: 'asc' | 'desc'): T[] {
@@ -98,10 +99,12 @@ export function barWidth(value: string, max: number): number {
   `,
   template: `
     <div class="tools">
-      <label class="switch">
-        <input type="checkbox" [checked]="adjust()" (change)="adjust.set($any($event.target).checked)" />
-        Ajustar gastos compartidos (solo tu parte)
-      </label>
+      @if (sharedExpenses()) {
+        <label class="switch">
+          <input type="checkbox" [checked]="adjust()" (change)="adjust.set($any($event.target).checked)" />
+          Ajustar gastos compartidos (solo tu parte)
+        </label>
+      }
       <span class="spacer"></span>
       <span class="sort">Ordenar por
         <span class="segmented segmented--small" role="radiogroup" aria-label="Ordenar categorías">
@@ -220,6 +223,7 @@ export function barWidth(value: string, max: number): number {
 })
 export class ReportBreakdown {
   private readonly api = inject(BreakdownApi);
+  protected readonly sharedExpenses = inject(Session).sharedExpenses;
   readonly period = input.required<ReportPeriod>();
 
   protected readonly Number = Number;

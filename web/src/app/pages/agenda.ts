@@ -33,12 +33,13 @@ import {
 import { Transactions } from '../core/transactions';
 import { Disclosures } from '../core/prefs';
 import { Icon } from '../shared/icon';
-import { MonthSwitcher } from '../shared/month-switcher';
+import { AgendaHeader } from './agenda/header';
 import { AgendaCalendar, type CalendarChip } from './agenda/calendar';
 import { AgendaConfirmDialog, AgendaLoanDialog, type ConfirmTarget } from './agenda/dialogs';
 import { AgendaForecast } from './agenda/forecast';
 import { AgendaScheduleForm } from './agenda/schedule-form';
 import { TabIndicator } from '../shared/tab-indicator';
+import { Session } from '../core/session';
 
 type View = 'list' | 'calendar' | 'schedules' | 'forecast';
 type MovementFilter = 'all' | 'open' | 'done';
@@ -110,22 +111,10 @@ function readView(): View {
 @Component({
   selector: 'relay-agenda',
   host: { class: 'motion-children' },
-  imports: [FormsModule, NgTemplateOutlet, Icon, MonthSwitcher, AgendaCalendar, AgendaConfirmDialog, AgendaForecast, AgendaLoanDialog, AgendaScheduleForm, TabIndicator],
+  imports: [FormsModule, NgTemplateOutlet, Icon, AgendaHeader, AgendaCalendar, AgendaConfirmDialog, AgendaForecast, AgendaLoanDialog, AgendaScheduleForm, TabIndicator],
   template: `
-    <header class="page-header">
-      <div>
-        <p class="eyebrow">Pagos, ingresos y transferencias programados</p>
-        <h1>Agenda</h1>
-      </div>
-      <button type="button" class="button button--primary" (click)="openForm(null)"><relay-icon name="plus" />Nuevo pago</button>
-    </header>
-
-    <div class="segmented ag-views" role="tablist" aria-label="Vistas de Agenda" relayTabIndicator>
-      @for (option of views; track option.value) {
-        <button type="button" role="tab" [class.active]="view() === option.value" [attr.aria-selected]="view() === option.value"
-          (click)="setView(option.value)"><relay-icon [name]="option.icon" />{{ option.label }}</button>
-      }
-    </div>
+    <relay-agenda-header [views]="views" [view]="view()" [month]="view() === 'list' || view() === 'calendar' ? month() : null"
+      (viewChange)="setView($any($event))" (monthChange)="month.set($event)" (create)="openForm(null)" />
 
     @if (error(); as message) {
       <p class="alert alert--error" role="alert"><relay-icon name="circle-alert" />{{ message }}</p>
@@ -136,7 +125,6 @@ function readView(): View {
 
     @switch (view()) {
       @case ('list') {
-        <relay-month-switcher [month]="month()" (monthChange)="month.set($event)" />
         <ng-container [ngTemplateOutlet]="monthHero" />
 
         @if (overdueCount() > 0) {
@@ -174,25 +162,34 @@ function readView(): View {
               }
             </div>
           </header>
-          @for (section of typeSections(); track section.type) {
-            <div class="ag-type" [style.--tone]="typeTone(section.type)">
-              <button type="button" class="disclosure ag-type-toggle" [attr.aria-expanded]="sections.isOpen(section.type)"
-                (click)="sections.toggle(section.type)">
-                <span class="disclosure-title">
-                  <relay-icon name="chevron-right" class="disclosure-chevron" />
-                  <span class="ag-type-icon"><relay-icon [name]="typeIcon(section.type)" /></span>
-                  <span>{{ sectionLabel(section.type) }}</span>
-                  <span class="muted ag-type-count">{{ section.count }}</span>
-                </span>
-                <span class="disclosure-total privacy-sensitive" [class.amount--income]="section.type === 'income'">{{ section.subtotal }}</span>
-              </button>
-              @if (sections.isOpen(section.type)) {
-                <div class="motion-expand" animate.leave="motion-collapse">
-                  <ng-container [ngTemplateOutlet]="dayList" [ngTemplateOutletContext]="{ $implicit: section.days, skeleton: 0 }" />
-                </div>
+          @if (typeSections().length) {
+            <div class="ag-types">
+              @for (section of typeSections(); track section.type) {
+                <section class="ag-type" [style.--tone]="typeTone(section.type)" [attr.aria-label]="sectionLabel(section.type)">
+                  <button type="button" class="ag-type-toggle" [attr.aria-expanded]="sections.isOpen(section.type)"
+                    (click)="sections.toggle(section.type)">
+                    <span class="ag-metric-icon"><relay-icon [name]="typeIcon(section.type)" /></span>
+                    <span class="ag-type-text">
+                      <strong>{{ sectionLabel(section.type) }}</strong>
+                      <small>
+                        {{ section.count }} {{ section.count === 1 ? 'movimiento' : 'movimientos' }}
+                        @if (section.open && section.open < section.count) {
+                          · {{ section.open }} por confirmar
+                        }
+                      </small>
+                    </span>
+                    <span class="ag-type-total privacy-sensitive" [class.amount--income]="section.type === 'income'">{{ section.subtotal }}</span>
+                    <relay-icon name="chevron-down" class="disclosure-caret" />
+                  </button>
+                  @if (sections.isOpen(section.type)) {
+                    <div class="ag-type-body motion-expand" animate.leave="motion-collapse">
+                      <ng-container [ngTemplateOutlet]="dayList" [ngTemplateOutletContext]="{ $implicit: section.days, skeleton: 0 }" />
+                    </div>
+                  }
+                </section>
               }
             </div>
-          } @empty {
+          } @else {
             <ng-container [ngTemplateOutlet]="dayList" [ngTemplateOutletContext]="{ $implicit: [], skeleton: 4 }" />
           }
         </section>
@@ -201,7 +198,6 @@ function readView(): View {
       }
 
       @case ('calendar') {
-        <relay-month-switcher [month]="month()" (monthChange)="month.set($event)" />
         <relay-agenda-calendar [days]="days()" [chips]="calendarChips()" [selected]="selectedDay()" [today]="today"
           (daySelect)="selectedDay.set($event)" />
         @if (selectedDay(); as date) {
@@ -283,7 +279,13 @@ function readView(): View {
           }
         </div>
 
-        <section class="card card--flush ag-table-card">
+        <section class="card card--flush ag-table-card" aria-labelledby="ag-schedules-title">
+          <header class="ag-section-header">
+            <div>
+              <h2 id="ag-schedules-title">Pagos programados</h2>
+              <p class="muted small">{{ scheduleGroups().regular.length }} {{ scheduleGroups().regular.length === 1 ? 'programación' : 'programaciones' }} en este filtro</p>
+            </div>
+          </header>
           <div class="ag-srow ag-srow--head" aria-hidden="true">
             <span></span><span>Programación</span><span>Frecuencia</span><span class="ag-right">Importe</span><span>Estado</span><span></span>
           </div>
@@ -299,64 +301,8 @@ function readView(): View {
               </div>
             }
           }
-          @for (schedule of filteredSchedules(); track schedule.id) {
-            <div class="ag-srow" [class.ag-srow--muted]="schedule.status !== 'active'">
-              <ng-container [ngTemplateOutlet]="avatar" [ngTemplateOutletContext]="{ $implicit: lookFor(schedule) }" />
-              <span class="ag-main">
-                <span class="ag-title">
-                  <strong class="truncate">{{ schedule.title }}</strong>
-                  <ng-container [ngTemplateOutlet]="badges" [ngTemplateOutletContext]="{ $implicit: schedule, estimated: schedule.amount_estimated }" />
-                </span>
-                <small class="truncate">{{ routeText(schedule) }}</small>
-              </span>
-              <span class="ag-meta">
-                <span>{{ frequency(schedule.frequency) }}</span>
-                <small>
-                  @if (schedule.status === 'active' && schedule.next_run_date) {
-                    Próximo: {{ short(schedule.next_run_date) }}
-                  } @else if (schedule.end_date) {
-                    Hasta {{ short(schedule.end_date) }}
-                  } @else {
-                    Desde {{ short(schedule.start_date) }}
-                  }
-                </small>
-              </span>
-              <span class="ag-figure">
-                <span class="amount privacy-sensitive" [class.amount--income]="schedule.payment_type === 'income'">{{ scheduleAmount(schedule) }}</span>
-                @if (provision(schedule); as text) {
-                  <small class="muted privacy-sensitive" title="Lo que conviene apartar cada mes">Provisión {{ text }}/mes</small>
-                }
-              </span>
-              <span class="status" [attr.data-status]="schedule.status === 'active' ? 'confirmed' : schedule.status === 'paused' ? 'pending' : 'skipped'">
-                {{ scheduleStatus(schedule.status) }}
-              </span>
-              <span class="ag-actions">
-                @if (!writable(schedule)) {
-                  <span class="ag-readonly"><relay-icon name="lock" />Sólo lectura</span>
-                } @else if (loanManaged(schedule)) {
-                  <button type="button" class="button button--secondary button--small" (click)="openLoanSeries(schedule)">
-                    <relay-icon name="landmark" />Gestionada por el préstamo
-                  </button>
-                } @else {
-                  @if (schedule.status !== 'completed') {
-                    <button type="button" class="icon-button" [attr.aria-label]="schedule.status === 'active' ? 'Pausar' : 'Reanudar'"
-                      [title]="schedule.status === 'active' ? 'Pausar' : 'Reanudar'" [disabled]="busy() === schedule.id" (click)="toggleStatus(schedule)">
-                      <relay-icon [name]="schedule.status === 'active' ? 'pause' : 'play'" />
-                    </button>
-                  }
-                  <button type="button" class="icon-button" aria-label="Editar" title="Editar" (click)="openForm(schedule)"><relay-icon name="pencil-line" /></button>
-                  <button type="button" class="icon-button ag-danger" [class.ag-confirming]="confirmDelete() === schedule.id"
-                    [attr.aria-label]="confirmDelete() === schedule.id ? 'Confirmar eliminación' : 'Eliminar'"
-                    [title]="confirmDelete() === schedule.id ? 'Pulsa otra vez para eliminar' : 'Eliminar'"
-                    [disabled]="busy() === schedule.id" (click)="removeSchedule(schedule)">
-                    <relay-icon name="trash-2" />
-                    @if (confirmDelete() === schedule.id) {
-                      <span class="small">¿Eliminar?</span>
-                    }
-                  </button>
-                }
-              </span>
-            </div>
+          @for (schedule of scheduleGroups().regular; track schedule.id) {
+            <ng-container [ngTemplateOutlet]="scheduleRow" [ngTemplateOutletContext]="{ $implicit: schedule }" />
           } @empty {
             @if (schedulesLoaded()) {
               <div class="empty-list ag-empty">
@@ -367,6 +313,23 @@ function readView(): View {
             }
           }
         </section>
+
+        @if (scheduleGroups().loan.length) {
+          <section class="card card--flush ag-table-card" aria-labelledby="ag-loan-schedules-title">
+            <header class="ag-section-header">
+              <div>
+                <h2 id="ag-loan-schedules-title">Gestionadas por préstamos</h2>
+                <p class="muted small">Cuotas que mantiene el contrato del préstamo: se cambian desde el préstamo, no aquí.</p>
+              </div>
+            </header>
+            <div class="ag-srow ag-srow--head" aria-hidden="true">
+              <span></span><span>Programación</span><span>Frecuencia</span><span class="ag-right">Importe</span><span>Estado</span><span></span>
+            </div>
+            @for (schedule of scheduleGroups().loan; track schedule.id) {
+              <ng-container [ngTemplateOutlet]="scheduleRow" [ngTemplateOutletContext]="{ $implicit: schedule }" />
+            }
+          </section>
+        }
       }
 
       @case ('forecast') {
@@ -375,6 +338,66 @@ function readView(): View {
     }
 
     <!-- Shared pieces -->
+    <ng-template #scheduleRow let-schedule>
+      <div class="ag-srow" [class.ag-srow--muted]="schedule.status !== 'active'">
+        <ng-container [ngTemplateOutlet]="avatar" [ngTemplateOutletContext]="{ $implicit: lookFor(schedule) }" />
+        <span class="ag-main">
+          <span class="ag-title">
+            <strong class="truncate">{{ schedule.title }}</strong>
+            <ng-container [ngTemplateOutlet]="badges" [ngTemplateOutletContext]="{ $implicit: schedule, estimated: schedule.amount_estimated }" />
+          </span>
+          <small class="truncate">{{ routeText(schedule) }}</small>
+        </span>
+        <span class="ag-meta">
+          <span>{{ frequency(schedule.frequency) }}</span>
+          <small>
+            @if (schedule.status === 'active' && schedule.next_run_date) {
+              Próximo: {{ short(schedule.next_run_date) }}
+            } @else if (schedule.end_date) {
+              Hasta {{ short(schedule.end_date) }}
+            } @else {
+              Desde {{ short(schedule.start_date) }}
+            }
+          </small>
+        </span>
+        <span class="ag-figure">
+          <span class="amount privacy-sensitive" [class.amount--income]="schedule.payment_type === 'income'">{{ scheduleAmount(schedule) }}</span>
+          @if (provision(schedule); as text) {
+            <small class="muted privacy-sensitive" title="Lo que conviene apartar cada mes">Provisión {{ text }}/mes</small>
+          }
+        </span>
+        <span class="status" [attr.data-status]="schedule.status === 'active' ? 'confirmed' : schedule.status === 'paused' ? 'pending' : 'skipped'">
+          {{ scheduleStatus(schedule.status) }}
+        </span>
+        <span class="ag-actions">
+          @if (!writable(schedule)) {
+            <span class="ag-readonly"><relay-icon name="lock" />Sólo lectura</span>
+          } @else if (loanManaged(schedule)) {
+            <button type="button" class="button button--secondary button--small" (click)="openLoanSeries(schedule)">
+              <relay-icon name="landmark" />Ver préstamo
+            </button>
+          } @else {
+            @if (schedule.status !== 'completed') {
+              <button type="button" class="icon-button" [attr.aria-label]="schedule.status === 'active' ? 'Pausar' : 'Reanudar'"
+                [title]="schedule.status === 'active' ? 'Pausar' : 'Reanudar'" [disabled]="busy() === schedule.id" (click)="toggleStatus(schedule)">
+                <relay-icon [name]="schedule.status === 'active' ? 'pause' : 'play'" />
+              </button>
+            }
+            <button type="button" class="icon-button" aria-label="Editar" title="Editar" (click)="openForm(schedule)"><relay-icon name="pencil-line" /></button>
+            <button type="button" class="icon-button ag-danger" [class.ag-confirming]="confirmDelete() === schedule.id"
+              [attr.aria-label]="confirmDelete() === schedule.id ? 'Confirmar eliminación' : 'Eliminar'"
+              [title]="confirmDelete() === schedule.id ? 'Pulsa otra vez para eliminar' : 'Eliminar'"
+              [disabled]="busy() === schedule.id" (click)="removeSchedule(schedule)">
+              <relay-icon name="trash-2" />
+              @if (confirmDelete() === schedule.id) {
+                <span class="small">¿Eliminar?</span>
+              }
+            </button>
+          }
+        </span>
+      </div>
+    </ng-template>
+
     <ng-template #monthHero>
       <section class="card ag-hero" aria-label="Resumen del mes">
         <div class="ag-hero-lead">
@@ -509,7 +532,7 @@ function readView(): View {
       @if (schedule?.auto_confirm) {
         <span class="ag-badge" title="Se confirma automáticamente en su fecha"><relay-icon name="zap" />Auto</span>
       }
-      @if (schedule?.shared_expense) {
+      @if (schedule?.shared_expense && sharedExpenses()) {
         <span class="ag-badge" title="Gasto compartido con el hogar"><relay-icon name="users" />Compartido</span>
       }
     </ng-template>
@@ -620,8 +643,6 @@ function readView(): View {
   styles: `
     :host { display: flex; flex-direction: column; gap: 16px; }
     h2 { margin: 0; font-size: 16px; font-weight: var(--font-weight-semibold); }
-    .ag-views { overflow-x: auto; max-width: 100%; }
-    .ag-views button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .ag-capital::first-letter { text-transform: uppercase; }
 
     /* Month hero */
@@ -682,11 +703,15 @@ function readView(): View {
     .ag-readonly .icon { width: 14px; height: 14px; }
     .ag-danger:hover, .ag-confirming { color: var(--color-destructive); }
     .ag-confirming { width: auto; gap: 4px; padding: 0 8px; }
-    .ag-type { border-top: 1px solid var(--border-primary); }
-    .ag-type-toggle { border-radius: 0; padding: 10px 16px; }
-    .ag-type-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--tone); background-color: color-mix(in oklab, var(--tone) 14%, transparent); }
-    .ag-type-icon .icon { width: 14px; height: 14px; }
-    .ag-type-count { font-weight: var(--font-weight-regular, 400); }
+    .ag-types { display: flex; flex-direction: column; gap: 16px; padding: 4px 16px 16px; }
+    .ag-type { border-radius: 14px; overflow: hidden; background-color: var(--color-container); box-shadow: var(--shadow-border-xs); }
+    .ag-type-toggle { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border: 0; font: inherit; text-align: left;
+      color: var(--text-primary); background-color: color-mix(in oklab, var(--tone) 7%, var(--color-container)); cursor: pointer; }
+    .ag-type-toggle:hover { background-color: color-mix(in oklab, var(--tone) 11%, var(--color-container)); }
+    .ag-type-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+    .ag-type-text strong { font-size: 15px; font-weight: var(--font-weight-semibold); }
+    .ag-type-text small { font-size: 12px; color: var(--text-secondary); }
+    .ag-type-total { font-size: 17px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .ag-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 16px; border-top: 1px solid var(--border-primary); }
 
     /* Planning */
@@ -717,6 +742,7 @@ function readView(): View {
     .ag-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
     .ag-search { flex: 1; min-width: 200px; }
     .ag-table-card { padding: 0; overflow: hidden; }
+    .ag-table-card .ag-section-header { padding-top: 14px; }
     .ag-srow { display: grid; grid-template-columns: auto minmax(0, 2.2fr) minmax(0, 1fr) minmax(120px, auto) 96px 200px; align-items: center; gap: 14px; padding: 12px 16px; }
     .ag-srow + .ag-srow { border-top: 1px solid var(--divider); }
     .ag-srow--head { padding-block: 10px; font-size: 12px; font-weight: var(--font-weight-medium); color: var(--text-secondary); background-color: var(--color-surface-inset); }
@@ -753,6 +779,8 @@ function readView(): View {
       .ag-flow { flex-direction: row; align-items: center; }
       .ag-summary { grid-template-columns: minmax(0, 1fr); }
       .ag-metric + .ag-metric { padding-left: 0; padding-top: 12px; border-left: 0; border-top: 1px solid var(--border-primary); }
+      .ag-types { gap: 12px; padding: 4px 8px 8px; }
+      .ag-type-toggle { gap: 10px; padding: 12px; }
       .ag-day { grid-template-columns: 52px minmax(0, 1fr); }
       .ag-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; padding-right: 12px; }
       .ag-row .status { display: none; }
@@ -768,6 +796,7 @@ export class AgendaPage {
   private readonly agendaApi = inject(AgendaApi);
   private readonly finance = inject(Finance);
   protected readonly tx = inject(Transactions);
+  protected readonly sharedExpenses = inject(Session).sharedExpenses;
   protected readonly views = VIEWS;
   protected readonly flowTypes: PaymentType[] = ['income', 'expense', 'transfer'];
   protected readonly breakdownLimit = 6;
@@ -837,6 +866,7 @@ export class AgendaPage {
     groupByType(this.filteredRows()).map(({ type, rows }) => ({
       type,
       count: rows.length,
+      open: rows.filter((row) => row.open).length,
       days: this.groupByDay(rows),
       subtotal: this.subtotal(type, rows),
     })),
@@ -910,6 +940,11 @@ export class AgendaPage {
       .filter((schedule) => type === 'all' || schedule.payment_type === type)
       .filter((schedule) => !text || schedule.title.toLocaleLowerCase('es').includes(text))
       .sort((a, b) => (a.next_run_date ?? '9999').localeCompare(b.next_run_date ?? '9999') || a.title.localeCompare(b.title));
+  });
+  /** Series the user manages here, and the ones a loan contract keeps (edited from the loan). */
+  protected readonly scheduleGroups = computed(() => {
+    const schedules = this.filteredSchedules();
+    return { regular: schedules.filter((schedule) => !isLoanManaged(schedule)), loan: schedules.filter((schedule) => isLoanManaged(schedule)) };
   });
   /** Active series with occurrences already due that the job has not generated yet. */
   protected readonly dueSchedules = computed(() =>

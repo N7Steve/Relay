@@ -522,6 +522,18 @@ const THEME_PREVIEWS: Record<ThemeChoice, [string, string, string, string]> = {
                 [attr.aria-checked]="compactRail()" (click)="compactRail.set(!compactRail())"></button>
             </span>
           </div>
+          <div class="set-row tone-violet">
+            <span class="set-icon"><relay-icon name="users" /></span>
+            <span class="set-text">
+              <strong>Gastos compartidos</strong>
+              <small>Muestra lo relacionado con gastos compartidos: la opción en cada gasto, sus marcas y los gastos ajustados de Informes. Al ocultarlo no se borra nada.</small>
+            </span>
+            <span class="set-control">
+              <button type="button" role="switch" class="switch" aria-label="Gastos compartidos"
+                [attr.aria-checked]="current.shared_expenses_enabled" [disabled]="feedback.busy()"
+                (click)="update({ shared_expenses_enabled: !current.shared_expenses_enabled })"></button>
+            </span>
+          </div>
           <div class="set-row tone-orange">
             <span class="set-icon"><relay-icon name="sparkles" /></span>
             <span class="set-text">
@@ -579,7 +591,7 @@ export class PreferencesSection {
   protected async update(changes: Partial<FullPreferences>): Promise<void> {
     await this.feedback.run('Preferencias guardadas', async () => {
       this.prefs.set(await this.api.updatePreferences(changes));
-      if ('preview_features_enabled' in changes) await this.session.refresh();
+      if ('preview_features_enabled' in changes || 'shared_expenses_enabled' in changes) await this.session.refresh();
     });
   }
 }

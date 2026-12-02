@@ -154,7 +154,7 @@ interface MyHousehold {
             [class.amount--debt]="Number(data.net_savings.amount) < 0">{{ amount(data.net_savings.amount, data.currency) }}</p>
           <p class="report-kpi-foot">
             <span class="delta-chip" title="Tasa de ahorro sobre los ingresos">{{ savingsRate(data) }}</span>
-            <span class="muted privacy-sensitive">{{ adjusted(data) ? 'Ajustado ' + amount(data.adjusted_savings.amount, data.currency) : 'Anterior ' + previousSavings(data) }}</span>
+            <span class="muted privacy-sensitive">{{ sharedExpenses() && adjusted(data) ? 'Ajustado ' + amount(data.adjusted_savings.amount, data.currency) : 'Anterior ' + previousSavings(data) }}</span>
           </p>
         </section>
         <section class="report-kpi" style="--tone: var(--color-blue-500)">
@@ -163,28 +163,30 @@ interface MyHousehold {
             [class.amount--debt]="Number(data.current.investment_return.amount) < 0">{{ signedAmount(data.current.investment_return.amount, data.currency) }}</p>
           <p class="report-kpi-foot"><span class="muted privacy-sensitive">Anterior {{ signedAmount(data.previous.investment_return.amount, data.currency) }}</span></p>
         </section>
-        <section class="report-kpi" style="--tone: var(--color-orange-500)">
-          <p class="report-kpi-label"><span class="report-kpi-icon"><relay-icon name="calculator" /></span>Gastos ajustados</p>
-          <p class="report-kpi-value privacy-sensitive">{{ amount(data.adjusted_expenses.amount, data.currency) }}</p>
-          <p class="report-kpi-foot"><span class="muted">Tu parte: los gastos compartidos cuentan a mitad</span></p>
-        </section>
-        <section class="report-kpi" style="--tone: var(--color-violet-500)">
-          <p class="report-kpi-label"><span class="report-kpi-icon"><relay-icon name="users" /></span>Gastos compartidos</p>
-          @if (shared(); as extra) {
-            @if (extra.debt.has_data) {
-              @let pending = Number(extra.debt.pending_debt.amount) > 0;
-              <p class="report-kpi-value privacy-sensitive" [style.color]="pending ? 'var(--color-warning)' : 'var(--amount-in)'">{{ money(extra.debt.pending_debt) }}</p>
-              <p class="report-kpi-foot"><span class="muted">{{ pending ? 'Pendiente de cobrar' : 'Sin deuda pendiente' }}</span></p>
+        @if (sharedExpenses()) {
+          <section class="report-kpi" style="--tone: var(--color-orange-500)">
+            <p class="report-kpi-label"><span class="report-kpi-icon"><relay-icon name="calculator" /></span>Gastos ajustados</p>
+            <p class="report-kpi-value privacy-sensitive">{{ amount(data.adjusted_expenses.amount, data.currency) }}</p>
+            <p class="report-kpi-foot"><span class="muted">Tu parte: los gastos compartidos cuentan a mitad</span></p>
+          </section>
+          <section class="report-kpi" style="--tone: var(--color-violet-500)">
+            <p class="report-kpi-label"><span class="report-kpi-icon"><relay-icon name="users" /></span>Gastos compartidos</p>
+            @if (shared(); as extra) {
+              @if (extra.debt.has_data) {
+                @let pending = Number(extra.debt.pending_debt.amount) > 0;
+                <p class="report-kpi-value privacy-sensitive" [style.color]="pending ? 'var(--color-warning)' : 'var(--amount-in)'">{{ money(extra.debt.pending_debt) }}</p>
+                <p class="report-kpi-foot"><span class="muted">{{ pending ? 'Pendiente de cobrar' : 'Sin deuda pendiente' }}</span></p>
+              } @else {
+                <p class="report-kpi-value muted">—</p>
+                <p class="report-kpi-foot"><span class="muted">Sin datos de gastos compartidos</span></p>
+              }
             } @else {
-              <p class="report-kpi-value muted">—</p>
-              <p class="report-kpi-foot"><span class="muted">Sin datos de gastos compartidos</span></p>
+              <p class="skeleton report-kpi-skeleton"></p><p class="skeleton skeleton-line short"></p>
             }
-          } @else {
-            <p class="skeleton report-kpi-skeleton"></p><p class="skeleton skeleton-line short"></p>
-          }
-        </section>
+          </section>
+        }
       } @else {
-        @for (item of [1, 2, 3, 4, 5, 6]; track item) {
+        @for (item of [1, 2, 3, 4, 5, 6].slice(0, sharedExpenses() ? 6 : 4); track item) {
           <section class="report-kpi"><p class="skeleton skeleton-line"></p><p class="skeleton report-kpi-skeleton"></p><p class="skeleton skeleton-line short"></p></section>
         }
       }
@@ -501,9 +503,9 @@ interface MyHousehold {
     <ng-template #householdSection>
     @if (showHousehold()) {
       <section class="card report">
-        <ng-container *ngTemplateOutlet="head; context: { key: 'household', icon: 'users', tone: 'var(--color-orange-500)', title: 'Hogar y gastos compartidos' }" />
+        <ng-container *ngTemplateOutlet="head; context: { key: 'household', icon: 'users', tone: 'var(--color-orange-500)', title: sharedExpenses() ? 'Hogar y gastos compartidos' : 'Hogar' }" />
         @if (sections.isOpen('household')) {
-          @if (shared(); as data) {
+          @if (sharedExpenses() && shared(); as data) {
             @if (data.debt.has_data || Number(data.adjusted_expenses.amount) !== 0) {
               <div class="mini-totals">
                 <div><span>{{ Number(data.debt.pending_debt.amount) > 0 ? 'Pendiente de cobrar' : 'Gastos compartidos saldados' }}</span>
@@ -546,7 +548,7 @@ interface MyHousehold {
               }
             </div>
           }
-          @if (!households().length && shared() && !shared()!.debt.has_data && Number(shared()!.adjusted_expenses.amount) === 0) {
+          @if (sharedExpenses() && !households().length && shared() && !shared()!.debt.has_data && Number(shared()!.adjusted_expenses.amount) === 0) {
             <p class="muted small">No hay gastos compartidos en este periodo. Marca una transacción como gasto compartido para verla aquí.</p>
           }
         }
@@ -779,6 +781,8 @@ export class ReportsPage {
   private readonly phase3 = inject(Phase3);
   private readonly session = inject(Session);
   private readonly settings = inject(SettingsApi);
+  /** Ajustes · Gastos compartidos: off hides the adjusted and shared figures (the data stays). */
+  protected readonly sharedExpenses = this.session.sharedExpenses;
   protected readonly Number = Number;
   protected readonly String = String;
   protected readonly periodTypes = PERIOD_TYPES;
@@ -829,7 +833,9 @@ export class ReportsPage {
     this.finance.allAccounts().some((account) => account.account_type === 'investment' || account.account_type === 'crypto'),
   );
   protected readonly householdAccounts = computed(() => this.finance.allAccounts().filter((account) => account.household));
-  protected readonly showHousehold = computed(() => this.householdAccounts().length > 0 || !!this.shared()?.debt.has_data);
+  protected readonly showHousehold = computed(
+    () => this.householdAccounts().length > 0 || (this.sharedExpenses() && !!this.shared()?.debt.has_data),
+  );
 
   /** Sections shown, in the user's order (investments and household only when they apply). */
   protected readonly visibleSections = computed(() =>

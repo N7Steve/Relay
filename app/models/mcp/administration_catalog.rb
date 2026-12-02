@@ -8,6 +8,7 @@ class Mcp::AdministrationCatalog
     actions = %w[update_account_share update_budget_share update_member_role delete_account unlink_account disconnect_bank]
     sections = { type: "array", maxItems: 40, uniqueItems: true, items: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } }
     preferences = { show_sidebar: c::BOOLEAN, default_period: c::STRING, default_account_order: c::STRING, theme: { type: "string", enum: User::THEMES }, preview_features_enabled: c::BOOLEAN,
+      shared_expenses_enabled: c::BOOLEAN.merge(description: "Show shared expenses (report cards, forms, badges). Display only: shared_expense marks are kept."),
       reports_section_order: sections.merge(description: "Order of the report sections, shared with the classic reports. Unknown keys are kept and ignored."),
       home_section_order: sections.merge(description: "Order of the Relay web home widgets."),
       home_hidden_sections: sections.merge(description: "Relay web home widgets hidden by the user.") }

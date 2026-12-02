@@ -11,6 +11,8 @@ export interface FullPreferences {
   default_account_order: string;
   theme: ThemeChoice;
   preview_features_enabled: boolean;
+  /** Show shared expenses; hiding them keeps every movement's mark. */
+  shared_expenses_enabled: boolean;
   /** Report sections in the user's order, shared with the classic reports (empty: default order). */
   reports_section_order?: string[];
   /** Home widgets in the user's order and the hidden ones (empty: defaults). */

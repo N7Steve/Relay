@@ -143,7 +143,7 @@ fun dayLabel(date: String, today: LocalDate = LocalDate.now()): String {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(transaction.name.ifBlank { "Sin descripción" }, style = MaterialTheme.typography.bodyLarge, color = Relay.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (transaction.sharedExpense) SharedMark(Modifier.padding(start = 6.dp))
+                if (transaction.sharedExpense && LocalSharedExpenses.current) SharedMark(Modifier.padding(start = 6.dp))
             }
             val type = transaction.type
             val detail = listOfNotNull(
@@ -256,7 +256,7 @@ fun LazyListScope.feedFooter(state: FeedState, onRetry: () -> Unit, emptyTitle: 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(transaction.name.ifBlank { "Sin descripción" }, style = MaterialTheme.typography.titleMedium,
                             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (transaction.sharedExpense) SharedMark(Modifier.padding(start = 8.dp), size = 18.dp)
+                        if (transaction.sharedExpense && LocalSharedExpenses.current) SharedMark(Modifier.padding(start = 8.dp), size = 18.dp)
                     }
                     Text(longDate(transaction.date), style = MaterialTheme.typography.bodySmall, color = Relay.muted, maxLines = 1)
                 }
@@ -431,9 +431,10 @@ private fun typeTone(transaction: Transaction): Color = when (transaction.type) 
     var open by rememberSaveable(transaction.id) { mutableStateOf(false) }
     val rotation by animateFloatAsState(if (open) 180f else 0f, tween(Relay.BASE, easing = Relay.easeOut), label = "more")
     val ordinary = transaction.type.ordinary
+    val sharedVisible = LocalSharedExpenses.current
     val facts = buildList {
         add("Fecha" to numericDate(transaction.date))
-        if (ordinary) add("Gasto compartido" to if (transaction.sharedExpense) "Sí, se reparte a medias" else "No")
+        if (ordinary && sharedVisible) add("Gasto compartido" to if (transaction.sharedExpense) "Sí, se reparte a medias" else "No")
         kindLabel(transaction.kind)?.let { add("Naturaleza" to it) }
         if (transaction.excluded) add("Informes" to "Excluido de informes y presupuestos")
         add("Origen" to sourceLabel(transaction.source))
