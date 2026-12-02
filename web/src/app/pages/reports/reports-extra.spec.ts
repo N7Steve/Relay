@@ -3,9 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { customMonthEnd, customMonthStart, periodFor, periodLabel, shiftPeriod } from '../../core/reports';
 import { CSV_TEMPLATE_TYPES, presetType } from '../imports/api';
-import { BreakdownApi, shareOf, sheetsFeedUrl } from './breakdown-api';
+import { BreakdownApi, movementsLabel, shareOf, sheetsFeedUrl } from './breakdown-api';
 import { householdCategoryParams } from './breakdown-household';
-import { barWidth, movementsLabel, sortGroups } from './report-breakdown';
+import { barWidth, sortGroups } from './report-breakdown';
 import { budgetUsed, periodMonths, savingsRate } from './report-print';
 
 describe('custom month periods', () => {

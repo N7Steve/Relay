@@ -29,9 +29,11 @@ class Account::Household::Report
 
   attr_reader :account, :period
 
-  def initialize(account, period:)
+  def initialize(account, period:, detail_user: nil)
     @account = account
     @period = period
+    @detail_user_id = detail_user&.id
+    @expense_units = {} if detail_user
     @units_per_currency = 10**Money::Currency.new(account.currency).default_precision
   end
 
@@ -87,6 +89,16 @@ class Account::Household::Report
   def categories
     compute
     @categories.values.sort_by { |row| -row.amount }
+  end
+
+  def expense_movements(category_id)
+    compute
+    exact = @expense_units&.fetch(category_id, nil)
+    return {} unless exact
+
+    total = (@categories.fetch(category_id).shares.fetch(@detail_user_id, 0) * @units_per_currency).to_i
+    reconcile_units(exact, exact.transform_values(&:truncate), total)
+      .transform_values { |units| units.to_d / @units_per_currency }
   end
 
   def expenses = compute && @totals[:expenses]
@@ -152,13 +164,13 @@ class Account::Household::Report
           elsif transaction.household_contribution_declined?
             @totals[:other_inflows] += -amount
           elsif transfer.nil? && !transaction.transfer? && transaction.category_id.present?
-            add_expense(transaction, amount)
+            add_expense(entry, amount)
           else
             @totals[:pending_amount] += -amount
             @totals[:pending_count] += 1
           end
         elsif Account::Household.expense?(entry)
-          add_expense(transaction, amount)
+          add_expense(entry, amount)
           @totals[:mortgage_paid] += amount if transfer&.to_account&.mortgage_loan?
         elsif transaction.household_adjustment?
           add_compensation(transfer, amount)
@@ -191,7 +203,8 @@ class Account::Household::Report
       end
     end
 
-    def add_expense(transaction, amount)
+    def add_expense(entry, amount)
+      transaction = entry.transaction
       @totals[:expenses] += amount
       category = top_level(transaction.category)
       weights = split_weights(transaction)
@@ -204,6 +217,9 @@ class Account::Household::Report
       units = (amount * @units_per_currency).to_i
       proportions.each do |user_id, proportion|
         exact_shares[user_id] += units * proportion
+      end
+      if (proportion = proportions[@detail_user_id])
+        (@expense_units[category&.id] ||= {})[entry] = units * proportion
       end
     end
 

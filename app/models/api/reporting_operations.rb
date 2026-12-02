@@ -438,15 +438,30 @@ module Api::ReportingOperations
   # first, with the same amounts the row adds up. Empty when the period has no
   # such row.
   def get_transactions_breakdown_entries(args)
-    period, accounts = report_period(args), report_accounts(args)
+    period = report_period(args)
     limit = args.fetch("limit", 200)
-    breakdown = Reports::TransactionsBreakdown.new(family, user: user, period: period, accounts: accounts,
-      adjust_shared_expenses: args.fetch("adjust_shared_expenses", false))
-    records = breakdown.group_entries(key: args.fetch("group_key"), type: args.fetch("type"), subcategory_id: args["subcategory_id"]) || []
+    selection = { key: args.fetch("group_key"), subcategory_id: args["subcategory_id"] }
+    if args["type"] == "household"
+      invalid!("Household breakdown does not accept account filters") if args["account_ids"]
+      accounts = my_household_accounts
+      records = household_expenses(period, accounts).group_entries(**selection)
+      selected = records.first(limit)
+      transactions = selected.map { |record| record[:entry].transaction }
+      ActiveRecord::Associations::Preloader.new(records: transactions, associations: :merchant).call
+      entries = selected.zip(transactions).map do |record, transaction|
+        breakdown_entry_json(record.merge(transaction: transaction, category: transaction.category, merchant: transaction.merchant))
+      end
+    else
+      accounts = report_accounts(args)
+      breakdown = Reports::TransactionsBreakdown.new(family, user: user, period: period, accounts: accounts,
+        adjust_shared_expenses: args.fetch("adjust_shared_expenses", false))
+      records = breakdown.group_entries(**selection, type: args.fetch("type")) || []
+      entries = records.first(limit).map { |record| breakdown_entry_json(record) }
+    end
     report_envelope(period, accounts).merge(
       group_key: args.fetch("group_key"), type: args.fetch("type"), subcategory_id: args["subcategory_id"],
       count: records.length, total: records.sum(BigDecimal("0")) { |record| record[:amount].to_d }.to_s("F"),
-      truncated: records.length > limit, entries: records.first(limit).map { |record| breakdown_entry_json(record) })
+      truncated: records.length > limit, entries: entries)
   end
 
   # The classic reports' monthly CSV: one row per category and a column per month.
@@ -487,7 +502,7 @@ module Api::ReportingOperations
     # The actor's share of household expenses by category, apart from the
     # personal breakdown; nil when they belong to no household account.
     def household_expenses_json(period)
-      expenses = Reports::HouseholdExpenses.new(family, user: user, period: period, accounts: my_household_accounts.to_a)
+      expenses = household_expenses(period, my_household_accounts)
       return if expenses.accounts.empty?
 
       { total: expenses.total.to_s("F"), household_total: expenses.household_total.to_s("F"),
@@ -496,8 +511,23 @@ module Api::ReportingOperations
           category = row.category || Category.uncategorized
           { key: row.category&.id || "uncategorized", category_id: row.category&.id, name: category.name,
             color: category.color || Category::UNCATEGORIZED_COLOR, icon: category.lucide_icon,
-            total: row.amount.to_s("F"), household_total: row.household_amount.to_s("F"), account_ids: row.account_ids }
+            total: row.amount.to_s("F"), household_total: row.household_amount.to_s("F"), account_ids: row.account_ids,
+            count: row.entries.size, subcategories: household_subcategories_json(row) }
         end }
+    end
+
+    def household_expenses(period, accounts)
+      Reports::HouseholdExpenses.new(family, user: user, period: period, accounts: accounts.to_a)
+    end
+
+    def household_subcategories_json(row)
+      row.entries.group_by { |record| record[:entry].transaction.category }.filter_map do |category, entries|
+        next unless category&.subcategory?
+
+        total = entries.sum { |record| record[:amount] }
+        { category_id: category.id, name: category.name, color: category.color, icon: category.lucide_icon,
+          total: total.to_s("F"), count: entries.length }
+      end.sort_by { |sub| [ -sub[:total].to_d, sub[:name], sub[:category_id] ] }
     end
 
     def report_period(args, max_days: 3660)

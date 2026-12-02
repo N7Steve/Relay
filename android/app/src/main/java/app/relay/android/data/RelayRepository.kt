@@ -295,6 +295,8 @@ class RelayRepository(
     /** The signed-in user's personal tags, alphabetically. */
     suspend fun tags(): List<TagRef> = api.json.decodeFromString(authorized("/tags"))
 
+    suspend fun transaction(id: String): Transaction = api.json.decodeFromString(authorized("/transactions/$id"))
+
     /** [draft] carries an external_id so a retried submission never records the movement twice. */
     suspend fun createTransaction(draft: JsonObject): Transaction =
         api.json.decodeFromString(authorized("/transactions", method = "POST", body = fields("transaction" to draft)))

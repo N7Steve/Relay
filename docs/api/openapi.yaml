@@ -7197,6 +7197,7 @@ components:
           - income
           - expense
           - transfer
+          - household
         subcategory_id:
           type: string
           pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -16499,8 +16500,8 @@ paths:
         movement (neither income nor expense). adjust_shared_expenses counts only
         the user's part of shared expenses. household_expenses (null when the caller
         belongs to no household account or account_ids is given) lists the caller's
-        share of their household accounts' expenses by top-level category, apart from
-        and never included in the personal groups or totals.
+        share of household expenses by category and subcategory with movement counts,
+        apart from the personal groups and totals.
       tags:
       - Daily operations
       security:
@@ -16558,7 +16559,8 @@ paths:
       summary: Every movement behind one get_transactions_breakdown row (or one of
         its subcategories) in the period, newest first, in family currency with the
         same amounts the row adds up (default limit 200, truncated flag when there
-        are more).
+        are more). Use type household for the caller's shares of household expenses,
+        without account_ids.
       tags:
       - Daily operations
       security:

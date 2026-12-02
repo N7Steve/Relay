@@ -68,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -101,6 +102,7 @@ import app.relay.android.data.ActivityReport
 import app.relay.android.data.CashFlow
 import app.relay.android.data.CashFlowNode
 import app.relay.android.data.HouseholdExpenses
+import app.relay.android.data.HouseholdExpenseMovements
 import app.relay.android.data.DiskState
 import app.relay.android.data.FlowCategory
 import app.relay.android.data.SpendingTrend
@@ -114,6 +116,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 private val spanish = Locale.forLanguageTag("es-ES")
 private val monthTitle = DateTimeFormatter.ofPattern("MMMM yyyy", spanish)
@@ -130,7 +133,7 @@ private fun percent(value: BigDecimal) = String.format(spanish, "%.1f %%", value
 
 /** Categories to list when a report row is opened; a parent includes its subcategories. */
 private data class CategorySelection(val name: String, val color: Color, val icon: String?, val total: BigDecimal,
-    val categoryIds: List<String>, val start: LocalDate, val categoryId: String?)
+    val categoryIds: List<String>, val start: LocalDate, val categoryId: String?, val householdKey: String? = null)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun ReportsScreen(vm: AppViewModel, session: DiskState, onTransaction: (Transaction) -> Unit) {
@@ -283,7 +286,7 @@ private class LastShown<T> { var value: T? = null }
         Box(Modifier.stale(flow != null && state.flows[month] == null)) { CategoriesCard(flow, pending, month, icons, onCategory) }
         Box(Modifier.stale(flow != null && state.flows[month] == null)) { TransfersCard(flow, activity) }
         shownWhileLoading(state.household[month], pending)?.expenses?.takeIf { it.categories.isNotEmpty() }?.let { household ->
-            Box(Modifier.stale(state.household[month] == null)) { HouseholdExpensesCard(household, icons, currency) }
+            Box(Modifier.stale(state.household[month] == null)) { HouseholdExpensesCard(household, icons, currency, month, onCategory) }
         }
     }
 }
@@ -292,7 +295,9 @@ private class LastShown<T> { var value: T? = null }
  * «Gastos del hogar»: the user's share of the household accounts' expenses by category, kept apart from personal
  * income, expenses and savings (which never include household accounts), as the web report's breakdown.
  */
-@Composable private fun HouseholdExpensesCard(data: HouseholdExpenses, icons: Map<String, String?>, currency: String) {
+@Composable private fun HouseholdExpensesCard(
+    data: HouseholdExpenses, icons: Map<String, String?>, currency: String, month: LocalDate, onCategory: (CategorySelection) -> Unit,
+) {
     val names = data.accounts.joinToString(", ") { it.name }
     ReportCard("Gastos del hogar", "Tu parte de los gastos de $names, aparte de tus gastos personales") {
         val total = data.total.toBigDecimalOrNull() ?: BigDecimal.ZERO
@@ -310,21 +315,62 @@ private class LastShown<T> { var value: T? = null }
         val largest = data.categories.maxOfOrNull { it.total.toBigDecimalOrNull() ?: BigDecimal.ZERO } ?: BigDecimal.ZERO
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             data.categories.forEachIndexed { index, row ->
+                var expanded by rememberSaveable(row.key, month.toString()) { mutableStateOf(false) }
                 val mine = row.total.toBigDecimalOrNull() ?: BigDecimal.ZERO
                 val tone = row.color?.let(::parseHex) ?: chartPalette[index % chartPalette.size]
-                val icon = categoryIcon(row.icon ?: row.categoryId?.let(icons::get) ?: if (row.categoryId == null) UNCATEGORIZED_ICON else null)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(icon, tone, size = 36.dp)
+                val icon = row.icon ?: row.categoryId?.let(icons::get) ?: if (row.categoryId == null) UNCATEGORIZED_ICON else null
+                val openMovements = { onCategory(CategorySelection(row.name, tone, icon, mine, emptyList(), month, null, row.key)) }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = openMovements)
+                        .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBadge(categoryIcon(icon), tone, size = 36.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(row.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(formatMoney(mine, currency), style = MaterialTheme.typography.bodyMedium.merge(tabular).copy(fontWeight = FontWeight.Medium))
                         }
-                        val share = if (largest.signum() > 0) mine.multiply(BigDecimal(100)).divide(largest, 2, java.math.RoundingMode.HALF_UP) else BigDecimal.ZERO
+                        val share = if (largest.signum() > 0) mine.multiply(BigDecimal(100)).divide(largest, 2, RoundingMode.HALF_UP) else BigDecimal.ZERO
                         ShareBar(share, tone, Modifier.fillMaxWidth())
                         Text("Total del hogar ${formatMoney(row.householdTotal.toBigDecimalOrNull() ?: BigDecimal.ZERO, currency)}",
                             style = MaterialTheme.typography.labelSmall.merge(tabular), color = Relay.muted)
+                    }
+                    CategoryChevron(
+                        expanded = expanded && row.subcategories.isNotEmpty(),
+                        label = when {
+                            row.subcategories.isEmpty() -> "Ver movimientos"
+                            expanded -> "Ocultar subcategorías"
+                            else -> "Ver subcategorías"
+                        },
+                        onClick = if (row.subcategories.isEmpty()) openMovements else { { expanded = !expanded } },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = expanded && row.subcategories.isNotEmpty(),
+                    enter = expandVertically(tween(Relay.BASE, easing = Relay.easeOut)) + fadeIn(tween(Relay.BASE)),
+                    exit = shrinkVertically(tween(Relay.BASE, easing = Relay.easeOut)) + fadeOut(tween(Relay.FAST)),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(start = 44.dp, end = 40.dp, bottom = 8.dp)) {
+                        row.subcategories.forEach { child ->
+                            val amount = child.total.toBigDecimal()
+                            val color = child.color?.let(::parseHex) ?: tone
+                            val childIcon = child.icon ?: icons[child.categoryId]
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                                    onCategory(CategorySelection(child.name, color, childIcon, amount, emptyList(), month, child.categoryId, row.key))
+                                }.padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconBadge(categoryIcon(childIcon), color, size = 28.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text(child.name, Modifier.weight(1f), color = Relay.secondary, style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(8.dp))
+                                Text(formatMoney(amount, currency), style = MaterialTheme.typography.bodyMedium.merge(tabular))
+                            }
+                        }
                     }
                 }
             }
@@ -785,7 +831,6 @@ private fun nodeColor(node: CashFlowNode, index: Int) = node.color?.let(::parseH
     val share = if (total.signum() > 0) amount.multiply(BigDecimal(100)).divide(total, 1, RoundingMode.HALF_UP) else BigDecimal.ZERO
     val icon = node.categoryId?.let(icons::get)
     val ids = listOfNotNull(node.categoryId) + category.children.mapNotNull { it.categoryId }
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(Relay.BASE, easing = Relay.easeOut), label = "chevron")
     val background by animateColorAsState(if (expanded) Relay.surface2.copy(alpha = 0.5f) else Relay.surface2.copy(alpha = 0f),
         tween(Relay.BASE), label = "row")
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(background)) {
@@ -813,13 +858,10 @@ private fun nodeColor(node: CashFlowNode, index: Int) = node.color?.let(::parseH
                 }
             }
             // The slot is kept on every row so amounts and bars line up.
-            Box(
-                Modifier.padding(start = 2.dp).size(34.dp).clip(CircleShape)
-                    .then(if (category.children.isNotEmpty()) Modifier.clickable { expanded = !expanded } else Modifier),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (category.children.isNotEmpty()) Icon(Icons.Outlined.ExpandMore,
-                    if (expanded) "Ocultar subcategorías" else "Ver subcategorías", tint = Relay.secondary, modifier = Modifier.rotate(rotation))
+            if (category.children.isNotEmpty()) {
+                CategoryChevron(expanded, if (expanded) "Ocultar subcategorías" else "Ver subcategorías") { expanded = !expanded }
+            } else {
+                Spacer(Modifier.padding(start = 2.dp).size(34.dp))
             }
         }
         AnimatedVisibility(
@@ -864,6 +906,16 @@ private fun nodeColor(node: CashFlowNode, index: Int) = node.color?.let(::parseH
     }
 }
 
+@Composable private fun CategoryChevron(expanded: Boolean, label: String, onClick: () -> Unit) {
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(Relay.BASE, easing = Relay.easeOut), label = "chevron")
+    Box(
+        Modifier.padding(start = 2.dp).size(34.dp).clip(CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Outlined.ExpandMore, label, tint = Relay.secondary, modifier = Modifier.rotate(rotation))
+    }
+}
+
 /** A share of 0–100 % as a rounded bar that grows into place. */
 @Composable private fun ShareBar(share: BigDecimal, color: Color, modifier: Modifier, height: Dp = 5.dp) {
     val fraction by animateFloatAsState((share.toFloat() / 100f).coerceIn(0f, 1f), tween(600, easing = Relay.easeOut), label = "share")
@@ -884,6 +936,7 @@ private fun nodeColor(node: CashFlowNode, index: Int) = node.color?.let(::parseH
     var attempt by remember { mutableStateOf(0) }
     val result by produceState<Result<List<Transaction>>?>(null, selection, attempt) {
         value = null
+        if (selection.householdKey != null) return@produceState
         value = try {
             Result.success(vm.categoryTransactions(selection.categoryIds, selection.start, ReportState.end(selection.start)))
         } catch (error: CancellationException) {
@@ -906,6 +959,10 @@ private fun nodeColor(node: CashFlowNode, index: Int) = node.color?.let(::parseH
             }
             Spacer(Modifier.height(16.dp))
             HorizontalDivider(color = Relay.border, modifier = Modifier.padding(horizontal = 16.dp))
+            if (selection.householdKey != null) {
+                HouseholdCategoryMovements(selection, selection.householdKey, vm, onTransaction)
+                return@Column
+            }
             val movements = result?.getOrNull().orEmpty()
             // Only what adds up to the category's total is listed as such; the rest comes after, set apart.
             val (counted, apart) = movements.partition { it.countsInCategoryTotals }
@@ -930,6 +987,74 @@ private fun nodeColor(node: CashFlowNode, index: Int) = node.color?.let(::parseH
                         movements.isEmpty() -> CardMessage("No hay movimientos en esta categoría este mes.")
                         else -> Spacer(Modifier.height(8.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun HouseholdCategoryMovements(
+    selection: CategorySelection, householdKey: String, vm: AppViewModel, onTransaction: (Transaction) -> Unit,
+) {
+    var attempt by remember { mutableStateOf(0) }
+    val result by produceState<Result<HouseholdExpenseMovements>?>(null, selection, attempt) {
+        value = null
+        value = try {
+            Result.success(vm.householdExpenseMovements(householdKey, selection.categoryId, selection.start, ReportState.end(selection.start)))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf(false) }
+    var openError by remember { mutableStateOf<String?>(null) }
+    val data = result?.getOrNull()
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 16.dp)) {
+        openError?.let { message -> item(key = "open-error") { ErrorBanner(message, Modifier.padding(vertical = 8.dp)) } }
+        when {
+            result == null -> item {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(26.dp), color = Relay.violet, strokeWidth = 2.5.dp)
+                }
+            }
+            result?.isFailure == true -> item {
+                ErrorBanner(vm.describe(result!!.exceptionOrNull()!!), Modifier.padding(vertical = 8.dp)) { attempt++ }
+            }
+            data == null || data.entries.isEmpty() -> item { CardMessage("No hay movimientos en esta categoría este mes.") }
+            else -> {
+                item(key = "count") { SheetSection("Movimientos · tu parte", data.count) }
+                items(data.entries, key = { it.entryId }) { movement ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !opening) {
+                            opening = true
+                            openError = null
+                            scope.launch {
+                                try {
+                                    onTransaction(vm.transaction(movement.transactionId))
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Exception) {
+                                    openError = vm.describe(error)
+                                } finally {
+                                    opening = false
+                                }
+                            }
+                        }.padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(movement.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${LocalDate.parse(movement.date).format(dayMonth)} · ${movement.account.name}",
+                                style = MaterialTheme.typography.labelSmall, color = Relay.muted)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(formatMoney(movement.amount.toBigDecimal(), data.currency), style = MaterialTheme.typography.bodyMedium.merge(tabular))
+                    }
+                }
+                if (data.truncated) item {
+                    CardMessage("Se muestran los ${data.entries.size} movimientos más recientes de ${data.count}.")
                 }
             }
         }

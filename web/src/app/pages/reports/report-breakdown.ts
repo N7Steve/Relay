@@ -12,6 +12,7 @@ import {
   type BreakdownType,
   type TransactionsBreakdown,
   groupLabel,
+  movementsLabel,
   shareOf,
 } from './breakdown-api';
 import { BreakdownHousehold } from './breakdown-household';
@@ -26,11 +27,6 @@ export function sortGroups<T extends { total: string; count: number }>(rows: rea
   const value = (row: T) => (by === 'count' ? row.count : Number(row.total));
   const sign = direction === 'asc' ? 1 : -1;
   return [...rows].sort((a, b) => (value(a) - value(b)) * sign);
-}
-
-/** "1 movimiento" / "12 movimientos". */
-export function movementsLabel(count: number): string {
-  return `${count.toLocaleString('es-ES')} ${count === 1 ? 'movimiento' : 'movimientos'}`;
 }
 
 /** Bar width (0–100) of a value against the largest one. */
@@ -200,7 +196,7 @@ export function barWidth(value: string, max: number): number {
 
       @if (d.household_expenses; as household) {
         @if (household.categories.length) {
-          <relay-breakdown-household [data]="household" [currency]="d.currency" [period]="period()" />
+          <relay-breakdown-household [data]="household" [currency]="d.currency" [period]="period()" (changed)="reload()" />
         }
       }
 

@@ -90,6 +90,57 @@ class Api::V1::ReportBreakdownOperationsTest < ActionDispatch::IntegrationTest
     assert_nil response.parsed_body.fetch("household_expenses")
   end
 
+  test "household categories expand to the caller's share of expenses and refunds" do
+    member = users(:family_member)
+    household = @user.family.accounts.create!(name: "Shared", owner: @user, balance: 0, currency: "USD", accountable: Depository.new)
+    household.share_with!(member, permission: "full_control")
+    household.replace_household_members!([ { user_id: @user.id }, { user_id: member.id } ])
+    category = categories(:food_and_drink)
+    subcategory = categories(:subcategory)
+    create = ->(name, amount, category, **attributes) do
+      household.entries.create!(name: name, amount: amount, currency: "USD", date: Date.current,
+        entryable: Transaction.new(category: category, **attributes))
+    end
+    create.call("Groceries", 81.01, subcategory)
+    create.call("Refund", -11, subcategory)
+    create.call("Direct expense", 20.01, category)
+    create.call("Other member", 30, subcategory, household_user_ids: [ member.id ])
+    create.call("Excluded", 100, subcategory).update!(excluded: true)
+    create.call("Fee", 5, nil)
+
+    invoke("get_transactions_breakdown", @period)
+    assert_response :success, response.body
+    food, uncategorized = response.parsed_body.dig("household_expenses", "categories")
+    assert_equal 3, food.fetch("count")
+    sub = food.fetch("subcategories").sole
+    assert_equal [ subcategory.id, 2 ], sub.values_at("category_id", "count")
+    assert_equal [], uncategorized.fetch("subcategories")
+
+    args = @period.merge(type: "household", group_key: food.fetch("key"))
+    invoke("get_transactions_breakdown_entries", args)
+    assert_response :success, response.body
+    assert_equal food.fetch("total"), response.parsed_body.fetch("total")
+    assert_equal [ "Direct expense", "Groceries", "Refund" ], response.parsed_body.fetch("entries").pluck("name").sort
+    assert_equal food.fetch("total").to_d, response.parsed_body.fetch("entries").sum { |entry| entry.fetch("amount").to_d }
+
+    invoke("get_transactions_breakdown_entries", args.merge(subcategory_id: subcategory.id, limit: 1))
+    assert_response :success, response.body
+    assert_equal [ sub.fetch("total"), 2, true ], response.parsed_body.values_at("total", "count", "truncated")
+
+    invoke("get_transactions_breakdown_entries", args.merge(group_key: "uncategorized"))
+    assert_response :success, response.body
+    assert_equal uncategorized.fetch("total"), response.parsed_body.fetch("total")
+    assert_equal [ "Fee" ], response.parsed_body.fetch("entries").pluck("name")
+
+    invoke("get_transactions_breakdown_entries", args.merge(account_ids: [ household.id ]))
+    assert_response :unprocessable_entity
+
+    @key.update!(user: users(:empty))
+    invoke("get_transactions_breakdown_entries", args)
+    assert_response :success, response.body
+    assert_empty response.parsed_body.fetch("entries")
+  end
+
   test "transactions breakdown export returns the monthly category CSV" do
     @account.entries.create!(name: "=Groceries", date: Date.current, amount: "45", currency: "USD", entryable: Transaction.new(category: categories(:food_and_drink)))
 

@@ -49,15 +49,15 @@ class Mcp::ReportingCatalog
         sort_direction: { type: "string", enum: Reports::TransactionsBreakdown::SORT_DIRECTIONS },
         adjust_shared_expenses: c::BOOLEAN
       ), required: %w[start_date end_date], read: true,
-        description: "Gross income, expenses and transfers to excluded accounts of a period grouped by top-level category in family currency, with subcategories, their largest entries and transaction counts, plus each managed portfolio's market movement (neither income nor expense). adjust_shared_expenses counts only the user's part of shared expenses. household_expenses (null when the caller belongs to no household account or account_ids is given) lists the caller's share of their household accounts' expenses by top-level category, apart from and never included in the personal groups or totals."),
+        description: "Gross income, expenses and transfers to excluded accounts of a period grouped by top-level category in family currency, with subcategories, their largest entries and transaction counts, plus each managed portfolio's market movement (neither income nor expense). adjust_shared_expenses counts only the user's part of shared expenses. household_expenses (null when the caller belongs to no household account or account_ids is given) lists the caller's share of household expenses by category and subcategory with movement counts, apart from the personal groups and totals."),
       c.definition("get_transactions_breakdown_entries", filter.merge(
         group_key: { type: "string", minLength: 1, maxLength: 120, description: "The key of a get_transactions_breakdown group (a category id, uncategorized, other_investments, transfer_fallback or a transfer pair key)." },
-        type: { type: "string", enum: %w[income expense transfer] },
+        type: { type: "string", enum: %w[income expense transfer household] },
         subcategory_id: c::ID,
         adjust_shared_expenses: c::BOOLEAN,
         limit: { type: "integer", minimum: 1, maximum: 500 }
       ), required: %w[start_date end_date group_key type], read: true,
-        description: "Every movement behind one get_transactions_breakdown row (or one of its subcategories) in the period, newest first, in family currency with the same amounts the row adds up (default limit 200, truncated flag when there are more)."),
+        description: "Every movement behind one get_transactions_breakdown row (or one of its subcategories) in the period, newest first, in family currency with the same amounts the row adds up (default limit 200, truncated flag when there are more). Use type household for the caller's shares of household expenses, without account_ids."),
       c.definition("export_transactions_breakdown", filter, required: %w[start_date end_date], read: true,
         description: "CSV of income and expense categories with one column per (custom) month of the period and totals, as the classic reports export."),
       c.definition("get_account_forecast", { account_id: c::ID, horizon_months: { type: "integer", enum: ScheduledPayment::Forecast::HORIZONS } }, required: [ "account_id" ], read: true,

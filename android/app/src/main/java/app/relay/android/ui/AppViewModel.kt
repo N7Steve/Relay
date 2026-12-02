@@ -9,6 +9,7 @@ import app.relay.android.data.DiskState
 import app.relay.android.data.NetWorthRange
 import app.relay.android.data.RelayRepository
 import app.relay.android.data.householdExpenses
+import app.relay.android.data.householdExpenseMovements
 import app.relay.android.data.householdSetup
 import app.relay.android.data.transactionOptions
 import app.relay.android.data.SessionExpiredException
@@ -315,6 +316,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun transactionOptions(id: String) = repository.transactionOptions(id)
     suspend fun householdSetup(accountId: String) = repository.householdSetup(accountId)
     suspend fun householdExpenses(start: java.time.LocalDate, end: java.time.LocalDate) = repository.householdExpenses(start, end)
+    suspend fun householdExpenseMovements(key: String, subcategoryId: String?, start: java.time.LocalDate, end: java.time.LocalDate) =
+        repository.householdExpenseMovements(key, subcategoryId, start, end)
+    suspend fun transaction(id: String) = repository.transaction(id)
 
     /**
      * Saves one household option of a movement at once (as the web drawer does) and refreshes what depends on it.

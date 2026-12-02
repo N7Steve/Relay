@@ -63,6 +63,8 @@ export interface HouseholdExpenseCategory {
   household_total: string;
   /** Household accounts the category's expenses come from. */
   account_ids: string[];
+  count?: number;
+  subcategories?: Omit<BreakdownSubcategory, 'entries'>[];
 }
 
 export interface HouseholdExpenses {
@@ -97,7 +99,7 @@ export interface BreakdownMovements {
 /** The row whose movements are listed: a group, or one of its subcategories. */
 export interface BreakdownRowRef {
   groupKey: string;
-  type: BreakdownType;
+  type: BreakdownType | 'household';
   subcategoryId?: string | null;
 }
 
@@ -125,6 +127,10 @@ const BUILT_IN_NAMES: Record<string, string> = { uncategorized: 'Sin categoría'
 
 export function groupLabel(group: Pick<BreakdownGroup, 'key' | 'name'>): string {
   return BUILT_IN_NAMES[group.key] ?? group.name;
+}
+
+export function movementsLabel(count: number): string {
+  return `${count.toLocaleString('es-ES')} ${count === 1 ? 'movimiento' : 'movimientos'}`;
 }
 
 /** Share of a total as "12,3 %", like the classic table (one decimal). */

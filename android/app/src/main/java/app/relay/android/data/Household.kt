@@ -214,6 +214,31 @@ import kotlinx.serialization.json.JsonPrimitive
     /** The user's share. */
     val total: String,
     @SerialName("household_total") val householdTotal: String,
+    val subcategories: List<HouseholdExpenseSubcategory> = emptyList(),
+)
+
+@Serializable data class HouseholdExpenseSubcategory(
+    @SerialName("category_id") val categoryId: String,
+    val name: String,
+    val total: String,
+    val color: String? = null,
+    val icon: String? = null,
+)
+
+@Serializable data class HouseholdExpenseMovements(
+    val currency: String,
+    val count: Int,
+    val truncated: Boolean,
+    val entries: List<HouseholdExpenseMovement>,
+)
+
+@Serializable data class HouseholdExpenseMovement(
+    @SerialName("entry_id") val entryId: String,
+    @SerialName("transaction_id") val transactionId: String,
+    val name: String,
+    val date: String,
+    val amount: String,
+    val account: NamedRef,
 )
 
 /** Each member's common fund state: «Faltan X», «Al día» or «+X adelantado» (web core/household.ts fundPositions). */
@@ -296,4 +321,14 @@ suspend fun RelayRepository.setHouseholdSplit(transactionId: String, userIds: Li
 /** The user's share of household expenses in a period, or null when they belong to no household account. */
 suspend fun RelayRepository.householdExpenses(start: LocalDate, end: LocalDate): HouseholdExpenses? =
     json.decodeFromString<BreakdownHousehold>(action("get_transactions_breakdown", *period(start, end))).householdExpenses
+
+suspend fun RelayRepository.householdExpenseMovements(key: String, subcategoryId: String?, start: LocalDate, end: LocalDate): HouseholdExpenseMovements {
+    val args = buildList {
+        addAll(period(start, end))
+        add("type" to value("household"))
+        add("group_key" to value(key))
+        subcategoryId?.let { add("subcategory_id" to value(it)) }
+    }
+    return json.decodeFromString(action("get_transactions_breakdown_entries", *args.toTypedArray()))
+}
 
