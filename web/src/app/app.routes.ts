@@ -1,9 +1,9 @@
 import type { Routes } from '@angular/router';
 import { authGuard, guestGuard, sessionLoadedGuard } from './core/session';
-import { NAV, SETTINGS_ITEM } from './layout/nav';
+import { NAV } from './layout/nav';
 import { Shell } from './layout/shell';
 
-const comingSoon: Routes = [...NAV, SETTINGS_ITEM]
+const comingSoon: Routes = NAV
   .filter((item) => !item.ready)
   .map((item) => ({
     path: item.path.slice(1),

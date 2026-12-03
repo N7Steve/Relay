@@ -4,7 +4,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
-import { classicUrl } from '../core/classic';
 import { Finance } from '../core/finance';
 import { LayoutPrefs, storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
@@ -12,7 +11,7 @@ import { THEME_LABELS, Theme } from '../core/theme';
 import { Icon } from '../shared/icon';
 import { UserAvatar } from '../shared/user-avatar';
 import { AccountsPanel } from './accounts-panel';
-import { MENU, RAIL, navItemFor } from './nav';
+import { railFor } from './nav';
 
 const PANEL_MIN = 240;
 const PANEL_MAX = 480;
@@ -52,8 +51,9 @@ const PANEL_MAX = 480;
           }
         </ul>
         <div class="rail-bottom">
-          <a class="rail-help" [href]="classicHere()" title="Abrir en Relay clásico" aria-label="Abrir en Relay clásico">
-            <relay-icon name="external-link" />
+          <a class="rail-help" routerLink="/settings" routerLinkActive="active" title="Ajustes" aria-label="Ajustes"
+            (click)="navOpen.set(false)">
+            <relay-icon name="settings" />
           </a>
           <button type="button" class="avatar-button" (click)="menuOpen.set(!menuOpen())" [attr.aria-expanded]="menuOpen()"
             aria-label="Menú de usuario">
@@ -68,12 +68,7 @@ const PANEL_MAX = 480;
                   <small>{{ session.user()?.email }}</small>
                 </span>
               </div>
-              @for (item of menu; track item.path) {
-                <a role="menuitem" [routerLink]="item.path" (click)="closeMenus()"><relay-icon [name]="item.icon" />{{ item.label }}</a>
-              }
-              <hr />
               <button type="button" role="menuitem" (click)="theme.cycle()"><relay-icon name="sun-moon" />Tema: {{ themeLabel() }}</button>
-              <a role="menuitem" [href]="classicHere()"><relay-icon name="external-link" />Relay clásico</a>
               <button type="button" role="menuitem" (click)="session.signOut()"><relay-icon name="log-out" />Cerrar sesión</button>
             </div>
             <div class="menu-scrim" (click)="menuOpen.set(false)"></div>
@@ -130,7 +125,6 @@ export class Shell {
   private readonly router = inject(Router);
   private readonly title = inject(Title);
   private readonly document = inject(DOCUMENT);
-  protected readonly menu = MENU;
   protected readonly navOpen = signal(false);
   protected readonly menuOpen = signal(false);
   protected readonly panelVisible = storedSignal('panel-visible', true);
@@ -144,19 +138,8 @@ export class Shell {
   protected readonly fullPage = computed(() => /^\/settings(?:[/?#]|$)/.test(this.url()));
   protected readonly themeLabel = computed(() => THEME_LABELS[this.theme.choice()]);
 
-  /** Hogar only for members of a household account, as in classic Relay. */
-  protected readonly rail = computed(() =>
-    RAIL.filter((item) => item.path !== '/household' || (this.finance.accounts() ?? []).some((account) => account.household)),
-  );
-
-  /** The same page in classic Relay when it has one, otherwise its home. */
-  protected readonly classicHere = computed(() => {
-    const path = this.url().split(/[?#]/)[0];
-    const item = navItemFor(path);
-    if (item) return classicUrl(item.classic);
-    const account = /^\/accounts\/([0-9a-f-]{36})$/.exec(path);
-    return classicUrl(account ? `/accounts/${account[1]}` : '/');
-  });
+  /** Inversiones, Préstamos and Hogar only with accounts of their kind (Hogar for household members, as in classic Relay). */
+  protected readonly rail = computed(() => railFor(this.finance.accounts() ?? []));
 
   constructor() {
     void this.finance.refresh();
@@ -176,11 +159,6 @@ export class Shell {
     readTitle();
     inject(DestroyRef).onDestroy(() => titleObserver.disconnect());
     effect(() => this.document.documentElement.classList.toggle('privacy', this.privacy()));
-  }
-
-  protected closeMenus(): void {
-    this.menuOpen.set(false);
-    this.navOpen.set(false);
   }
 
   /** Drag the panel edge (240–480px, like the classic sidebar). */

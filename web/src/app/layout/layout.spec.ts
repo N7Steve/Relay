@@ -6,6 +6,7 @@ import { Session } from '../core/session';
 import { rangeStart, trendTone } from '../pages/account-detail';
 import { sparklinePath } from '../shared/sparkline';
 import { AccountsPanel } from './accounts-panel';
+import { railFor } from './nav';
 
 function account(id: string, cents: number, extra: Partial<Account> = {}): Account {
   return {
@@ -47,6 +48,23 @@ describe('AccountsPanel', () => {
     expect(panel.querySelectorAll('.side-account')).toHaveLength(1);
     expect(panel.querySelector('.side-account-name')?.textContent).toContain(active.name);
     expect(panel.querySelector('.disclosure-total')?.textContent).toContain('5,00');
+  });
+});
+
+describe('railFor', () => {
+  const paths = (accounts: Partial<Account>[]) => railFor(accounts.map((item) => ({ account_type: 'depository', ...item }))).map((item) => item.path);
+
+  it('shows Inversiones, Préstamos and Hogar only with accounts of their kind', () => {
+    expect(paths([{}])).toEqual(['/', '/transactions', '/agenda', '/reports']);
+    expect(paths([{ account_type: 'crypto' }, { account_type: 'loan' }, { household: true }])).toEqual([
+      '/',
+      '/transactions',
+      '/agenda',
+      '/reports',
+      '/investments',
+      '/loans',
+      '/household',
+    ]);
   });
 });
 
