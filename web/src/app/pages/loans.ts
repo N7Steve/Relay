@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../core/api';
 import { shortDate } from '../core/format';
 import { type LoanDetail, RATE_TYPES, loanMoney as money, loanPercent as percent } from '../core/loans';
@@ -66,6 +66,8 @@ import { LoanTermsDialog } from './loans/loan-terms-form';
 export class LoansPage {
   private readonly phase3 = inject(Phase3);
   private readonly router = inject(Router);
+  /** ?all=1 (the loan page's way back) keeps the list even with a single loan. */
+  private readonly showAll = inject(ActivatedRoute).snapshot.queryParamMap.has('all');
   protected readonly creating = signal(false);
   protected readonly loans = signal<LoanListItem[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -93,7 +95,13 @@ export class LoansPage {
 
   private async load(): Promise<void> {
     try {
-      this.loans.set(await this.phase3.loans());
+      const loans = await this.phase3.loans();
+      // A single loan: straight to it.
+      if (loans.length === 1 && !this.showAll) {
+        void this.router.navigate(['/loans', loans[0].account.id], { replaceUrl: true });
+        return;
+      }
+      this.loans.set(loans);
     } catch (err) {
       this.error.set(errorMessage(err));
       this.loans.set([]);

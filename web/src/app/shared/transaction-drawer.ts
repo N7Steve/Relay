@@ -709,6 +709,10 @@ export class TransactionDrawer {
   /** The transaction to show; null opens the creation form. */
   readonly transaction = input<Transaction | null>(null);
   readonly defaultAccountId = input<string | undefined>();
+  /** What the creation form starts as: a portfolio's «Aportar» and «Retirar» open a transfer. */
+  readonly initialMode = input<'expense' | 'income' | 'transfer'>('expense');
+  /** Destination a new transfer starts with. */
+  readonly defaultDestinationId = input<string | undefined>();
   readonly changed = output<DrawerResult>();
   readonly closed = output<void>();
 
@@ -916,6 +920,23 @@ export class TransactionDrawer {
       if (this.transaction() || untracked(this.accountId) || !accounts.length) return;
       const preferred = this.defaultAccountId();
       this.accountId.set(accounts.some((account) => account.id === preferred) ? preferred! : accounts[0].id);
+    });
+    // The form's starting mode and destination, once the source account is known.
+    let preset = false;
+    effect(() => {
+      const source = this.accountId();
+      if (preset || this.transaction() || !source) return;
+      preset = true;
+      untracked(() => {
+        const mode = this.initialMode();
+        if (mode === 'expense') return;
+        const destination = this.defaultDestinationId();
+        if (destination && source === destination) {
+          this.accountId.set(this.writableAccounts().find((account) => account.id !== destination)?.id ?? source);
+        }
+        this.setMode(mode);
+        if (destination && this.destinationAccounts().some((account) => account.id === destination)) this.destinationId.set(destination);
+      });
     });
     // A new transfer into a household account: load its members to tell whether it is a contribution.
     effect(() => {

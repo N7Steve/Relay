@@ -19,6 +19,8 @@ export interface InvestmentReport {
     interest: MoneyAmount;
     trades_count: number;
   };
+  /** Managed portfolios (roboadvisors) among the report's accounts. */
+  managed_accounts?: { account_id: string; name?: string; tax_treatment: string | null }[];
 }
 
 export interface Holding {

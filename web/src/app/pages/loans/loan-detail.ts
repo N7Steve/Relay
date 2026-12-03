@@ -35,7 +35,7 @@ export const LOAN_TABS: { value: LoanTab; label: string }[] = [
   imports: [RouterLink, Icon, LoanOverview, LoanSchedule, LoanRates, LoanPrepayments, LoanContract, LoanSimulator, LoanTermsDialog, TabIndicator],
   template: `
     @if (!embedded()) {
-      <a routerLink="/loans" class="back-link"><relay-icon name="arrow-left" />Préstamos</a>
+      <a routerLink="/loans" [queryParams]="{ all: 1 }" class="back-link"><relay-icon name="arrow-left" />Préstamos</a>
     }
 
     @if (error(); as message) {
