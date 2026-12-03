@@ -173,8 +173,8 @@ enum class Tab(val label: String, val icon: ImageVector) {
     detail?.let { selected ->
         TransactionSheet(selected, onEdit = { detail = null; vm.editTransaction(selected) }, onDismiss = { detail = null })
     }
-    editor.transaction?.let { transaction -> TransactionEditor(transaction, editor, vm) }
-    if (creator.open) TransactionCreator(creator, accounts, session.preferences.defaultAccountId, vm)
+    editor.transaction?.let { transaction -> TransactionEditor(transaction, editor, accounts, vm) }
+    if (creator.open) TransactionCreator(creator, accounts, session.preferences.defaultAccountId, session.user, vm)
     UpdatePrompt(vm.updates)
     notice?.let { message ->
         AlertDialog(

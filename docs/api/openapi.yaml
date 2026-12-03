@@ -6386,6 +6386,8 @@ components:
             pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
           maxItems: 100
           uniqueItems: true
+        household_contribution:
+          type: boolean
         idempotency_key:
           type: string
           minLength: 1
@@ -14461,8 +14463,11 @@ paths:
         required: true
   "/api/v1/actions/create_transfer":
     post:
-      summary: Create transfer. Uses authenticated account permissions and Relay financial
-        rules.
+      summary: 'Create transfer. Uses authenticated account permissions and Relay
+        financial rules. Into a household account, a transfer from a member''s own
+        account is recorded as their contribution ("Aportación al hogar": named after
+        them, without category); household_contribution: false keeps it as a plain
+        transfer that is not suggested as a contribution again.'
       tags:
       - Daily operations
       security:

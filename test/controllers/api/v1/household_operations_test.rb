@@ -208,6 +208,26 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     assert_response :forbidden
   end
 
+  test "a transfer into a household account is a contribution unless the member opts out" do
+    @account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    personal = @admin.family.accounts.create!(name: "Own", owner: @admin, balance: 200, currency: "USD", accountable: Depository.new)
+    args = { source_account_id: personal.id, destination_account_id: @account.id, date: Date.current.iso8601, amount: "25" }
+
+    invoke("create_transfer", args.merge(idempotency_key: "contribution"))
+    assert_response :success, response.body
+    contribution = HouseholdContribution.find_by!(inflow_transaction_id: response.parsed_body.dig("inflow", "transaction_id"))
+    assert_equal @admin, contribution.contributor
+    assert_equal contribution.normalized_name, contribution.entry.reload.name
+
+    invoke("create_transfer", args.merge(name: "Rent refund", household_contribution: false, idempotency_key: "plain"))
+    assert_response :success, response.body
+    inflow = Transaction.find(response.parsed_body.dig("inflow", "transaction_id"))
+    assert_nil inflow.recorded_household_contribution
+    assert inflow.household_contribution_declined?
+    assert_equal "Rent refund", inflow.entry.name
+    assert_not HouseholdContribution.candidates_for(@account).exists?(entryable_id: inflow.id)
+  end
+
   test "household tools are part of the MCP catalog" do
     %w[get_household set_household_members get_household_report list_household_contributions list_household_contribution_candidates
       record_household_contribution delete_household_contribution set_transaction_household_split

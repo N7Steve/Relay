@@ -265,7 +265,7 @@ private fun arguments(vararg values: Pair<String, JsonElement>) = fields("argume
 private fun period(start: LocalDate, end: LocalDate) = arrayOf("start_date" to value(start.toString()), "end_date" to value(end.toString()))
 
 /** A read-only catalog operation. */
-private suspend fun RelayRepository.action(name: String, vararg args: Pair<String, JsonElement>): String =
+internal suspend fun RelayRepository.action(name: String, vararg args: Pair<String, JsonElement>): String =
     authorized("/actions/$name", method = "POST", body = arguments(*args))
 
 /** A write operation: the catalog requires a fresh idempotency key per user action. */

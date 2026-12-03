@@ -12,6 +12,8 @@ import app.relay.android.data.householdExpenses
 import app.relay.android.data.householdExpenseMovements
 import app.relay.android.data.householdSetup
 import app.relay.android.data.transactionOptions
+import app.relay.android.data.createTransfer
+import app.relay.android.data.updateTransfer
 import app.relay.android.data.SessionExpiredException
 import app.relay.android.data.Transaction
 import app.relay.android.data.value
@@ -340,19 +342,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun categoryTransactions(categoryIds: List<String>, start: java.time.LocalDate, end: java.time.LocalDate) =
         repository.categoryTransactions(categoryIds, start, end)
 
-    fun saveTransaction(changes: JsonObject) {
+    /** [transferAmount]: a done transfer's new amount, saved on both legs (update_transfer) before the other [changes]. */
+    fun saveTransaction(changes: JsonObject, transferAmount: String? = null) {
         val edit = editState.value
         val transaction = edit.transaction ?: return
-        if (edit.saving || changes.isEmpty()) return
+        if (edit.saving || (changes.isEmpty() && transferAmount == null)) return
         editState.value = edit.copy(saving = true, error = null)
         viewModelScope.launch {
             try {
-                val updated = repository.updateTransaction(transaction.id, changes)
+                if (transferAmount != null) repository.updateTransfer(transaction.transfer!!.id, "amount" to value(transferAmount))
+                val updated = if (changes.isEmpty()) repository.transaction(transaction.id) else repository.updateTransaction(transaction.id, changes)
                 if (editState.value.transaction != transaction) return@launch
                 editState.value = TransactionEditState()
                 movements.transactionChanged(updated)
                 accountMovements.transactionChanged(updated)
                 recent.transactionChanged(updated)
+                // The other leg changed too: reload what lists it.
+                if (transferAmount != null) {
+                    movements.reloadIfOpen(); accountMovements.reloadIfOpen(); household.refresh()
+                }
                 reports.invalidate()
                 refreshSummary()
             } catch (error: CancellationException) {
@@ -382,6 +390,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 createState.value = TransactionCreateState()
                 movements.reloadIfOpen()
                 accountMovements.reloadIfOpen()
+                reports.invalidate()
+                refreshSummary()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (createState.value.draftId == draft.draftId) createState.value = draft.copy(error = describe(error))
+            }
+        }
+    }
+
+    /** A transfer between two accounts; notes go on afterwards, as in Relay web. */
+    fun createTransfer(fields: JsonObject, notes: String?) {
+        val draft = createState.value
+        if (!draft.open || draft.saving) return
+        createState.value = draft.copy(saving = true, error = null)
+        viewModelScope.launch {
+            try {
+                val transfer = repository.createTransfer(fields, draft.draftId)
+                if (!notes.isNullOrBlank()) repository.updateTransfer(transfer.id, "notes" to value(notes))
+                if (createState.value.draftId != draft.draftId) return@launch
+                createState.value = TransactionCreateState()
+                movements.reloadIfOpen()
+                accountMovements.reloadIfOpen()
+                household.refresh()
                 reports.invalidate()
                 refreshSummary()
             } catch (error: CancellationException) {

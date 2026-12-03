@@ -5,7 +5,7 @@ class Transfer::Creator
   # than a genuine double-submit. See #find_existing_transfer.
   StaleIdempotencyKeyError = Class.new(StandardError)
 
-  def initialize(family:, source_account_id:, destination_account_id:, date:, amount:, name: nil, exchange_rate: nil, category_id: nil, source_fee_amount: nil, destination_fee_amount: nil, tag_ids: nil, idempotency_key: nil)
+  def initialize(family:, source_account_id:, destination_account_id:, date:, amount:, name: nil, exchange_rate: nil, category_id: nil, source_fee_amount: nil, destination_fee_amount: nil, tag_ids: nil, idempotency_key: nil, household_contribution: true)
     @family = family
     @source_account = family.accounts.find(source_account_id) # early throw if not found
     @destination_account = family.accounts.find(destination_account_id) # early throw if not found
@@ -17,6 +17,9 @@ class Transfer::Creator
     @destination_fee_amount = destination_fee_amount.to_d
     @tag_ids = Array(tag_ids).reject(&:blank?)
     @idempotency_key = idempotency_key
+    # false: the inflow into a household account is not a contribution and is
+    # never recorded or suggested as one (as unticking «Aportación al hogar»).
+    @household_contribution = household_contribution != false
 
     if exchange_rate.present?
       rate_value = exchange_rate.to_d
@@ -91,7 +94,7 @@ class Transfer::Creator
   end
 
   private
-    attr_reader :family, :source_account, :destination_account, :date, :amount, :name, :exchange_rate, :category_id, :source_fee_amount, :destination_fee_amount, :tag_ids, :idempotency_key
+    attr_reader :family, :source_account, :destination_account, :date, :amount, :name, :exchange_rate, :category_id, :source_fee_amount, :destination_fee_amount, :tag_ids, :idempotency_key, :household_contribution
 
     # Scoped to source_account + idempotency_key so it only ever finds a
     # transfer this same key could plausibly refer to, but the key alone
@@ -199,6 +202,7 @@ class Transfer::Creator
       Transaction.new(
         kind: Transfer.inflow_kind_for(source_account, destination_account),
         category: resolved_category,
+        extra: inflow_extra,
         entry: destination_account.entries.build(
           amount: net_inflow * -1,
           currency: destination_account.currency,
@@ -208,6 +212,13 @@ class Transfer::Creator
           **entry_idempotency_attrs(leg: :inflow)
         )
       )
+    end
+
+    # A declined contribution is marked before the transfer commits, so
+    # HouseholdContribution.record_from_transfer leaves it alone.
+    def inflow_extra
+      declined = !household_contribution && destination_account.household?
+      declined ? { "household_contribution_declined" => true } : {}
     end
 
     def build_source_fee_transaction

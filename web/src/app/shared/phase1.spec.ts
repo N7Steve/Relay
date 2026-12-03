@@ -2,6 +2,7 @@ import { dayLabel, formatMoney, normalizeAmount, toDecimal } from '../core/forma
 import { type Category, type Transaction, categoryOptions, groupByDay } from '../core/transactions';
 import { chartPath } from './balance-chart';
 import { operationOf } from './pills';
+import { contributionName } from './transaction-drawer';
 import { periodRange } from '../core/transaction-filters';
 
 function tx(id: string, date: string, cents: number, extra: Partial<Transaction> = {}): Transaction {
@@ -114,5 +115,14 @@ describe('operationOf', () => {
     expect(operationOf(tx('c', '2026-12-02', 30000, { locked_by: 'household_contribution' }))).toBe('household_contribution');
     expect(operationOf(tx('v', '2026-12-02', 100, { native_operation: 'valuation' }))).toBe('valuation');
     expect(operationOf(tx('e', '2026-12-02', -100))).toBeNull();
+  });
+});
+
+describe('contributionName', () => {
+  it('names a contribution after the contributor, as Relay does', () => {
+    const me = { id: 'u1', first_name: 'Esteban ', last_name: 'Méndez', email: 'e@example.com' };
+    expect(contributionName({ user_id: 'u1', name: 'Esteban Méndez' }, me)).toBe('Aportación · Esteban');
+    expect(contributionName({ user_id: 'u1', name: 'x' }, { ...me, first_name: null, last_name: null })).toBe('Aportación · e');
+    expect(contributionName({ user_id: 'u2', name: 'Daniel Pérez' }, me)).toBe('Aportación · Daniel');
   });
 });

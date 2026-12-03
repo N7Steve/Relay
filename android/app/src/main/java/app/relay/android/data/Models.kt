@@ -277,6 +277,8 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     @SerialName("finance_share") val financeShare: Double = 1.0,
     /** Debts kept in the finances but out of net worth, such as a mortgage. */
     @SerialName("excluded_from_net_worth") val excludedFromNetWorth: Boolean = false,
+    /** Who owns it: a transfer from a household member's own account into the household is their contribution. */
+    val owner: AccountOwner? = null,
 ) {
     val isLiability get() = classification == "liability"
 
@@ -288,6 +290,8 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     /** Servers that predate capabilities are treated as writable; the API still enforces access. */
     val writable get() = capabilities?.write != false && status != "disabled"
 }
+
+@Serializable data class AccountOwner(val id: String, val name: String)
 
 @Serializable data class AccountCapabilities(val read: Boolean = true, val annotate: Boolean = false, val write: Boolean = false)
 

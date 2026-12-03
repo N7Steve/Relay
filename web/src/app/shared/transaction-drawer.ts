@@ -30,7 +30,7 @@ import { Icon } from './icon';
 import { CategoryPill, TagPill, TransactionAvatar, operationOf, valuationLook } from './pills';
 import { TransactionMatchDialog, TransactionScheduleDialog, TransactionSplitDialog, TransactionTradeDialog } from './transaction-actions';
 import { TransactionAttachments } from './transaction-attachments';
-import { Session } from '../core/session';
+import { Session, type SessionUser } from '../core/session';
 
 export type DrawerResult =
   | { kind: 'saved'; transaction: Transaction }
@@ -98,6 +98,21 @@ export interface TransactionOptions {
 interface HouseholdInfo {
   account_id: string;
   members: { user_id: string; name: string }[];
+}
+
+/**
+ * «Aportación · Daniel», as HouseholdContribution.name_for: the contributor's first name, then last
+ * name, then the email's local part. Another member only has a display name; its first word stands in.
+ */
+export function contributionName(
+  member: { user_id: string; name: string },
+  me: Pick<SessionUser, 'id' | 'first_name' | 'last_name' | 'email'> | null | undefined,
+): string {
+  const label =
+    me?.id === member.user_id
+      ? me.first_name?.trim() || me.last_name?.trim() || me.email.split('@')[0]
+      : member.name.trim().split(/\s+/)[0];
+  return `Aportación · ${label}`;
 }
 
 type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: string };
@@ -268,6 +283,18 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                     </select>
                   </label>
                 </div>
+                @if (newContributor(); as member) {
+                  <label class="txd-option txd-option--flat">
+                    <span class="txd-option-text">
+                      <strong>Aportación al hogar</strong>
+                      <small>{{ newContribution()
+                        ? 'Cuenta en lo que ' + member.name + ' aporta al fondo común. Relay le pone el nombre y no lleva categoría ni etiquetas.'
+                        : 'No contará como aportación: ponle nombre y clasifícala como cualquier transferencia.' }}</small>
+                    </span>
+                    <input type="checkbox" class="txd-switch" name="household_contribution" [checked]="newContribution()" [disabled]="saving()"
+                      (change)="newContribution.set($any($event.target).checked)" />
+                  </label>
+                }
               } @else {
                 <label class="form-field">
                   <span class="form-field__label">Cuenta</span>
@@ -279,7 +306,12 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                 </label>
               }
             }
-            @if (can('name')) {
+            @if (contributionLocked()) {
+              <label class="form-field">
+                <span class="form-field__label">Descripción</span>
+                <input class="form-field__input" name="name" readonly [value]="contributionName()" />
+              </label>
+            } @else if (can('name')) {
               <label class="form-field">
                 <span class="form-field__label">Descripción</span>
                 <input class="form-field__input" name="name" [placeholder]="isNewTransfer() ? 'Opcional, p. ej. Ahorro mensual' : 'Ej. Compra semanal'"
@@ -316,6 +348,16 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                   </label>
                 }
               </div>
+            }
+            @if (transferAmountEditable()) {
+              <label class="form-field">
+                <span class="form-field__label">Importe</span>
+                <span class="form-field__money">
+                  <input class="form-field__input" name="transfer_amount" inputmode="decimal" placeholder="0,00" [disabled]="saving()"
+                    [(ngModel)]="amount" (change)="commitTransferAmount()" />
+                  <span class="muted">{{ currency() }}</span>
+                </span>
+              </label>
             }
             @if (isNewTransfer() && crossCurrency()) {
               <label class="form-field">
@@ -661,7 +703,8 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
 })
 export class TransactionDrawer {
   protected readonly tx = inject(Transactions);
-  protected readonly sharedExpenses = inject(Session).sharedExpenses;
+  private readonly session = inject(Session);
+  protected readonly sharedExpenses = this.session.sharedExpenses;
   private readonly finance = inject(Finance);
   /** The transaction to show; null opens the creation form. */
   readonly transaction = input<Transaction | null>(null);
@@ -701,6 +744,34 @@ export class TransactionDrawer {
     () => this.finance.allAccounts().find((account) => account.id === this.destinationId())?.currency ?? '',
   );
   protected readonly crossCurrency = computed(() => !!this.destinationCurrency() && this.destinationCurrency() !== this.currency());
+  /** Members of the household account a new transfer goes to (get_household). */
+  private readonly destinationHousehold = signal<HouseholdInfo | null>(null);
+  /** The destination of a new transfer when it is a household account. */
+  private readonly householdDestinationId = computed(() => {
+    const id = this.isNewTransfer() ? this.destinationId() : '';
+    return id && this.finance.allAccounts().some((account) => account.id === id && account.household) ? id : '';
+  });
+  /** «Aportación al hogar» of a new transfer into a household account: on unless the user unticks it. */
+  protected readonly newContribution = signal(true);
+  /**
+   * Who a new transfer into a household account would be a contribution from: the owner of the
+   * source account when they are a member (as HouseholdContribution.suggested_contributor).
+   */
+  protected readonly newContributor = computed(() => {
+    if (!this.isNewTransfer()) return null;
+    const home = this.destinationHousehold();
+    if (!home || home.account_id !== this.destinationId()) return null;
+    const source = this.finance.allAccounts().find((account) => account.id === this.accountId());
+    if (!source || source.household || !source.owner) return null;
+    return home.members.find((member) => member.user_id === source.owner!.id) ?? null;
+  });
+  /** A contribution is named by Relay and has no category or tags: those fields are read-only. */
+  protected readonly contributionLocked = computed(() => !!this.newContributor() && this.newContribution());
+  /** The name Relay will give the contribution («Aportación · Daniel», HouseholdContribution.name_for). */
+  protected readonly contributionName = computed(() => {
+    const member = this.newContributor();
+    return member ? contributionName(member, this.session.user()) : '';
+  });
   protected readonly advancedOpen = storedSignal('drawer-advanced', false);
   /** Fields the list does not carry (get_transaction), for "Más opciones". */
   protected readonly options = signal<TransactionOptions | null>(null);
@@ -767,7 +838,8 @@ export class TransactionDrawer {
   /** The fixed classification shown instead of a category: a portfolio operation, loan interest or a contribution. */
   protected readonly fixedOperation = computed(() => {
     const current = this.current();
-    return current ? operationOf(current) : null;
+    if (!current) return this.contributionLocked() ? ('household_contribution' as const) : null;
+    return operationOf(current);
   });
   /** «Ajuste» and «Reparto del hogar»: never on a loan's contract movement. */
   protected readonly householdEditable = computed(() => this.current()?.locked_by !== 'loan_contract');
@@ -818,6 +890,19 @@ export class TransactionDrawer {
     return { from: outflow ? own : other, to: outflow ? other : own, received };
   });
 
+  /**
+   * The amount of a done transfer changes on both legs (update_transfer): between two accounts the user
+   * may write to, in one currency, unless a loan's contract, Agenda or a portfolio operation manages it.
+   */
+  protected readonly transferAmountEditable = computed(() => {
+    const current = this.current();
+    const route = this.transfer();
+    if (!current || !route?.from || !route.to || route.received) return false;
+    if (current.native_operation || current.locked_by === 'loan_contract' || current.locked_by === 'scheduled') return false;
+    const accounts = this.finance.allAccounts();
+    return [route.from.id, route.to.id].every((id) => !!accounts.find((account) => account.id === id)?.capabilities.write);
+  });
+
   constructor() {
     void this.tx.loadReferences().catch((err: unknown) => this.error.set(errorMessage(err)));
     afterNextRender(() => this.dialog().nativeElement.showModal());
@@ -832,9 +917,28 @@ export class TransactionDrawer {
       const preferred = this.defaultAccountId();
       this.accountId.set(accounts.some((account) => account.id === preferred) ? preferred! : accounts[0].id);
     });
+    // A new transfer into a household account: load its members to tell whether it is a contribution.
+    effect(() => {
+      const id = this.householdDestinationId();
+      untracked(() => {
+        this.newContribution.set(true);
+        if (!id) {
+          this.destinationHousehold.set(null);
+          return;
+        }
+        if (this.destinationHousehold()?.account_id === id) return;
+        void this.api
+          .action<HouseholdInfo>('get_household', { account_id: id })
+          .then((home) => {
+            if (this.destinationId() === id) this.destinationHousehold.set(home);
+          })
+          .catch(() => undefined);
+      });
+    });
   }
 
   protected can(field: EditableField): boolean {
+    if (this.contributionLocked() && (field === 'name' || field === 'category_id' || field === 'tag_ids')) return false;
     // Ajustes · Gastos compartidos off: the mark stays, the option is not offered.
     if (field === 'shared_expense' && !this.sharedExpenses()) return false;
     return this.editable().includes(field);
@@ -889,6 +993,26 @@ export class TransactionDrawer {
     });
   }
 
+  /** Saves a done transfer's new amount on both legs. */
+  protected async commitTransferAmount(): Promise<void> {
+    const current = this.current();
+    if (!current?.transfer || !this.transferAmountEditable()) return;
+    let amount: string;
+    try {
+      amount = normalizeAmount(this.amount);
+      if (!(Number(amount) > 0)) throw new Error('Escribe un importe mayor que cero');
+    } catch (err) {
+      this.error.set(errorMessage(err));
+      return;
+    }
+    if (Math.round(Number(amount) * minorUnits(current.currency)) === current.amount_cents) return;
+    await this.run(async () => {
+      await this.api.write('update_transfer', { transfer_id: current.transfer!.id, amount });
+      await this.refreshCurrent(current.id);
+      void this.finance.refresh();
+    });
+  }
+
   protected setMode(mode: 'expense' | 'income' | 'transfer'): void {
     this.newMode.set(mode);
     if (mode !== 'transfer') this.nature.set(mode);
@@ -913,15 +1037,18 @@ export class TransactionDrawer {
     if (from.id === to.id) throw new Error('El origen y el destino deben ser cuentas distintas');
     const amount = normalizeAmount(this.amount);
     if (!(Number(amount) > 0)) throw new Error('Escribe un importe mayor que cero');
+    // A contribution takes its name from Relay and has no category or tags.
+    const contribution = this.contributionLocked();
     const transfer = await this.api.write<{ id: string }>('create_transfer', {
       source_account_id: from.id,
       destination_account_id: to.id,
       date: this.date,
       amount,
-      name: this.name.trim() || undefined,
+      name: contribution ? undefined : this.name.trim() || undefined,
       exchange_rate: this.crossCurrency() && this.exchangeRate.trim() ? normalizeAmount(this.exchangeRate) : undefined,
-      category_id: this.categoryId() || undefined,
-      tag_ids: this.tagIds().size ? [...this.tagIds()] : undefined,
+      category_id: contribution ? undefined : this.categoryId() || undefined,
+      tag_ids: !contribution && this.tagIds().size ? [...this.tagIds()] : undefined,
+      household_contribution: this.newContributor() && !contribution ? false : undefined,
     });
     if (this.notes.trim() && transfer?.id) {
       await this.api.write('update_transfer', { transfer_id: transfer.id, notes: this.notes.trim() });

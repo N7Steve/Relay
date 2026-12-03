@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.relay.android.data.CategoryOption
+import app.relay.android.data.Account
 import app.relay.android.data.NamedRef
 import app.relay.android.data.TagRef
 import app.relay.android.data.Transaction
@@ -84,8 +85,9 @@ import kotlinx.serialization.json.put
 internal enum class Picker { Category, Merchant, Tags }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun TransactionEditor(transaction: Transaction, state: TransactionEditState, vm: AppViewModel) {
+@Composable internal fun TransactionEditor(transaction: Transaction, state: TransactionEditState, accounts: List<Account>, vm: AppViewModel) {
     val fields = transaction.editorFields
+    val transferAmount = remember(transaction, accounts) { transferAmountEditable(transaction, accounts) }
     val originalAmount = minorToDecimal(transaction.amountCents, transaction.currency)
     var name by rememberSaveable(transaction.id) { mutableStateOf(transaction.name) }
     var amount by rememberSaveable(transaction.id) { mutableStateOf(originalAmount.toPlainString().replace('.', ',')) }
@@ -128,7 +130,9 @@ internal enum class Picker { Category, Merchant, Tags }
         if ("notes" in fields && notes.trim() != transaction.notes.orEmpty().trim()) put("notes", notes.trim())
         if ("shared_expense" in fields && shared != transaction.sharedExpense) put("shared_expense", shared)
     }
-    val canSave = changes.isNotEmpty() && !(nameChanged && name.isBlank()) && ("amount" !in fields || validAmount)
+    val newTransferAmount = parsed?.takeIf { transferAmount && validAmount && it.signum() > 0 && it.compareTo(originalAmount) != 0 }?.toPlainString()
+    val canSave = (changes.isNotEmpty() || newTransferAmount != null) && !(nameChanged && name.isBlank()) &&
+        (("amount" !in fields && !transferAmount) || (validAmount && parsed!!.signum() > 0))
     val saving by rememberUpdatedState(state.saving)
     val confirmSheetState = remember { { target: SheetValue -> target != SheetValue.Hidden || !saving } }
 
@@ -149,12 +153,17 @@ internal enum class Picker { Category, Merchant, Tags }
                 singleLine = true, enabled = !state.saving, isError = nameChanged && name.isBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) else Text(transaction.name, color = Relay.muted, style = MaterialTheme.typography.bodyLarge)
-            if ("amount" in fields) OutlinedTextField(
+            if ("amount" in fields || transferAmount) OutlinedTextField(
                 value = amount, onValueChange = { amount = it }, label = { Text("Importe · ${transaction.currency}") },
                 singleLine = true, enabled = !state.saving, isError = !validAmount,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 supportingText = {
-                    Text(if (!validAmount) "Introduce un importe válido." else if (transaction.isIncome) "Ingreso" else "Gasto")
+                    Text(when {
+                        !validAmount -> "Introduce un importe válido."
+                        transferAmount -> "Cambia en las dos cuentas de la transferencia."
+                        transaction.isIncome -> "Ingreso"
+                        else -> "Gasto"
+                    })
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -180,7 +189,7 @@ internal enum class Picker { Category, Merchant, Tags }
             state.error?.let { ErrorBanner(it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = vm::cancelEdit, enabled = !state.saving) { Text("Cancelar") }
-                GradientButton(onClick = { vm.saveTransaction(changes) }, modifier = Modifier.weight(1f), enabled = canSave, busy = state.saving) {
+                GradientButton(onClick = { vm.saveTransaction(changes, newTransferAmount) }, modifier = Modifier.weight(1f), enabled = canSave, busy = state.saving) {
                     Text("Guardar cambios", color = Color.White)
                 }
             }
@@ -230,6 +239,17 @@ internal enum class Picker { Category, Merchant, Tags }
         }
         Icon(if (dateChoice) Icons.Outlined.CalendarToday else Icons.Outlined.ExpandMore, null, tint = Relay.secondary)
     }
+}
+
+/**
+ * A done transfer's amount changes on both legs (update_transfer), as in Relay web: between two accounts the user
+ * may write to, in one currency, unless a loan's contract, Agenda or a portfolio operation manages it.
+ */
+internal fun transferAmountEditable(transaction: Transaction, accounts: List<Account>): Boolean {
+    val other = transaction.transfer?.otherAccount ?: return false
+    if (transaction.nativeOperation != null || transaction.lockedBy == "loan_contract" || transaction.lockedBy == "scheduled") return false
+    val legs = listOf(transaction.account?.id, other.id).map { id -> accounts.find { it.id == id } }
+    return legs.all { it != null && it.writable } && legs.mapNotNull { it?.currency }.distinct().size == 1
 }
 
 /** The web's "Gasto compartido" check: a shared expense counts half in adjusted spending. */
