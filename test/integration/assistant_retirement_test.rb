@@ -17,7 +17,7 @@ class AssistantRetirementTest < ActionDispatch::IntegrationTest
   end
 
   test "legacy preference writes cannot enable AI or change retired credentials" do
-    sign_in users(:family_admin)
+    sign_in users(:sure_support_staff)
     assert_no_enqueued_jobs do
       patch settings_hosting_url, params: { setting: { ai_features_enabled: "1", openai_access_token: "new-token" } }
     end

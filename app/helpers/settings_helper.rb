@@ -41,7 +41,7 @@ module SettingsHelper
         items: [
           settings_nav_item(:users_label, :admin_users_path, "users", visible: super_admin_user?),
           settings_nav_item(:sso_providers_label, :admin_sso_providers_path, "key-round", visible: super_admin_user?),
-          settings_nav_item(:self_hosting_label, :settings_hosting_path, "database", visible: self_hosted_and_admin?),
+          settings_nav_item(:self_hosting_label, :settings_hosting_path, "database", visible: self_hosted_and_super_admin?),
           settings_nav_item(:system_health_label, :admin_system_health_path, "heart-pulse", visible: super_admin_user?),
           settings_nav_item(:background_jobs_label, :settings_background_jobs_path, "list-checks", visible: super_admin_user?),
           settings_nav_item(:debug_label, :settings_debug_path, "bug", visible: super_admin_user?)
@@ -215,7 +215,7 @@ module SettingsHelper
     end
 
 
-    def self_hosted_and_admin?
-      self_hosted? && admin_user?
+    def self_hosted_and_super_admin?
+      self_hosted? && super_admin_user?
     end
 end

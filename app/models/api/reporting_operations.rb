@@ -16,7 +16,7 @@ module Api::ReportingOperations
 
   def get_activity_report(args)
     period = report_period(args)
-    previous = Period.custom(start_date: period.start_date - period.date_range.count, end_date: period.start_date - 1)
+    previous = period.previous
     accounts = report_accounts(args, include_tax_advantaged: true)
     activity = Reports::Activity.new(family, user: user, accounts: accounts)
     current, prior = activity.totals(period: period), activity.totals(period: previous)
@@ -229,7 +229,7 @@ module Api::ReportingOperations
     today = Date.current
     current_month_start = today.beginning_of_month
     current_period = Period.custom(start_date: current_month_start, end_date: today)
-    previous_period = Period.custom(start_date: current_month_start - current_period.date_range.count, end_date: current_month_start - 1)
+    previous_period = current_period.previous
 
     finance_accounts = report_accounts({}, include_tax_advantaged: true)
     cash_accounts = report_accounts({})
@@ -557,7 +557,7 @@ module Api::ReportingOperations
         mine = record.household_report(period: period).member_for(user)
         next 0.to_d unless mine
 
-        Money.new(mine.share, record.currency).exchange_to(family.currency, date: period.end_date).amount
+        Money.new(mine.share, record.currency).exchange_to(family.currency, date: [ period.end_date, Date.current ].min).amount
       end
       Money.new(amount, family.currency)
     end

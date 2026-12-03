@@ -23,6 +23,31 @@ class Api::V1::FamilyMembersControllerTest < ActionDispatch::IntegrationTest
     assert_raises(ActiveRecord::RecordNotFound) { Invitation.find(invitation.id) }
   end
 
+  test "removing a household member keeps their contributions and the household's history" do
+    account = @admin.family.accounts.create!(name: "Hogar", owner: @admin, balance: 0, currency: "USD", accountable: Depository.new)
+    account.share_with!(@member, permission: "full_control")
+    account.replace_household_members!([ { user_id: @admin.id }, { user_id: @member.id } ])
+    inflow = account.entries.create!(name: "Ingreso", date: Date.current, amount: -100, currency: "USD", entryable: Transaction.new)
+    account.household_contributions.create!(inflow_transaction: inflow.transaction, contributor: @member, purpose: "common")
+    invitation = @admin.family.invitations.create!(email: @member.email, role: "member", inviter: @admin)
+    sign_in @admin
+
+    assert_no_difference [ "User.count", "HouseholdMember.count", "HouseholdContribution.count" ] do
+      perform_enqueued_jobs(only: UserPurgeJob) { delete api_v1_family_member_url(@member), as: :json }
+    end
+
+    assert_response :success
+    assert_not @member.reload.active?
+    assert_empty @member.sessions
+    assert_empty @member.api_keys
+    assert_not Invitation.exists?(invitation.id)
+    assert_not @member.destroy, "nothing else deletes the record either"
+
+    # The weights can still be edited with the former member in the household.
+    account.reload.replace_household_members!([ { user_id: @admin.id, share_weight: 2 }, { user_id: @member.id } ])
+    assert_equal 2, account.household_weights[@admin.id]
+  end
+
   test "administrators cannot remove themselves" do
     sign_in @admin
 

@@ -1,7 +1,8 @@
-import { Component, type OnDestroy, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { errorMessage } from '../../core/api';
 import { Finance } from '../../core/finance';
+import { PollTimer } from '../../core/poll';
 import { Icon } from '../../shared/icon';
 import { SECTION_STYLES, formatDateTime } from '../settings/shared';
 import { Callout, CardHead, toneVar } from '../settings/ui';
@@ -564,7 +565,7 @@ const SIGNAGE: Record<string, string> = {
     }
   `,
 })
-export class ImportDetailView implements OnDestroy {
+export class ImportDetailView {
   private readonly api = inject(ImportsApi);
   private readonly finance = inject(Finance);
   readonly importId = input.required<string>();
@@ -588,7 +589,7 @@ export class ImportDetailView implements OnDestroy {
   protected readonly confirmDelete = signal(false);
   protected readonly dateTime = formatDateTime;
   private rowsPage = 0;
-  private poll: ReturnType<typeof setTimeout> | undefined;
+  private readonly poll = new PollTimer();
 
   protected readonly typeInfo = computed(() => importTypeInfo(this.detail()?.type ?? ''));
   protected readonly typeTone = computed(() => toneVar(this.typeInfo().tone));
@@ -631,10 +632,6 @@ export class ImportDetailView implements OnDestroy {
       const filter = this.onlyInvalid();
       untracked(() => void this.enterStep(step, filter));
     });
-  }
-
-  ngOnDestroy(): void {
-    clearTimeout(this.poll);
   }
 
   protected tone = toneVar;
@@ -885,7 +882,7 @@ export class ImportDetailView implements OnDestroy {
   }
 
   private async load(id: string, first: boolean): Promise<void> {
-    clearTimeout(this.poll);
+    this.poll.cancel();
     try {
       const d = await this.api.get(id);
       if (id !== this.importId()) return;
@@ -898,7 +895,7 @@ export class ImportDetailView implements OnDestroy {
       }
       if (first || !d.progress.editable) this.current.set(nextStep(d));
       if (d.status === 'importing' || d.status === 'reverting') {
-        this.poll = setTimeout(() => void this.load(id, false), 2000);
+        this.poll.schedule(() => void this.load(id, false), 2000);
       } else if (!first && d.status === 'complete') {
         void this.finance.refresh();
       }

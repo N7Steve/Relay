@@ -1,6 +1,11 @@
 ---
 en:
+  activerecord:
+    errors:
+      messages:
+        scheduled_payment_locked: This movement was confirmed from Agenda; change or undo it from its schedule
   scheduled_payments:
+    movement_locked: "This movement was confirmed from Agenda: its schedule sets its name, date and amount. Change or undo it there."
     agenda:
       title: Agenda
       subtitle: Your payments, income and transfers in one place.

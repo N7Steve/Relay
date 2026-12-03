@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Api } from '../core/api';
-import { type Holding, latestHoldings } from '../core/phase3';
+import { type Holding, latestHoldings } from '../core/investments';
 
 describe('Api.write', () => {
   it('adds a fresh idempotency key to write operations only', async () => {

@@ -1,8 +1,7 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { parseDate, shortDate } from '../../core/format';
-import { type LoanDetail, Loans, RATE_TYPES, indexName, loanMoney, loanPercent, monthLabel, monthsLabel } from '../../core/loans';
-import { type LoanListItem, Phase3 } from '../../core/phase3';
+import { type LoanDetail, type LoanListItem, Loans, RATE_TYPES, indexName, loanMoney, loanPercent, monthLabel, monthsLabel } from '../../core/loans';
 import { Icon } from '../../shared/icon';
 import { Sparkline } from '../../shared/sparkline';
 
@@ -201,7 +200,6 @@ export function paymentCountdown(date: string, today = new Date()): string {
   `,
 })
 export class LoanHouseholdCard {
-  private readonly phase3 = inject(Phase3);
   private readonly loans = inject(Loans);
   /** The household account selected on the Hogar page. */
   readonly accountId = input.required<string>();
@@ -271,7 +269,7 @@ export class LoanHouseholdCard {
 
   private async loadList(): Promise<void> {
     try {
-      this.all.set(await this.phase3.loans());
+      this.all.set(await this.loans.list());
     } catch {
       this.all.set([]);
     }

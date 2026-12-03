@@ -6,7 +6,8 @@ import { formatMoney, minorUnits, shortDate } from '../../core/format';
 import type { ReportPeriod } from '../../core/reports';
 import { type Transaction, Transactions } from '../../core/transactions';
 import { Icon } from '../../shared/icon';
-import { type DrawerResult, TransactionDrawer } from '../../shared/transaction-drawer';
+import { TransactionDrawer } from '../../shared/transaction-drawer';
+import type { DrawerResult } from '../../shared/transaction-drawer-model';
 import { type BreakdownMovement, type BreakdownMovements, type BreakdownRowRef, BreakdownApi } from './breakdown-api';
 import { Session } from '../../core/session';
 

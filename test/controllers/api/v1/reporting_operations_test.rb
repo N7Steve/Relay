@@ -32,6 +32,20 @@ class Api::V1::ReportingOperationsTest < ActionDispatch::IntegrationTest
     assert_equal calculator.calculate_adjusted_expenses(period).amount, response.parsed_body.dig("adjusted_expenses", "amount").to_d
   end
 
+  test "activity report compares full months against the full previous month" do
+    invoke("get_activity_report", start_date: "2026-02-01", end_date: "2026-02-28")
+    assert_response :success, response.body
+    assert_equal({ "start_date" => "2026-01-01", "end_date" => "2026-01-31" }, response.parsed_body.fetch("previous_period"))
+
+    invoke("get_activity_report", start_date: "2026-04-01", end_date: "2026-06-30")
+    assert_response :success, response.body
+    assert_equal({ "start_date" => "2026-01-01", "end_date" => "2026-03-31" }, response.parsed_body.fetch("previous_period"))
+
+    invoke("get_activity_report", start_date: "2026-02-10", end_date: "2026-02-20")
+    assert_response :success, response.body
+    assert_equal({ "start_date" => "2026-01-30", "end_date" => "2026-02-09" }, response.parsed_body.fetch("previous_period"))
+  end
+
   test "spending trend accumulates spending against the previous month at the same day count" do
     user = users(:empty)
     @key.update!(user: user)

@@ -1,6 +1,11 @@
 ---
 es:
+  activerecord:
+    errors:
+      messages:
+        scheduled_payment_locked: Este movimiento se confirmó desde Agenda; cámbialo o deshazlo desde su programación
   scheduled_payments:
+    movement_locked: "Este movimiento se confirmó desde Agenda: su programación fija el nombre, la fecha y el importe. Cámbialo o deshazlo desde ahí."
     agenda:
       title: Agenda
       subtitle: Tus pagos, ingresos y transferencias, en un solo lugar.

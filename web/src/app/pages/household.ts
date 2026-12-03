@@ -8,12 +8,12 @@ import {
   type HouseholdCandidate,
   type HouseholdContribution,
   type HouseholdOverview,
+  type HouseholdReport,
   type HouseholdSetup,
   Households,
   fundPositions,
   historyStart,
 } from '../core/household';
-import { type HouseholdReport, Phase3 } from '../core/phase3';
 import { monthEnd, monthStart, toCents } from '../core/planning';
 import { storedSignal } from '../core/prefs';
 import { Transactions } from '../core/transactions';
@@ -305,7 +305,6 @@ export interface CategoryLine {
   `,
 })
 export class HouseholdPage {
-  private readonly phase3 = inject(Phase3);
   private readonly households = inject(Households);
   private readonly tx = inject(Transactions);
   protected readonly finance = inject(Finance);
@@ -487,7 +486,7 @@ export class HouseholdPage {
     if (!id) return;
     const end = monthEnd(month);
     const [report, setup, contributions, candidates] = await Promise.allSettled([
-      this.phase3.householdReport(id, month, end),
+      this.households.report(id, month, end),
       this.households.setup(id),
       this.households.contributions(id, month),
       this.households.candidates(id, month),

@@ -1,7 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Api } from './api';
 import { formatMoney, minorUnits } from './format';
-import type { LoanListItem } from './phase3';
 import { type MoneyAmount, toCents } from './planning';
 
 /**
@@ -9,6 +8,38 @@ import { type MoneyAmount, toCents } from './planning';
  * /loans/:id…), and the loan's terms as the classic loan screens edit them
  * (POST/PATCH/DELETE /loans/:id and /loans/:id/<rate_periods|rate_bonuses|…>).
  */
+
+export interface LoanSummary {
+  currency: string;
+  current_debt: MoneyAmount;
+  original_principal: MoneyAmount | null;
+  repaid_ratio: number | null;
+  principal_repaid: MoneyAmount | null;
+  interest_paid: MoneyAmount | null;
+  current_rate: string | null;
+  rate_type: string | null;
+  payment: MoneyAmount | null;
+  next_payment_date: string | null;
+  next_payment_number: number | null;
+  term_months: number | null;
+  remaining_months: number | null;
+  start_date: string | null;
+  payoff_date: string | null;
+  /** Account the instalment is paid from (its Agenda series or the latest transfer in). */
+  paying_account_id?: string | null;
+}
+
+export interface LoanAccount {
+  id: string;
+  name: string;
+  institution_name: string | null;
+  logo_url: string | null;
+}
+
+export interface LoanListItem {
+  account: LoanAccount;
+  summary: LoanSummary;
+}
 
 export interface LoanRevision {
   /** Recorded revisions only. */
@@ -316,6 +347,10 @@ export interface InterestEntry {
 @Injectable({ providedIn: 'root' })
 export class Loans {
   private readonly api = inject(Api);
+
+  async list(): Promise<LoanListItem[]> {
+    return (await this.api.get<{ loans: LoanListItem[] }>('/loans')).loans;
+  }
 
   detail(id: string): Promise<LoanDetail> {
     return this.api.get(`/loans/${id}`);

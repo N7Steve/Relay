@@ -4,6 +4,12 @@ A household account is an account shared by several family members (for
 example a common account that pays a mortgage). `HouseholdMember` rows decide
 who shares it and by what weight; permissions stay in `AccountShare`.
 
+Someone in a household's history (`User#household_history?`: member,
+contributor or assigned a movement) is never deleted. Removing them from the
+family or purging their user keeps a deactivated record without access, so
+contributions, weights and past reports stay as they were; only the whole
+family's removal takes it.
+
 ## Money in and out
 
 - **Contributions** (`HouseholdContribution`) point at an inflow of the

@@ -68,7 +68,7 @@ import app.relay.android.data.formatMoney
     val state by feed.state.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     // Day-to-day accounts only; investments and other assets open from Resumen.
-    val cash = remember(accounts) { accounts?.filter { it.accountType == "depository" && it.status != "disabled" } }
+    val cash = remember(accounts) { accounts?.filter { it.accountType == "depository" && it.listed } }
     LaunchedEffect(cash) {
         val fresh = state.page == 0 && !state.loading && state.error == null
         val requested = if (fresh) defaultAccountId else state.accountId

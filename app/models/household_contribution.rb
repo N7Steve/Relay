@@ -144,7 +144,7 @@ class HouseholdContribution < ApplicationRecord
       entry = transaction.entry
       next if entry.name == name && entry.locked?(:name)
 
-      entry.update!(name: name, user_modified: true,
+      entry.update!(name: name, relay_naming: true, user_modified: true,
         locked_attributes: entry.locked_attributes.merge("name" => Time.current))
     end
   end

@@ -1,20 +1,31 @@
 # frozen_string_literal: true
 
 class Rack::Attack
+  # Rails routes "/sessions/", "//sessions" and "/sessions" alike (the router
+  # squeezes repeated slashes and drops a trailing one before matching), so
+  # every throttle below compares the path the way the router will see it.
+  # Comparing raw request.path would let a trailing slash skip a throttle
+  # while still reaching the controller.
+  class Request < ::Rack::Request
+    def route_path
+      ActionDispatch::Journey::Router::Utils.normalize_path(path)
+    end
+  end
+
   # Enable Rack::Attack only in production and staging (disable in test/development to avoid rate-limit flakiness)
   enabled = Rails.env.production? || Rails.env.staging?
   self.enabled = enabled
 
   # Throttle requests to the OAuth token endpoint
   throttle("oauth/token", limit: 10, period: 1.minute) do |request|
-    request.ip if request.path == "/oauth/token"
+    request.ip if request.route_path == "/oauth/token"
   end
 
   # Throttle unauthenticated WebAuthn ceremonies similarly to sign-in
   # endpoints; registration remains behind normal application authentication.
   # Covers both the MFA step-up and passwordless passkey sign-in.
   throttle("mfa/webauthn", limit: 10, period: 1.minute) do |request|
-    if request.post? && request.path.in?(%w[
+    if request.post? && request.route_path.in?(%w[
          /mfa/webauthn_options
          /mfa/verify_webauthn
          /sessions/passkey
@@ -30,13 +41,13 @@ class Rack::Attack
   # reveals nothing, and the assertion it produces is still verified under the
   # stricter limit.
   throttle("passkey/options", limit: 30, period: 1.minute) do |request|
-    request.ip if request.post? && request.path == "/sessions/passkey_options"
+    request.ip if request.post? && request.route_path == "/sessions/passkey_options"
   end
 
   # Throttle admin endpoints to prevent brute-force attacks
   # More restrictive than general API limits since admin access is sensitive
   throttle("admin/ip", limit: 10, period: 1.minute) do |request|
-    request.ip if request.path.start_with?("/admin/")
+    request.ip if request.route_path.start_with?("/admin/")
   end
 
   # --- Credential-guessing surfaces (security audit #1087, finding H4) ---
@@ -85,7 +96,7 @@ class Rack::Attack
   # throttle in this section for a scripted attacker who appends any
   # extension, while User.authenticate_by (etc.) still runs unthrottled.
   # Match the optional format suffix explicitly instead.
-  credential_guess_path = ->(request, path) { request.path.match?(/\A#{Regexp.escape(path)}(?:\.[^.\/?]+)?\z/) }
+  credential_guess_path = ->(request, path) { request.route_path.match?(/\A#{Regexp.escape(path)}(?:\.[^.\/?]+)?\z/) }
 
   throttle("logins/ip", limit: 10, period: 1.minute) do |request|
     request.ip if request.post? && credential_guess_path.call(request, "/sessions")
@@ -163,11 +174,11 @@ class Rack::Attack
   end
 
   throttle("web_invitations/ip", limit: 30, period: 1.minute) do |request|
-    request.ip if request.path.start_with?("/api/v1/web_invitations/")
+    request.ip if request.route_path.start_with?("/api/v1/web_invitations/")
   end
 
   throttle("email_change/ip", limit: 10, period: 1.minute) do |request|
-    request.ip if request.post? && request.path.start_with?("/api/v1/email_change")
+    request.ip if request.post? && request.route_path.start_with?("/api/v1/email_change")
   end
 
   throttle("api_sso_link/ip", limit: 10, period: 1.minute) do |request|
@@ -182,12 +193,12 @@ class Rack::Attack
   # isn't throttled), but its mutation is destructive and super-admin only —
   # rate limit it independently.
   throttle("background_jobs_console/ip", limit: 30, period: 1.minute) do |request|
-    request.ip if request.post? && request.path == "/settings/background_jobs/cancel"
+    request.ip if request.post? && request.route_path == "/settings/background_jobs/cancel"
   end
 
   # Throttle API requests per access token
   throttle("api/requests", limit: 10_000, period: 1.hour) do |request|
-    if request.path.start_with?("/api/")
+    if request.route_path.start_with?("/api/")
       # Extract access token from Authorization header
       auth_header = request.get_header("HTTP_AUTHORIZATION")
       if auth_header&.start_with?("Bearer ")
@@ -202,7 +213,7 @@ class Rack::Attack
 
   # More permissive throttling for API requests by IP (for development/testing)
   throttle("api/ip", limit: 20_000, period: 1.hour) do |request|
-    request.ip if request.path.start_with?("/api/")
+    request.ip if request.route_path.start_with?("/api/")
   end
 
   # Block requests that appear to be malicious

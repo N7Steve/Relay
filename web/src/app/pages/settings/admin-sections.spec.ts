@@ -11,9 +11,9 @@ describe('settings visibility', () => {
     expect(ids('member')).toContain('pending_changes');
     expect(ids('member')).not.toContain('guides');
     expect(ids('admin')).toContain('statements');
-    expect(ids('admin')).toContain('hosting');
+    expect(ids('admin')).not.toContain('hosting');
     expect(ids('admin')).not.toContain('users');
-    expect(ids('super_admin')).toEqual(expect.arrayContaining(['users', 'health', 'jobs', 'debug']));
+    expect(ids('super_admin')).toEqual(expect.arrayContaining(['hosting', 'users', 'health', 'jobs', 'debug']));
   });
 
   it('drops groups left empty', () => {

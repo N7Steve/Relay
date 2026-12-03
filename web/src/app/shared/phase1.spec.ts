@@ -2,7 +2,7 @@ import { dayLabel, formatMoney, normalizeAmount, toDecimal } from '../core/forma
 import { type Category, type Transaction, categoryOptions, groupByDay } from '../core/transactions';
 import { chartPath } from './balance-chart';
 import { operationOf } from './pills';
-import { contributionName } from './transaction-drawer';
+import { contributionName } from './transaction-drawer-model';
 import { periodRange } from '../core/transaction-filters';
 
 function tx(id: string, date: string, cents: number, extra: Partial<Transaction> = {}): Transaction {

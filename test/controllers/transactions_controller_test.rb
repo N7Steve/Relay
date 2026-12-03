@@ -141,6 +141,22 @@ class TransactionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal parent_index + 1, child_index
   end
 
+  test "classic edits of an Agenda movement are refused, notes aside" do
+    series = ScheduledPayment.create!(family: @user.family, account: accounts(:depository), payment_type: "expense", title: "Gym", amount: 40,
+      currency: "USD", frequency: "monthly", start_date: Date.current, next_run_date: Date.current)
+    occurrence = series.scheduled_payment_entries.create!(scheduled_date: Date.current)
+    occurrence.confirm!
+    entry = occurrence.reload.entry
+
+    patch transaction_url(entry), params: { entry: { name: "Renamed", amount: "12", nature: "outflow" } }
+    assert_redirected_to account_url(entry.account)
+    assert_equal I18n.t("scheduled_payments.movement_locked"), flash[:alert]
+    assert_equal [ "Gym", BigDecimal("40") ], [ entry.reload.name, entry.amount ]
+
+    patch transaction_url(entry), params: { entry: { notes: "Monthly" } }
+    assert_equal "Monthly", entry.reload.notes
+  end
+
   test "creates with transaction details" do
     assert_difference [ "Entry.count", "Transaction.count" ], 1 do
       post transactions_url, params: {

@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../core/api';
-import { Phase3 } from '../../core/phase3';
+import { PollTimer } from '../../core/poll';
 import { LayoutPrefs } from '../../core/prefs';
 import { Session } from '../../core/session';
 import {
@@ -229,11 +229,11 @@ interface EmailState {
   `,
 })
 export class ProfileSection {
-  private readonly phase3 = inject(Phase3);
   private readonly settings = inject(SettingsApi);
   private readonly admin$ = inject(SettingsAdminApi);
   protected readonly session = inject(Session);
   protected readonly feedback = new Feedback();
+  private readonly resetPoll = new PollTimer();
   protected readonly ready = this.feedback.ready;
   private readonly api = inject(Api);
   protected readonly emailState = signal<EmailState | null>(null);
@@ -255,7 +255,7 @@ export class ProfileSection {
   constructor() {
     void this.feedback.load(async () => {
       const [profile, family, email] = await Promise.all([
-        this.phase3.profile(),
+        this.settings.profile(),
         this.settings.family(),
         this.api.get<EmailState>('/email_change'),
       ]);
@@ -282,7 +282,7 @@ export class ProfileSection {
 
   protected async save(): Promise<void> {
     await this.feedback.run('Perfil guardado', async () => {
-      const profile = await this.phase3.updateProfile({
+      const profile = await this.settings.updateProfile({
         first_name: this.firstName.trim(),
         last_name: this.lastName.trim(),
         // An empty locale means automatic (Relay normalizes it to nil).
@@ -353,7 +353,8 @@ export class ProfileSection {
     if (!ok) return;
     this.resetting.set(true);
     for (let attempt = 0; attempt < 120; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      // Stop polling (and touching the page) once the user leaves it.
+      if (!(await this.resetPoll.wait(2000))) return;
       try {
         const status = await this.admin$.resetStatus();
         const left = Object.values(status.counts ?? {}).reduce((sum, count) => sum + count, 0);

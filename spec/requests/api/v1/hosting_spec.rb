@@ -15,8 +15,7 @@ RSpec.describe 'API V1 Hosting', type: :request do
       tags 'Hosting'
       security [ { webSessionAuth: [] } ]
       produces 'application/json'
-      description 'Administrators only; registration, default family and invite codes are added for super administrators. ' \
-                  'Relay web session only.'
+      description 'Super administrators only: these settings reach every family of the instance. Relay web session only.'
 
       response '200', 'settings' do
         schema '$ref' => '#/components/schemas/HostingSettings'
@@ -29,7 +28,7 @@ RSpec.describe 'API V1 Hosting', type: :request do
       security [ { webSessionAuth: [] } ]
       consumes 'application/json'
       produces 'application/json'
-      description 'Only the fields sent change. onboarding_state and invite_only_default_family_id need a super administrator. ' \
+      description 'Super administrators only. Only the fields sent change. ' \
                   'An empty brand_fetch_client_id clears the stored key. A new auto_sync_time also takes the family time zone.'
       parameter name: :body, in: :body, required: true, schema: {
         type: :object,
@@ -71,6 +70,7 @@ RSpec.describe 'API V1 Hosting', type: :request do
       tags 'Hosting'
       security [ { webSessionAuth: [] } ]
       produces 'application/json'
+      description 'Super administrators only.'
 
       response '202', 'queued' do
         run_test!

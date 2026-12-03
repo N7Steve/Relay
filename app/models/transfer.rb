@@ -20,6 +20,8 @@ class Transfer < ApplicationRecord
   validate :transfer_within_date_range
   validate :transfer_has_same_family
   validate :transfer_has_no_value_adjustment
+  validate :transfer_has_no_loan_contract_leg,
+    if: -> { new_record? || will_save_change_to_inflow_transaction_id? || will_save_change_to_outflow_transaction_id? }
   before_validation :assign_managed_operation
   after_save :normalize_managed_legs!
   after_commit :record_household_contribution, on: %i[create update],
@@ -296,6 +298,18 @@ class Transfer < ApplicationRecord
       if [ inflow_transaction, outflow_transaction ].compact.any?(&:investment_value_adjustment?)
         errors.add(:base, :invalid)
       end
+    end
+
+    # Posted loan interest is never a transfer, and a contract entry of a
+    # managed loan is only paired by the loan's own flows (Loan::ContractWrites)
+    # -- a manual match would reclassify it and take it out of the contract.
+    # The auto-matcher already leaves them out; this covers every other path.
+    def transfer_has_no_loan_contract_leg
+      legs = [ inflow_transaction, outflow_transaction ].compact
+      loan_interest = legs.any? { |leg| leg.loan_interest? || leg.kind_in_database == "loan_interest" }
+      locked = !Loan::ContractWrites.allowed? && legs.any? { |leg| leg.entry&.loan_contract_locked? }
+
+      errors.add(:base, :loan_contract_closed) if loan_interest || locked
     end
 
     def transfer_has_different_accounts

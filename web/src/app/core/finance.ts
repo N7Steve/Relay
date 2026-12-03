@@ -145,14 +145,32 @@ export class Finance {
   readonly error = signal<unknown>(null);
   readonly groups = computed(() => groupAccounts(this.accounts() ?? []));
   private pending: Promise<void> | null = null;
+  /** A refresh() arrived while a load was in flight: that load may predate the write. */
+  private stale = false;
 
   /** Every account the user can open, theirs and the ones they manage. */
   readonly allAccounts = computed(() => [...(this.accounts() ?? []), ...this.familyAccounts()]);
 
+  /**
+   * Reloads the overview. A call made while a load is in flight (it may have
+   * started before the caller's write) runs one more load after it; every
+   * caller waiting meanwhile resolves once that last load finishes.
+   */
   refresh(): Promise<void> {
-    this.pending ??= this.load().finally(() => {
-      this.pending = null;
-    });
+    if (this.pending) {
+      this.stale = true;
+      return this.pending;
+    }
+    this.pending = (async () => {
+      try {
+        do {
+          this.stale = false;
+          await this.load();
+        } while (this.stale);
+      } finally {
+        this.pending = null;
+      }
+    })();
     return this.pending;
   }
 

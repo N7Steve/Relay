@@ -1,27 +1,24 @@
 import { Component, type WritableSignal, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { type Params, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { errorMessage } from '../core/api';
-import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPE_STYLE, Finance } from '../core/finance';
-import { formatMoney, isoDate, minorUnits, parseDate } from '../core/format';
-import { type HouseholdReport, Phase3 } from '../core/phase3';
+import { Finance } from '../core/finance';
+import { isoDate, minorUnits, parseDate } from '../core/format';
+import { type HouseholdReport, Households } from '../core/household';
 import type { ReportMonth } from '../core/planning';
 import { Disclosures } from '../core/prefs';
 import {
   type ActivityReport,
   type CashFlow,
   type CountBreakdown,
-  type CountRow,
   type InvestmentSummary,
   type MonthlySummaryReport,
-  type NetWorthGroup,
   type NetWorthSnapshot,
   PERIOD_TYPES,
   type ReportPeriod,
   type ReportPeriodType,
   Reports,
-  type ReturnTrend,
   type SharedExpenses,
   type SpendingTrend,
   periodDays,
@@ -31,14 +28,18 @@ import {
 } from '../core/reports';
 import { Session } from '../core/session';
 import { SettingsApi } from '../core/settings';
-import { emptyFilters, filtersToParams } from '../core/transaction-filters';
 import { Transactions } from '../core/transactions';
-import { type BalancePoint, BalanceChart } from '../shared/balance-chart';
+import type { BalancePoint } from '../shared/balance-chart';
 import { Icon } from '../shared/icon';
 import { ReportSankey, ReportSpendingTrend } from '../shared/report-charts';
 import { type ArrangeItem, SectionArranger } from '../shared/section-arranger';
 import { SectionLayout, mergeOrder } from '../shared/section-order';
 import { ReportBreakdown } from './reports/report-breakdown';
+import { amount, money, signedAmount, signedMoney } from './reports/format';
+import { ReportCounts } from './reports/report-counts';
+import { ReportHousehold } from './reports/report-household';
+import { ReportInvestments } from './reports/report-investments';
+import { ReportNetWorth } from './reports/report-net-worth';
 import { DEFAULT_REPORT_ORDER, REPORT_SECTIONS, type ReportSectionKey, reportOrderFromStored, reportOrderToStored } from './reports/reports-layout';
 
 const shortMonth = new Intl.DateTimeFormat('es-ES', { month: 'short' });
@@ -64,22 +65,10 @@ export function changeLabel(value: string | null | undefined): string | null {
 
 type Flow = 'expenses' | 'income';
 
-interface MyHousehold {
-  report: HouseholdReport;
-  share: number;
-  /** Put into the common fund in the period. */
-  common: number;
-  /** Put towards specific expenses in the period. */
-  specific: number;
-  /** Still to put into the common fund for the period (agreed amount or what the others put in). */
-  pending: number;
-  ahead: number;
-  categories: { name: string; mine: number; total: number }[];
-}
 
 @Component({
   selector: 'relay-reports',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icon, BalanceChart, ReportSankey, ReportSpendingTrend, ReportBreakdown, SectionArranger],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icon, ReportSankey, ReportSpendingTrend, ReportBreakdown, ReportCounts, ReportNetWorth, ReportInvestments, ReportHousehold, SectionArranger],
   host: { '(document:keydown)': 'onKey($event)' },
   template: `
     <header class="page-header">
@@ -180,6 +169,9 @@ interface MyHousehold {
                 <p class="report-kpi-value muted">—</p>
                 <p class="report-kpi-foot"><span class="muted">Sin datos de gastos compartidos</span></p>
               }
+            } @else if (sharedFailed()) {
+              <p class="report-kpi-value muted">—</p>
+              <p class="report-kpi-foot"><span class="muted">No disponible</span></p>
             } @else {
               <p class="skeleton report-kpi-skeleton"></p><p class="skeleton skeleton-line short"></p>
             }
@@ -344,7 +336,7 @@ interface MyHousehold {
       <ng-container *ngTemplateOutlet="head; context: { key: 'merchants', icon: 'store', tone: 'var(--color-green-500)', title: 'Comercios', flowToggle: true }" />
       @if (sections.isOpen('merchants')) {
         @if (merchants(); as report) {
-          <ng-container *ngTemplateOutlet="countTable; context: { rows: report[flow()], currency: report.currency, kind: 'merchant' }" />
+          <relay-report-counts kind="merchant" [rows]="report[flow()]" [currency]="report.currency" [flow]="flow()" [period]="coveredDays()" />
         } @else {
           @for (row of [1, 2, 3, 4]; track row) {<p class="skeleton skeleton-row"></p>}
         }
@@ -358,7 +350,7 @@ interface MyHousehold {
       <ng-container *ngTemplateOutlet="head; context: { key: 'tags', icon: 'tags', tone: 'var(--color-yellow-500)', title: 'Etiquetas', flowToggle: true }" />
       @if (sections.isOpen('tags')) {
         @if (tags(); as report) {
-          <ng-container *ngTemplateOutlet="countTable; context: { rows: report[flow()], currency: report.currency, kind: 'tag' }" />
+          <relay-report-counts kind="tag" [rows]="report[flow()]" [currency]="report.currency" [flow]="flow()" [period]="coveredDays()" />
         } @else {
           @for (row of [1, 2, 3]; track row) {<p class="skeleton skeleton-row"></p>}
         }
@@ -371,57 +363,7 @@ interface MyHousehold {
     <section class="card report">
       <ng-container *ngTemplateOutlet="head; context: { key: 'networth', icon: 'scale', tone: 'var(--color-indigo-500)', title: 'Patrimonio neto' }" />
       @if (sections.isOpen('networth')) {
-        <div class="mini-totals mini-totals--big">
-          @if (snapshot(); as now) {
-            <div><span>Patrimonio actual</span><strong class="privacy-sensitive" [class.amount--debt]="Number(now.net_worth.amount) < 0">{{ money(now.net_worth) }}</strong></div>
-            <div><span>Activos</span><strong class="amount--income privacy-sensitive">{{ money(now.assets) }}</strong></div>
-            @if (hasDebts(now)) {
-              <div><span>Deudas</span><strong class="amount--debt privacy-sensitive">{{ money(now.liabilities) }}</strong></div>
-            }
-          } @else {
-            @for (i of [1, 2, 3]; track i) {<div><p class="skeleton skeleton-line"></p><p class="skeleton skeleton-line short"></p></div>}
-          }
-          <div><span>Cambio en el gráfico</span>
-            @if (netWorthChange(); as change) {
-              <strong class="privacy-sensitive" [class.amount--income]="change.cents > 0" [class.amount--debt]="change.cents < 0">{{ change.text }}</strong>
-            } @else {
-              <p class="skeleton skeleton-line short"></p>
-            }
-          </div>
-        </div>
-        @if (netWorth(); as series) {
-          <relay-balance-chart [points]="series.points" [currency]="series.currency" [tone]="netWorthTone()" />
-        } @else {
-          <p class="skeleton chart-skeleton"></p>
-        }
-        @if (snapshot(); as now) {
-          @if (hasDebts(now) && Number(now.assets.amount) + Number(now.liabilities.amount) > 0) {
-            <div class="balance-split" aria-hidden="true">
-              <span class="balance-split-assets" [style.flex-grow]="Number(now.assets.amount)"></span>
-              <span class="balance-split-debts" [style.flex-grow]="Number(now.liabilities.amount)"></span>
-            </div>
-          }
-          <div class="nw-groups" [class.nw-groups--single]="!hasDebts(now)">
-            <div>
-              <h3 class="group-title"><span class="dot dot--in"></span>Activos</h3>
-              @for (group of now.asset_groups ?? []; track group.key) {
-                <ng-container *ngTemplateOutlet="nwGroup; context: { group: group, total: now.assets.amount, currency: now.currency }" />
-              } @empty {
-                <p class="muted small">Sin activos.</p>
-              }
-            </div>
-            @if (hasDebts(now)) {
-              <div>
-                <h3 class="group-title"><span class="dot dot--out"></span>Deudas</h3>
-                @for (group of now.liability_groups ?? []; track group.key) {
-                  <ng-container *ngTemplateOutlet="nwGroup; context: { group: group, total: now.liabilities.amount, currency: now.currency }" />
-                } @empty {
-                  <p class="muted small">Sin deudas.</p>
-                }
-              </div>
-            }
-          </div>
-        }
+        <relay-report-net-worth [snapshot]="snapshot()" [series]="netWorth()" />
       }
     </section>
     </ng-template>
@@ -432,69 +374,7 @@ interface MyHousehold {
       <section class="card report">
         <ng-container *ngTemplateOutlet="head; context: { key: 'investments', icon: 'chart-line', tone: 'var(--color-blue-500)', title: 'Inversiones' }" />
         @if (sections.isOpen('investments')) {
-          @if (investments(); as data) {
-            <div class="mini-totals mini-totals--big">
-              <div><span>Valor de la cartera</span><strong class="privacy-sensitive">{{ money(data.portfolio_value) }}</strong></div>
-              <div><span>Efectivo</span><strong class="privacy-sensitive">{{ money(data.cash) }}</strong></div>
-              @if (periodReturn(data); as value) {
-                <div><span>Rentabilidad del periodo</span><strong class="privacy-sensitive" [class.amount--income]="Number(value.amount) > 0"
-                  [class.amount--debt]="Number(value.amount) < 0">{{ signedMoney(value) }}
-                  @if (data.return_trend; as ret) {<small>{{ trendPercent(ret) }}</small>}</strong></div>
-              }
-            </div>
-
-            <h3 class="group-title">Movimientos del periodo</h3>
-            <div class="flow-tiles">
-              <div class="flow-tile" style="--tone: var(--color-green-500)">
-                <span class="flow-icon"><relay-icon name="trending-up" /></span>
-                <div><span>Aportaciones</span><strong class="privacy-sensitive">{{ money(data.totals.contributions) }}</strong></div>
-              </div>
-              <div class="flow-tile" style="--tone: var(--color-orange-500)">
-                <span class="flow-icon"><relay-icon name="trending-down" /></span>
-                <div><span>Retiradas</span><strong class="privacy-sensitive">{{ money(data.totals.withdrawals) }}</strong></div>
-              </div>
-            </div>
-
-            @if (data.managed_accounts?.length) {
-              <h3 class="group-title">Carteras gestionadas</h3>
-              @if (data.managed_totals; as managed) {
-                <div class="mini-totals">
-                  <div><span>Valor</span><strong class="privacy-sensitive">{{ money(managed.portfolio_value) }}</strong></div>
-                  <div><span>Rentabilidad del periodo</span><strong class="privacy-sensitive" [class.amount--income]="Number(managed.period_return.amount) > 0"
-                    [class.amount--debt]="Number(managed.period_return.amount) < 0">{{ signedMoney(managed.period_return) }}</strong></div>
-                  <div><span>Rentabilidad total</span>
-                    @if (managed.total_return_trend; as total) {
-                      <strong class="privacy-sensitive" [class.amount--income]="Number(total.value.amount) > 0" [class.amount--debt]="Number(total.value.amount) < 0">
-                        {{ signedMoney(total.value) }} <small>{{ trendPercent(total) }}</small></strong>
-                    } @else {
-                      <strong class="muted">—</strong>
-                    }
-                  </div>
-                </div>
-              }
-              <div class="table-wrap">
-                <table class="table report-table">
-                  <thead><tr><th>Cuenta</th><th class="num">Rentabilidad del periodo</th><th class="num">Rentabilidad total</th><th class="num">%</th></tr></thead>
-                  <tbody>
-                    @for (row of data.managed_accounts; track row.account_id) {
-                      <tr>
-                        <td><a class="row-link" [routerLink]="['/accounts', row.account_id]">{{ row.name || accountName(row.account_id) }}</a>
-                          @if (row.tax_treatment && row.tax_treatment !== 'taxable') {<span class="pill">{{ taxLabel(row.tax_treatment) }}</span>}</td>
-                        <td class="num privacy-sensitive strong" [class.amount--income]="Number(row.period_return.amount) > 0"
-                          [class.amount--debt]="Number(row.period_return.amount) < 0">{{ signedMoney(row.period_return) }}</td>
-                        <td class="num privacy-sensitive" [class.amount--income]="Number(row.total_return_trend?.value?.amount ?? 0) > 0"
-                          [class.amount--debt]="Number(row.total_return_trend?.value?.amount ?? 0) < 0">{{ row.total_return_trend ? signedMoney(row.total_return_trend.value) : '—' }}</td>
-                        <td class="num muted">{{ row.total_return_trend ? trendPercent(row.total_return_trend) : '—' }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            }
-          } @else {
-            <div class="mini-totals">@for (i of [1, 2, 3, 4]; track i) {<div><p class="skeleton skeleton-line"></p></div>}</div>
-            @for (row of [1, 2]; track row) {<p class="skeleton skeleton-row"></p>}
-          }
+          <relay-report-investments [data]="investments()" [failed]="investmentsFailed()" />
         }
       </section>
     }
@@ -506,52 +386,7 @@ interface MyHousehold {
       <section class="card report">
         <ng-container *ngTemplateOutlet="head; context: { key: 'household', icon: 'users', tone: 'var(--color-orange-500)', title: sharedExpenses() ? 'Hogar y gastos compartidos' : 'Hogar' }" />
         @if (sections.isOpen('household')) {
-          @if (sharedExpenses() && shared(); as data) {
-            @if (data.debt.has_data || Number(data.adjusted_expenses.amount) !== 0) {
-              <div class="mini-totals">
-                <div><span>{{ Number(data.debt.pending_debt.amount) > 0 ? 'Pendiente de cobrar' : 'Gastos compartidos saldados' }}</span>
-                  <strong class="privacy-sensitive" [class.amount--income]="Number(data.debt.pending_debt.amount) > 0">{{ money(data.debt.pending_debt) }}</strong></div>
-                <div><span>Tus gastos ajustados</span><strong class="privacy-sensitive">{{ money(data.adjusted_expenses) }}</strong></div>
-              </div>
-            }
-          }
-          @for (home of households(); track home.report.account_id) {
-            <div class="home-card">
-              <div class="home-head">
-                <a class="row-link home-name" routerLink="/household"><relay-icon name="house" />{{ home.report.account_name }}</a>
-                <span class="muted small privacy-sensitive">Gasto total del hogar {{ amount(home.report.totals.expenses, home.report.currency) }}</span>
-              </div>
-              <div class="mini-totals">
-                <div><span>Aportado al fondo común</span><strong class="privacy-sensitive amount--income">{{ amount(String(home.common), home.report.currency) }}</strong></div>
-                @if (home.specific > 0) {
-                  <div><span>Para gastos concretos</span><strong class="privacy-sensitive">{{ amount(String(home.specific), home.report.currency) }}</strong></div>
-                }
-                <div><span>{{ home.pending > 0.005 ? 'Pendiente de aportar' : home.ahead > 0.005 ? 'Adelantado' : 'Aportación' }}</span>
-                  <strong class="privacy-sensitive" [style.color]="home.pending > 0.005 ? 'var(--color-warning)' : 'var(--amount-in)'">{{
-                    home.pending > 0.005 ? amount(String(home.pending), home.report.currency) : home.ahead > 0.005 ? '+' + amount(String(home.ahead), home.report.currency) : 'Al día' }}</strong></div>
-                <div><span>Tu parte del gasto común</span><strong class="privacy-sensitive">{{ amount(String(home.share), home.report.currency) }}</strong></div>
-              </div>
-              @if (home.categories.length) {
-                <div class="table-wrap">
-                  <table class="table report-table">
-                    <thead><tr><th>Categoría</th><th class="num">Tu parte</th><th class="num">Total del hogar</th></tr></thead>
-                    <tbody>
-                      @for (row of home.categories; track row.name) {
-                        <tr>
-                          <td>{{ row.name }}</td>
-                          <td class="num privacy-sensitive strong">{{ amount(String(row.mine), home.report.currency) }}</td>
-                          <td class="num muted privacy-sensitive">{{ amount(String(row.total), home.report.currency) }}</td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              }
-            </div>
-          }
-          @if (sharedExpenses() && !households().length && shared() && !shared()!.debt.has_data && Number(shared()!.adjusted_expenses.amount) === 0) {
-            <p class="muted small">No hay gastos compartidos en este periodo. Marca una transacción como gasto compartido para verla aquí.</p>
-          }
+          <relay-report-household [reports]="householdReports()" [shared]="shared()" />
         }
       </section>
     }
@@ -575,63 +410,6 @@ interface MyHousehold {
       </header>
     </ng-template>
 
-    <ng-template #countTable let-rows="rows" let-currency="currency" let-kind="kind">
-      @if (rows.length) {
-        <div class="count-list">
-          <div class="count-row count-row--head">
-            <span></span><span>Nombre</span><span class="num">Peso</span><span class="num">Movs.</span><span class="num">Media</span><span class="num">Total</span>
-          </div>
-          @for (row of rows; track (row.merchant_id ?? row.tag_id ?? '') + ':' + row.name; let i = $index) {
-            @if (movementsLink(kind, row); as params) {
-              <a class="count-row count-row--link" routerLink="/transactions" [queryParams]="params"
-                [title]="'Ver los movimientos de ' + countName(row, kind) + ' en este periodo'">
-                <ng-container *ngTemplateOutlet="countCells; context: { row: row, i: i, rows: rows, currency: currency, kind: kind }" />
-              </a>
-            } @else {
-              <div class="count-row">
-                <ng-container *ngTemplateOutlet="countCells; context: { row: row, i: i, rows: rows, currency: currency, kind: kind }" />
-              </div>
-            }
-          }
-        </div>
-      } @else {
-        <p class="empty-list muted">Sin datos en este periodo.</p>
-      }
-    </ng-template>
-
-    <ng-template #countCells let-row="row" let-i="i" let-rows="rows" let-currency="currency" let-kind="kind">
-      @if (kind === 'merchant') {
-        @if (!row.merchant_id) {
-          <span class="count-avatar count-avatar--none" title="Movimientos sin comercio asignado"><relay-icon name="store" /></span>
-        } @else if (merchantLogo(row); as logo) {
-          <img class="count-logo" [src]="logo" alt="" width="28" height="28" loading="lazy" />
-        } @else {
-          <span class="count-avatar" [style.--tone]="rankTone(i)">{{ initial(row.name) }}</span>
-        }
-      } @else {
-        <span class="count-avatar count-avatar--tag" [style.--tone]="tagColor(row)"><relay-icon name="tag" /></span>
-      }
-      <span class="count-name">
-        <strong class="truncate" [class.muted]="!row.name">{{ countName(row, kind) }}</strong>
-        <span class="breakdown-bar"><span [style.width.%]="relativeTo(rows, row)" [style.background-color]="kind === 'tag' ? tagColor(row) : rankTone(i)"></span></span>
-      </span>
-      <span class="num muted">{{ weightOf(rows, row) }}</span>
-      <span class="num muted">{{ row.transactions_count }}</span>
-      <span class="num muted privacy-sensitive">{{ amount(row.average, currency) }}</span>
-      <span class="num strong privacy-sensitive">{{ amount(row.amount, currency) }}</span>
-    </ng-template>
-
-    <ng-template #nwGroup let-group="group" let-total="total" let-currency="currency">
-      <div class="nw-row" [style.--tone]="groupColor(group)">
-        <span class="cat-icon"><relay-icon [name]="groupIcon(group)" /></span>
-        <span class="count-name">
-          <strong class="truncate">{{ groupName(group) }}</strong>
-          <small class="muted">{{ group.accounts_count }} {{ group.accounts_count === 1 ? 'cuenta' : 'cuentas' }} · {{ share(group.total, total) }}</small>
-        </span>
-        <span class="breakdown-bar"><span [style.width.%]="shareValue(group.total, total)" [style.background-color]="groupColor(group)"></span></span>
-        <span class="breakdown-amount privacy-sensitive">{{ amount(group.total, currency) }}</span>
-      </div>
-    </ng-template>
   `,
   styles: `
     :host { display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
@@ -699,74 +477,8 @@ interface MyHousehold {
     .rate-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
     .rate-bar { width: 56px; height: 5px; overflow: hidden; border-radius: 999px; background-color: var(--color-surface-inset); }
     .rate-bar span { display: block; height: 100%; background-color: var(--color-violet-500); }
-    .row-link { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); font-weight: var(--font-weight-medium); }
-    .row-link:hover { text-decoration: underline; }
-
-    /* Shared rows */
-    .cat-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; font-size: 15px;
-      color: var(--tone); background-color: color-mix(in srgb, var(--tone) 14%, transparent); }
-    .breakdown-bar { height: 6px; overflow: hidden; border-radius: 999px; background-color: var(--color-container-inset); }
-    .breakdown-bar span { display: block; height: 100%; border-radius: inherit; }
-    .breakdown-amount { text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); }
-
-    /* Merchants and tags */
-    .count-list { display: flex; flex-direction: column; }
-    .count-row { display: grid; grid-template-columns: 32px minmax(10rem, 1fr) 4rem 4rem minmax(6rem, auto) minmax(7rem, auto);
-      align-items: center; gap: 14px; padding: 9px 6px; border-bottom: 1px solid var(--border-secondary); font-size: 14px; }
-    .count-row:last-child { border-bottom: 0; }
-    .count-row--link { color: inherit; text-decoration: none; border-radius: 8px; transition: background-color 120ms ease; }
-    .count-row--link:hover { background-color: var(--color-container-inset); }
-    .count-row--link:hover .count-name strong { text-decoration: underline; }
-    .count-row--head { padding-top: 0; font-size: 12px; color: var(--text-secondary); }
-    .count-row .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .count-name { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-    .count-name strong { font-weight: var(--font-weight-medium); }
-    .count-name small { font-size: 12px; }
-    .count-name .breakdown-bar { height: 4px; max-width: 22rem; }
-    .count-logo { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; background-color: var(--color-white, #fff); }
-    .count-avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-size: 12px; font-weight: var(--font-weight-semibold);
-      color: var(--tone); background-color: color-mix(in srgb, var(--tone) 15%, transparent); }
-    .count-avatar--tag, .count-avatar--none { font-size: 14px; }
-    .count-avatar--none { color: var(--text-subdued); background-color: var(--color-surface-inset); }
-
-    /* Net worth */
-    .balance-split { display: flex; height: 10px; gap: 3px; overflow: hidden; border-radius: 999px; }
-    .balance-split-assets { background-color: var(--amount-in); }
-    .balance-split-debts { background-color: var(--amount-out); }
-    .group-title { display: flex; align-items: center; gap: 8px; margin-bottom: -6px; font-size: 13px; font-weight: var(--font-weight-semibold);
-      text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
-    .dot { width: 8px; height: 8px; border-radius: 999px; }
-    .dot--in { background-color: var(--amount-in); }
-    .dot--out { background-color: var(--amount-out); }
-    .nw-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 12px 32px; }
-    .nw-groups--single { grid-template-columns: minmax(0, 1fr); }
-    .nw-groups > div { display: flex; flex-direction: column; gap: 4px; }
-    .nw-groups .group-title { margin-bottom: 4px; }
-    .nw-row { display: grid; grid-template-columns: 32px minmax(8rem, 1fr) minmax(3rem, 0.8fr) minmax(7rem, auto); align-items: center; gap: 12px;
-      padding: 8px 0; border-bottom: 1px solid var(--border-secondary); }
-    .nw-row:last-child { border-bottom: 0; }
-
-    /* Investments */
-    .flow-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 12px; }
-    .flow-tile { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 12px;
-      background-color: color-mix(in oklab, var(--tone) 7%, var(--color-container)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 18%, transparent); }
-    .flow-tile > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .flow-tile span { font-size: 12px; color: var(--text-secondary); }
-    .flow-tile strong { font-size: 18px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
-    .flow-icon { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; font-size: 16px;
-      color: var(--tone) !important; background-color: color-mix(in oklab, var(--tone) 16%, transparent); }
-
-    /* Household */
-    .home-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background-color: var(--color-surface-inset); }
-    .home-card .mini-totals > div { background-color: var(--color-container); }
-    .home-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-    .home-name { font-size: 15px; }
 
     @media (max-width: 760px) {
-      .count-row { grid-template-columns: 28px 1fr auto; }
-      .count-row > .num:not(:last-child) { display: none; }
-      .nw-row { grid-template-columns: 32px 1fr auto; }
-      .nw-row .breakdown-bar { display: none; }
       .hide-sm { display: none; }
       .period-nav { margin-left: 0; }
     }
@@ -780,13 +492,12 @@ export class ReportsPage {
   private readonly reports = inject(Reports);
   private readonly tx = inject(Transactions);
   private readonly finance = inject(Finance);
-  private readonly phase3 = inject(Phase3);
+  private readonly householdsApi = inject(Households);
   private readonly session = inject(Session);
   private readonly settings = inject(SettingsApi);
   /** Ajustes · Gastos compartidos: off hides the adjusted and shared figures (the data stays). */
   protected readonly sharedExpenses = this.session.sharedExpenses;
   protected readonly Number = Number;
-  protected readonly String = String;
   protected readonly periodTypes = PERIOD_TYPES;
   protected readonly sections = new Disclosures('reports-sections');
   /** Section order: the user's preference, shared with the classic reports. */
@@ -812,6 +523,9 @@ export class ReportsPage {
   protected readonly tags = signal<CountBreakdown | null>(null);
   protected readonly investments = signal<InvestmentSummary | null>(null);
   protected readonly shared = signal<SharedExpenses | null>(null);
+  /** Optional sections whose request failed: they show «No disponible» instead of a skeleton. */
+  protected readonly investmentsFailed = signal(false);
+  protected readonly sharedFailed = signal(false);
   protected readonly netWorth = signal<{ points: BalancePoint[]; currency: string } | null>(null);
   protected readonly snapshot = signal<NetWorthSnapshot | null>(null);
   protected readonly householdReports = signal<HouseholdReport[]>([]);
@@ -824,6 +538,12 @@ export class ReportsPage {
   protected readonly cashFlowPeriodLabel = computed(() => {
     const period = this.cashFlow()?.period;
     return period ? periodLabel({ type: 'monthly', start: parseDate(period.start_date), end: parseDate(period.end_date) }) : null;
+  });
+  /** The period up to today. */
+  protected readonly coveredDays = computed(() => {
+    const { start } = this.period();
+    const end = this.cappedEnd(this.period());
+    return { start, end: end < start ? start : end };
   });
   protected readonly trendMonth = computed(() => longMonth.format(this.cappedEnd(this.period())));
   protected readonly bars = computed(() => monthBars(this.summary()?.months ?? []));
@@ -846,44 +566,6 @@ export class ReportsPage {
     const meta = new Map(REPORT_SECTIONS.map((section) => [section.key, section]));
     return this.visibleSections().map((key) => meta.get(key)!);
   });
-
-  protected readonly households = computed<MyHousehold[]>(() => {
-    const me = this.session.user()?.id;
-    if (!me) return [];
-    return this.householdReports().flatMap((report) => {
-      const mine = report.members.find((member) => member.user_id === me);
-      if (!mine) return [];
-      const categories = report.categories
-        .map((row) => ({ name: row.category_name ?? 'Sin categoría', mine: Number(row.shares?.[me] ?? 0), total: Number(row.amount) }))
-        .filter((row) => row.mine !== 0)
-        .sort((a, b) => b.mine - a.mine);
-      return [
-        {
-          report,
-          share: Number(mine.share),
-          common: Number(mine.contributed_common ?? mine.contributed),
-          specific: Number(mine.contributed_specific ?? 0),
-          pending: Number(mine.common_fund?.pending ?? 0),
-          ahead: Number(mine.common_fund?.ahead ?? 0),
-          categories,
-        },
-      ];
-    });
-  });
-
-  protected readonly netWorthChange = computed(() => {
-    const series = this.netWorth();
-    if (!series || series.points.length < 2) return null;
-    const cents = series.points.at(-1)!.cents - series.points[0].cents;
-    return { cents, text: formatMoney(cents, series.currency, { sign: true }) };
-  });
-  protected readonly netWorthTone = computed(() => {
-    const cents = this.netWorthChange()?.cents ?? 0;
-    return cents > 0 ? 'positive' : cents < 0 ? 'negative' : 'neutral';
-  });
-
-  private readonly merchantLogos = computed(() => new Map(this.tx.merchants().map((merchant) => [merchant.id, merchant.logo_url])));
-  private readonly tagColors = computed(() => new Map(this.tx.tags().map((tag) => [tag.id, tag.color])));
 
   private generation = 0;
   private summaryEnd: string | null = null;
@@ -976,21 +658,10 @@ export class ReportsPage {
 
   // ── Formatting ───────────────────────────────────────────────
 
-  protected amount(value: string | null | undefined, currency: string): string {
-    return formatMoney(Math.round(Number(value ?? 0) * minorUnits(currency)), currency);
-  }
-
-  protected signedAmount(value: string | null | undefined, currency: string): string {
-    return formatMoney(Math.round(Number(value ?? 0) * minorUnits(currency)), currency, { sign: true });
-  }
-
-  protected money(value: { amount: string; currency: string }): string {
-    return this.amount(value.amount, value.currency);
-  }
-
-  protected signedMoney(value: { amount: string; currency: string }): string {
-    return this.signedAmount(value.amount, value.currency);
-  }
+  protected readonly amount = amount;
+  protected readonly signedAmount = signedAmount;
+  protected readonly money = money;
+  protected readonly signedMoney = signedMoney;
 
   protected change(value: string | null): string | null {
     return changeLabel(value);
@@ -1026,36 +697,10 @@ export class ReportsPage {
     return `${Number(value).toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`;
   }
 
-  protected percent(value: string): string {
-    return `${Number(value).toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`;
-  }
-
-  /** Without liabilities the net worth section leaves the debts out. */
-  protected hasDebts(snapshot: NetWorthSnapshot): boolean {
-    return Number(snapshot.liabilities.amount) !== 0 || (snapshot.liability_groups?.length ?? 0) > 0;
-  }
-
   /** Legend of the 12-month average line: fewer months when the history is shorter. */
   protected averageLabel(trend: SpendingTrend): string {
     const months = trend.average_periods ?? 12;
     return months >= 12 ? 'Media 12 meses' : `Media ${months} ${months === 1 ? 'mes' : 'meses'}`;
-  }
-
-  protected trendPercent(trend: ReturnTrend): string {
-    return trend.percent === null || !Number.isFinite(Number(trend.percent)) ? '—' : trend.percent_formatted;
-  }
-
-  /** Return of the period, managed portfolios included (older servers only sent the trend). */
-  protected periodReturn(data: InvestmentSummary): { amount: string; currency: string } | null {
-    return data.period_return ?? data.return_trend?.value ?? null;
-  }
-
-  protected taxLabel(value: string): string {
-    return ({ tax_deferred: 'Diferido', tax_exempt: 'Exento', tax_advantaged: 'Ventaja fiscal' } as Record<string, string>)[value] ?? value;
-  }
-
-  protected accountName(id: string): string {
-    return this.finance.allAccounts().find((account) => account.id === id)?.name ?? 'Cuenta';
   }
 
   protected monthName(value: string): string {
@@ -1064,80 +709,6 @@ export class ReportsPage {
 
   protected short(value: string): string {
     return shortMonth.format(parseDate(value)).replace('.', '');
-  }
-
-  protected initial(name: string | null): string {
-    return (name ?? '').trim().charAt(0).toUpperCase() || '?';
-  }
-
-  /** Movements without merchant come in a row without name. */
-  protected countName(row: CountRow, kind: 'merchant' | 'tag'): string {
-    return row.name || (kind === 'merchant' ? 'Sin comercio' : 'Sin nombre');
-  }
-
-  private static readonly RANK_TONES = [
-    'var(--color-blue-500)', 'var(--color-violet-500)', 'var(--color-green-500)', 'var(--color-orange-500)',
-    'var(--color-indigo-500)', 'var(--color-yellow-500)', 'var(--color-red-500)',
-  ];
-
-  protected rankTone(index: number): string {
-    return ReportsPage.RANK_TONES[index % ReportsPage.RANK_TONES.length];
-  }
-
-  /** Transactions behind a merchant or tag row: same period and flow (null for rows without one). */
-  protected movementsLink(kind: 'merchant' | 'tag', row: CountRow): Params | null {
-    const id = kind === 'merchant' ? row.merchant_id : row.tag_id;
-    if (!id) return null;
-    const period = this.period();
-    const end = this.cappedEnd(period);
-    return filtersToParams({
-      ...emptyFilters(),
-      [kind === 'merchant' ? 'merchantIds' : 'tagIds']: [id],
-      types: [this.flow() === 'expenses' ? 'expense' : 'income'],
-      period: 'custom',
-      from: isoDate(period.start),
-      to: isoDate(end < period.start ? period.start : end),
-    });
-  }
-
-  protected merchantLogo(row: CountRow): string | null {
-    return row.merchant_id ? (this.merchantLogos().get(row.merchant_id) ?? null) : null;
-  }
-
-  protected tagColor(row: CountRow): string {
-    return (row.tag_id && this.tagColors().get(row.tag_id)) || 'var(--color-gray-400)';
-  }
-
-  protected relativeTo(rows: CountRow[], row: CountRow): number {
-    const max = Math.max(1, ...rows.map((item) => Number(item.amount)));
-    return (Number(row.amount) / max) * 100;
-  }
-
-  protected weightOf(rows: CountRow[], row: CountRow): string {
-    if (row.weight !== undefined && row.weight !== null) return this.percent(String(row.weight));
-    const total = rows.reduce((sum, item) => sum + Number(item.amount), 0);
-    return total > 0 ? this.percent(String((Number(row.amount) / total) * 100)) : '—';
-  }
-
-  protected groupColor(group: NetWorthGroup): string {
-    return group.color || ACCOUNT_TYPE_STYLE[group.key]?.color || 'var(--color-gray-400)';
-  }
-
-  protected groupName(group: NetWorthGroup): string {
-    return ACCOUNT_TYPE_LABELS[group.key] ?? group.name;
-  }
-
-  protected groupIcon(group: NetWorthGroup): string {
-    return ACCOUNT_TYPE_STYLE[group.key]?.icon ?? 'wallet';
-  }
-
-  protected shareValue(value: string, total: string): number {
-    const sum = Number(total);
-    return sum > 0 ? Math.min(100, (Number(value) / sum) * 100) : 0;
-  }
-
-  protected share(value: string, total: string): string {
-    return this.percent(String(this.shareValue(value, total)));
   }
 
   // ── Loading ──────────────────────────────────────────────────
@@ -1160,7 +731,7 @@ export class ReportsPage {
     const generation = this.generation;
     const end = this.cappedEnd(period);
     Promise.all(
-      accountIds.map((id) => this.phase3.householdReport(id, period.start, end < period.start ? period.start : end).catch(() => null)),
+      accountIds.map((id) => this.householdsApi.report(id, period.start, end < period.start ? period.start : end).catch(() => null)),
     ).then((reports) => {
       if (generation === this.generation) this.householdReports.set(reports.filter((report): report is HouseholdReport => !!report));
     });
@@ -1173,16 +744,20 @@ export class ReportsPage {
     for (const target of [this.activity, this.cashFlow, this.trend, this.merchants, this.tags, this.investments, this.shared, this.netWorth] as WritableSignal<unknown>[]) {
       target.set(null);
     }
+    this.investmentsFailed.set(false);
+    this.sharedFailed.set(false);
     const end = this.cappedEnd(period);
     const range: ReportPeriod = { ...period, end: end < period.start ? period.start : end };
-    const run = <T>(signal: WritableSignal<T | null>, request: () => Promise<T>, quiet = false) => {
+    // Optional sections pass `failed`: their error stays in the section, not in the page banner.
+    const run = <T>(signal: WritableSignal<T | null>, request: () => Promise<T>, failed?: WritableSignal<boolean>) => {
       request()
         .then((value) => {
           if (generation === this.generation) signal.set(value);
         })
         .catch((err: unknown) => {
           if (generation !== this.generation) return;
-          if (!quiet) this.error.set(errorMessage(err));
+          if (failed) failed.set(true);
+          else this.error.set(errorMessage(err));
         });
     };
 
@@ -1191,8 +766,8 @@ export class ReportsPage {
     if (periodDays(period) <= 92) run(this.trend, () => this.reports.spendingTrend(period));
     run(this.merchants, () => this.reports.merchants(period));
     run(this.tags, () => this.reports.tags(period));
-    run(this.investments, () => this.reports.investments(period), true);
-    run(this.shared, () => this.reports.sharedExpenses(period), true);
+    run(this.investments, () => this.reports.investments(period), this.investmentsFailed);
+    run(this.shared, () => this.reports.sharedExpenses(period), this.sharedFailed);
 
     // Net worth over the period (at least 30 days so short periods still draw a line, at most 731).
     const minStart = new Date(range.end.getFullYear(), range.end.getMonth(), range.end.getDate() - 30);

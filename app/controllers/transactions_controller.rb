@@ -195,7 +195,12 @@ class TransactionsController < ApplicationController
       redirect_back_or_to account_path(@entry.account), alert: t("loans.contract.closed"), status: :see_other
       return
     end
-    if @entry.update(permitted_entry_params)
+    updated = @entry.update(permitted_entry_params)
+    if @entry.errors.added?(:base, :scheduled_payment_locked)
+      redirect_back_or_to account_path(@entry.account), alert: t("scheduled_payments.movement_locked"), status: :see_other
+      return
+    end
+    if updated
       transaction = @entry.transaction
       transaction.record_category_usage!
 

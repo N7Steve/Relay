@@ -23,7 +23,8 @@ import { type BalancePoint, BalanceChart, trimLeadingFlat } from '../shared/bala
 import { Icon } from '../shared/icon';
 import { CategoryPill, TransactionAvatar, operationOf } from '../shared/pills';
 import { ReportSpendingTrend } from '../shared/report-charts';
-import { type DrawerResult, TransactionDrawer } from '../shared/transaction-drawer';
+import { TransactionDrawer } from '../shared/transaction-drawer';
+import type { DrawerResult } from '../shared/transaction-drawer-model';
 import { trendTone } from './account-detail';
 import { TabIndicator } from '../shared/tab-indicator';
 import { SettingsApi } from '../core/settings';
@@ -172,6 +173,8 @@ export function isRealMovement(transaction: Pick<Transaction, 'kind' | 'native_o
       </div>
       @if (series(); as data) {
         <relay-balance-chart [points]="data.points" [currency]="data.currency" [tone]="trend()?.tone ?? 'neutral'" />
+      } @else if (seriesFailed()) {
+        <p class="chart-empty muted">No disponible</p>
       } @else {
         <p class="skeleton chart-skeleton"></p>
       }
@@ -564,6 +567,8 @@ export class HomePage {
   protected readonly ranges = RANGES;
   protected readonly range = storedSignal<Range>('home-networth-range', '1m');
   protected readonly series = signal<{ points: BalancePoint[]; currency: string } | null>(null);
+  /** The net worth series failed for the selected range: the chart says so instead of pulsing. */
+  protected readonly seriesFailed = signal(false);
   protected readonly recent = signal<Transaction[]>([]);
   protected readonly overview = signal<FinancialOverview | null>(null);
   protected readonly spending = signal<SpendingTrend | null>(null);
@@ -772,6 +777,7 @@ export class HomePage {
   private async loadSeries(range: Range): Promise<void> {
     const end = new Date();
     const days = RANGES.find((item) => item.value === range)?.days;
+    this.seriesFailed.set(false);
     const start = days === null ? new Date(end.getFullYear(), 0, 1) : new Date(end.getFullYear(), end.getMonth(), end.getDate() - (days ?? 30));
     try {
       let series = await this.planning.netWorthSeries(start, end);
@@ -790,7 +796,11 @@ export class HomePage {
       if (range !== this.range()) return;
       this.series.set({ currency: series.currency, points });
     } catch {
-      /* the chart keeps its skeleton; the overview error is shown above */
+      // The overview error (if any) is shown above; the chart (and its trend) only says it is
+      // unavailable rather than keep the previous range's line or pulse forever.
+      if (range !== this.range()) return;
+      this.series.set(null);
+      this.seriesFailed.set(true);
     }
   }
 

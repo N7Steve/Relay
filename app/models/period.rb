@@ -175,6 +175,17 @@ class Period
     (end_date - start_date).to_i + 1
   end
 
+  def previous
+    previous_end = start_date - 1.day
+    previous_start = if (months = whole_months_count)
+      start_date.prev_month(months)
+    else
+      start_date - days
+    end
+
+    Period.custom(start_date: previous_start, end_date: previous_end)
+  end
+
   def within?(other)
     start_date >= other.start_date && end_date <= other.end_date
   end
@@ -237,6 +248,17 @@ class Period
   end
 
   private
+    def whole_months_count
+      next_day = end_date + 1.day
+      return nil unless next_day.day == start_date.day
+
+      months = (next_day.year - start_date.year) * 12 + (next_day.month - start_date.month)
+      return nil unless months.positive? && start_date.advance(months: months) == next_day
+      return nil unless start_date.prev_month(months).day == start_date.day
+
+      months
+    end
+
     def key_metadata
       @key_metadata ||= PERIODS[key]
     end

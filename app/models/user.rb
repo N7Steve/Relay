@@ -194,6 +194,13 @@ class User < ApplicationRecord
     family.accounts.included_in_finances_for(self)
   end
 
+  # The accounts behind personal income, expenses and cash flow: the
+  # household accounts the user belongs to are reported apart, with the
+  # user's share (see docs/llm-guides/households.md).
+  def personal_finance_accounts
+    finance_accounts.excluding_households_of(self)
+  end
+
   # Super admins manage the accounts of the rest of their family from a
   # separate Family section. Those accounts never join their own finances.
   def family_manager?
@@ -270,6 +277,7 @@ class User < ApplicationRecord
   # Super Admin Invariant
   validate :ensure_not_last_super_admin, if: :losing_super_admin_privileges?
   before_destroy :ensure_not_last_super_admin_on_destroy
+  before_destroy :keep_household_history, prepend: true, unless: :destroyed_by_association
 
   after_update_commit :purge_later, if: -> { saved_change_to_active?(from: true, to: false) }
   after_update_commit :revoke_all_access_tokens, if: -> { saved_change_to_active?(from: true, to: false) }
@@ -305,6 +313,15 @@ class User < ApplicationRecord
       end
     end
 
+    # Contributions, weights and splits point at the person: without the row
+    # the household's past (who put in what, who owes what) would be rewritten.
+    def keep_household_history
+      return unless household_history?
+
+      errors.add(:base, :keeps_household_history)
+      throw(:abort)
+    end
+
     def check_last_super_admin_invariant_failed?
       # Lock all active super admins in a consistent order to prevent deadlocks
       locked_ids = User.where(role: :super_admin, active: true).order(:id).lock.pluck(:id)
@@ -334,6 +351,33 @@ class User < ApplicationRecord
 
     purge_later if removed && !was_active
     removed
+  end
+
+  # Whether a household account's history names this person (its members, who
+  # contributed, whose part a movement is).
+  def household_history?
+    HouseholdMember.exists?(user_id: id) || HouseholdContribution.exists?(contributor_id: id) ||
+      Transaction.where("household_user_ids @> ARRAY[?]::uuid[]", id).exists?
+  end
+
+  # A family administrator removes this person. Someone in a household's
+  # history stays as a deactivated record without access; anyone else is deleted.
+  def remove_from_family
+    return destroy unless household_history?
+
+    removed = transaction do
+      raise ActiveRecord::Rollback unless update(active: false, role: "member", email: deactivated_email)
+
+      revoke_all_credentials!
+      true
+    end || false
+    purge_later if removed && !saved_change_to_active?
+    removed
+  end
+
+  # Whether removing this person leaves the family without anyone.
+  def last_in_family?
+    family.users.where(active: true).where.not(id: id).none?
   end
 
   # Destroys every credential/session that can authenticate as this user.
@@ -382,7 +426,7 @@ class User < ApplicationRecord
   end
 
   def can_deactivate
-    if admin? && family.users.count > 1
+    if admin? && !last_in_family?
       errors.add(:base, :cannot_deactivate_admin_with_other_users)
     end
   end
@@ -489,11 +533,11 @@ class User < ApplicationRecord
   end
 
   def purge
-    if last_user_in_family?
+    if last_in_family?
       family.destroy
     else
       reassign_owned_accounts!
-      destroy
+      household_history? ? revoke_all_credentials! : destroy
     end
   end
 
@@ -874,18 +918,12 @@ class User < ApplicationRecord
       end
     end
 
-    def last_user_in_family?
-      family.users.count == 1
-    end
-
     def reassign_owned_accounts!
       account_ids = owned_accounts.pluck(:id)
       return if account_ids.empty?
 
-      new_owner = family.users.where.not(id: id)
-                        .find_by(role: %w[admin super_admin]) ||
-                  family.users.where.not(id: id)
-                        .order(:created_at).first
+      others = family.users.where(active: true).where.not(id: id)
+      new_owner = others.find_by(role: %w[admin super_admin]) || others.order(:created_at).first
 
       return unless new_owner
 

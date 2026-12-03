@@ -2,6 +2,7 @@ require "test_helper"
 
 class TransferTest < ActiveSupport::TestCase
   include EntriesTestHelper
+  include StructuredLoanTestHelper
 
   setup do
     @outflow = transactions(:transfer_out)
@@ -301,5 +302,57 @@ class TransferTest < ActiveSupport::TestCase
     assert_raises(ActiveRecord::RecordInvalid) { transfer.reclassify_transactions! }
 
     assert_equal "standard", transfer.outflow_transaction.reload.kind
+  end
+
+  # Posted interest is never a transfer and a managed loan's contract entries
+  # are paired only by the loan itself: matching one by hand (API
+  # match_transfer, the classic match screen) would reclassify it out of the
+  # contract. The auto-matcher already skips them.
+  test "posted loan interest cannot be matched as a transfer" do
+    travel_to Date.new(2026, 11, 27) do
+      family = families(:dylan_family)
+      ReferenceRate.delete_all
+      loan = build_structured_mortgage(family: family, interest_tracking: true)
+      create_valuation(account: loan.account, date: MORTGAGE_START, amount: 157_500, currency: "EUR", kind: "opening_anchor")
+      Loan::InterestLedger.new(loan.reload).refresh!
+      interest = loan.account.entries.find_by!(source: Loan::InterestLedger::SOURCE)
+      other = family.accounts.create!(name: "Cuenta", balance: 5_000, currency: "EUR", accountable: Depository.new)
+      counterpart = create_transaction(account: other, date: interest.date, amount: -interest.amount, currency: "EUR")
+      legs = interest.amount.positive? ? [ interest, counterpart ] : [ counterpart, interest ]
+
+      transfer = Transfer.new(outflow_transaction: legs.first.entryable, inflow_transaction: legs.last.entryable, status: "confirmed")
+
+      assert_not transfer.valid?
+      assert transfer.errors.added?(:base, :loan_contract_closed)
+      Loan::ContractWrites.allow do
+        assert_not transfer.valid?, "the loan's own flows never pair interest either"
+      end
+    end
+  end
+
+  test "a contract entry of a managed loan is only paired by the loan" do
+    travel_to Date.new(2026, 11, 27) do
+      family = families(:dylan_family)
+      ReferenceRate.delete_all
+      loan = build_structured_mortgage(family: family, interest_tracking: true)
+      source = family.accounts.create!(name: "Ahorro", balance: 30_000, currency: "EUR", accountable: Depository.new)
+      prepayment = Loan::PrepaymentRecorder.new(loan, source_account: source)
+        .record(paid_on: Date.new(2026, 11, 20), amount: 5_000, mode: "reduce_term")
+      locked = prepayment.entry
+      assert locked.loan_contract_locked?
+      # Its own transfer gone (as if unlinked behind the guard's back), the
+      # locked leg must not be re-paired with an arbitrary movement.
+      Transfer.where(inflow_transaction_id: locked.entryable_id).delete_all
+      stray = create_transaction(account: source, date: locked.date, amount: -locked.amount, currency: "EUR")
+
+      transfer = Transfer.new(outflow_transaction: stray.entryable, inflow_transaction: locked.reload.entryable, status: "confirmed")
+
+      assert_not transfer.valid?
+      assert transfer.errors.added?(:base, :loan_contract_closed)
+      Loan::ContractWrites.allow do
+        transfer.valid?
+        assert_not transfer.errors.added?(:base, :loan_contract_closed)
+      end
+    end
   end
 end

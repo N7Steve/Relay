@@ -97,7 +97,7 @@ class Api::DailyOperations
   def get_cash_flow(args)
     month = args["month"] ? date(args["month"]) : Date.current.beginning_of_month
     invalid!("month must be a non-future first day") unless month.day == 1 && month <= Date.current
-    IncomeStatement::CashFlow.new(IncomeStatement.new(family, user: user), month: month, as_of: Date.current, include_sankey: args.fetch("include_sankey", false)).as_json
+    IncomeStatement::CashFlow.new(IncomeStatement.new(family, user: user, accounts: user.personal_finance_accounts), month: month, as_of: Date.current, include_sankey: args.fetch("include_sankey", false)).as_json
   end
 
   def get_operation(args)

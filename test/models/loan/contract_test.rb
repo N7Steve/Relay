@@ -78,6 +78,51 @@ class Loan::ContractTest < ActiveSupport::TestCase
     end
   end
 
+  test "the owned series ends with the last payment and follows prepayments" do
+    travel_to Date.new(2026, 11, 27) do
+      loan = build_structured_mortgage(family: @family, interest_tracking: true)
+      store_euribor(Date.new(2026, 10, 1) => 2.2)
+      source = @family.accounts.create!(name: "Cuenta hipoteca", balance: 300_000, currency: "EUR", accountable: Depository.new)
+      series = loan.reload.adopt_instalment_series!(source_account: source)
+      assert_equal MORTGAGE_START >> 360, series.reload.end_date
+      assert series.active?
+
+      part = Loan::PrepaymentRecorder.new(loan, source_account: source).record(paid_on: Date.new(2026, 11, 20), amount: 50_000, mode: "reduce_term")
+      assert_equal loan.reload.amortization_schedule.payoff_date, series.reload.end_date
+      assert_operator series.end_date, :<, MORTGAGE_START >> 300
+
+      rest = Loan::PrepaymentRecorder.new(loan, source_account: source).record(paid_on: Date.new(2026, 11, 25), amount: 150_000, mode: "reduce_payment")
+      assert rest.persisted?
+      assert_equal Date.new(2026, 12, 12), series.reload.end_date, "the interest up to the payoff is still due"
+      series.generate_pending_entry!(through: Date.new(2026, 12, 12))
+      assert series.reload.completed?
+      assert_empty series.occurrences_in(Date.new(2026, 12, 13)..Date.new(2030, 1, 1))
+
+      Loan::PrepaymentRecorder.new(loan.reload).remove(rest)
+      loan.terms_changed!
+      assert series.reload.active?, "its payments are due again"
+      assert_equal Date.new(2027, 1, 12), series.next_run_date
+
+      Loan::PrepaymentRecorder.new(loan.reload).remove(part.reload)
+      loan.terms_changed!
+      assert_equal MORTGAGE_START >> 360, series.reload.end_date
+    end
+  end
+
+  test "the daily review ends the series of a loan without rate periods too" do
+    travel_to Date.new(2026, 11, 27) do
+      account = Account.create!(family: @family, name: "Coche", owner: @family.users.find_by(role: "admin"), balance: 12_000, currency: "EUR",
+        accountable: Loan.new(rate_type: "fixed", interest_rate: 5, term_months: 12, start_date: Date.new(2026, 6, 1), initial_balance: 12_000))
+      source = @family.accounts.create!(name: "Cuenta", balance: 5_000, currency: "EUR", accountable: Depository.new)
+      series = account.loan.adopt_instalment_series!(source_account: source)
+      series.update_columns(end_date: nil)
+
+      ReviewLoanRatesJob.perform_now
+
+      assert_equal Date.new(2027, 6, 1), series.reload.end_date
+    end
+  end
+
   test "a prepayment on a managed loan needs the paying account, and removing it removes its money" do
     travel_to Date.new(2026, 11, 27) do
       loan = build_structured_mortgage(family: @family, interest_tracking: true)

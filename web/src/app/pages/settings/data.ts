@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api';
 import { classicUrl } from '../../core/classic';
 import { isoDate } from '../../core/format';
+import { PollTimer } from '../../core/poll';
 import { Session } from '../../core/session';
 import { type Backup, SettingsApi, backupDownloadUrl } from '../../core/settings';
 import { CSV_FORMATS, type CsvFormat, fetchAllTransactions, saveFile, transactionsCsv } from '../../core/transaction-csv';
@@ -226,7 +227,7 @@ export class DataSection implements OnDestroy {
     { label: 'Reglas', hint: 'Categoriza y etiqueta automáticamente lo importado', icon: 'workflow', section: 'rules', path: '', tone: 'tone-indigo', external: false },
     { label: 'Hoja de Google con informes', hint: 'Plantilla conectada a la API de Relay', icon: 'chart-column', section: '', path: '/reports/google_sheets_instructions', tone: 'tone-green', external: true },
   ];
-  private poll: ReturnType<typeof setTimeout> | undefined;
+  private readonly poll = new PollTimer();
   private countTimer: ReturnType<typeof setTimeout> | undefined;
   private countRequest = 0;
 
@@ -249,7 +250,6 @@ export class DataSection implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    clearTimeout(this.poll);
     clearTimeout(this.countTimer);
   }
 
@@ -308,12 +308,12 @@ export class DataSection implements OnDestroy {
 
   /** Reloads backups, and keeps polling while one is being generated. */
   private async loadBackups(): Promise<void> {
-    clearTimeout(this.poll);
+    this.poll.cancel();
     const backups = await this.api.backups();
     this.backups.set(backups.sort((a, b) => b.created_at.localeCompare(a.created_at)));
     const pending = backups.some((backup) => backup.status === 'pending' || backup.status === 'processing');
     this.working.set(pending);
-    if (pending) this.poll = setTimeout(() => void this.loadBackups().catch(() => undefined), 2000);
+    if (pending) this.poll.schedule(() => void this.loadBackups().catch(() => undefined), 2000);
   }
 
   private async load(): Promise<void> {

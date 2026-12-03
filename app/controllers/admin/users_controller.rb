@@ -194,7 +194,7 @@ module Admin
 
       def prepare_deletion_context
         family = @user.family
-        @deletes_family = family.users.count == 1
+        @deletes_family = @user.last_in_family?
         @family_accounts_count = family.accounts.count
         @family_transactions_count = family.entries.count
         @deletion_confirmation = if @deletes_family && family.name.present?

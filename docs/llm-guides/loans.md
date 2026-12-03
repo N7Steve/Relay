@@ -157,6 +157,11 @@ with 403. Relay web and Android show interest with its own pill and avatar
 (`percent`, warning tone) and explain the lock in the movement's detail.
 Movements confirmed from any Agenda series are `locked_by: "scheduled"`: their
 name, date and amount are the series' and they are undone from Agenda.
+[`Entry::AgendaGuard`](../../app/models/entry/agenda_guard.rb) enforces it in the
+model for every path (classic forms, bulk edits, transfers); rules skip them.
+A bank sync links such a movement (or a contract payment leg) without changing
+it, and leaves out what the bank reports on a managed loan's own account
+(`Account::ProviderImportAdapter`, skip reasons `scheduled` and `loan_contract`).
 
 ### The instalment series
 
@@ -168,7 +173,9 @@ overrides. Owner decision: the series is the contract's payment order, so
 Agenda (web and API/MCP) shows it read-only (`scheduled_payments/loan_series`)
 and cannot edit, pause or delete it; confirming an occurrence only picks the
 date and shows the contract's amount. `Loan#sync_scheduled_payments!` keeps the stored
-amount at the next occurrence's instalment (daily job, terms changes). A series
+amount at the next occurrence's instalment (daily job, terms changes) and its
+`end_date` at the schedule's last payment: paid off early, it completes; when a
+removed prepayment or a longer term brings payments back, it reopens. A series
 into a managed loan that the loan does not own is invalid.
 
 ## Net worth

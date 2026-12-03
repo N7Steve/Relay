@@ -1,10 +1,12 @@
-import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../core/api';
+import { fetchBalances } from '../core/balances';
 import { type Account, Finance } from '../core/finance';
 import { formatMoney, isoDate, minorUnits } from '../core/format';
 import { toCents } from '../core/planning';
+import { PollTimer } from '../core/poll';
 import { storedSignal } from '../core/prefs';
 import { Session } from '../core/session';
 import { Transactions } from '../core/transactions';
@@ -94,11 +96,6 @@ const CHART_TITLES: Record<string, string> = {
   investment: 'Valor total',
   crypto: 'Valor total',
 };
-
-interface BalancePage {
-  balances: { date: string; currency: string; balance_cents: number }[];
-  pagination: { total_pages: number };
-}
 
 @Component({
   selector: 'relay-account-detail',
@@ -502,7 +499,6 @@ export class AccountDetailPage {
         void this.loadDetails(id);
       });
     });
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.syncTimer));
   }
 
   protected edit(): void {
@@ -572,14 +568,14 @@ export class AccountDetailPage {
     }, 3500);
   }
 
-  private syncTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly syncPoll = new PollTimer();
 
   /** Polls the account's sync (up to about two minutes), then refreshes the page. */
   private watchSync(id: string, attempt: number): void {
-    clearTimeout(this.syncTimer);
-    this.syncTimer = setTimeout(async () => {
+    this.syncPoll.schedule(async () => {
       if (id !== this.id()) return this.syncing.set(false);
       const state = await this.accounts.syncState(id).catch(() => null);
+      if (!this.syncPoll.active) return;
       if (state?.syncing && attempt < 60) return this.watchSync(id, attempt + 1);
       this.syncing.set(false);
       if (state?.latest?.status === 'failed') this.actionError.set('La sincronización ha fallado. Revisa el detalle en Ajustes › Conexiones y sistema.');
@@ -634,20 +630,9 @@ export class AccountDetailPage {
     const request = ++this.loading;
     this.balanceError.set(null);
     try {
-      const points: BalancePoint[] = [];
-      for (let page = 1; page <= 25; page++) {
-        const result = await this.api.get<BalancePage>('/balances', {
-          account_id: id,
-          start_date: rangeStart(range),
-          currency,
-          page,
-          per_page: 100,
-        });
-        for (const balance of result.balances) points.push({ date: balance.date, cents: balance.balance_cents });
-        if (page >= result.pagination.total_pages) break;
-      }
+      const rows = await fetchBalances(this.api, { account_id: id, start_date: rangeStart(range), currency });
       if (request !== this.loading) return;
-      points.sort((a, b) => a.date.localeCompare(b.date));
+      const points: BalancePoint[] = rows.map((row) => ({ date: row.date, cents: row.balance_cents }));
       // Balances start at the account's opening anchor, often well before its first movement:
       // «Todo» starts where this account's own history does.
       this.points.set(range === 'all' ? trimLeadingFlat(points) : points);

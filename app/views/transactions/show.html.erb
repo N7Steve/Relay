@@ -112,13 +112,13 @@
                   } %>
             <div data-autocomplete-target="results" class="hidden bg-container border border-secondary shadow-border-xs p-1.5 rounded-lg text-sm text-primary overflow-hidden min-w-32 mt-1 z-50"></div>
           </div>
-          <% date_locked = @entry.linked? || @split_locked || (!can_edit_entry? && !scheduled_payment_locked) %>
+          <% date_locked = @entry.linked? || @split_locked || @edit_locked %>
           <% unless @entry.transaction.transfer? %>
             <%= f.select :nature,
                   [[t("shared.transaction_tabs.expense"), "outflow"], [t("shared.transaction_tabs.income"), "inflow"]],
                   { label: t(".nature"), selected: @entry.amount.negative? ? "inflow" : "outflow" },
                   { data: { "auto-submit-form-target": "auto" }, disabled: @entry.linked? || @split_locked || @edit_locked } %>
-            <% amount_locked = @entry.linked? || @split_locked || (!can_edit_entry? && !scheduled_payment_locked) %>
+            <% amount_locked = @entry.linked? || @split_locked || @edit_locked %>
             <div class="grid grid-cols-2 gap-2">
               <%= f.money_field :amount, label: t(".amount"),
                     container_class: "min-w-0",

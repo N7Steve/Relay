@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { errorMessage } from '../../core/api';
+import { parseDate } from '../../core/format';
 
 /** Busy flag, error and confirmation message of one settings section. */
 export class Feedback {
@@ -52,9 +53,10 @@ export function formatDateTime(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? value : dateTime.format(date);
 }
 
+/** A day ("2026-11-30", read on the local calendar) or a timestamp, without the time. */
 export function formatDay(value: string | null | undefined): string {
   if (!value) return '—';
-  const date = new Date(value);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? parseDate(value) : new Date(value);
   return Number.isNaN(date.getTime()) ? value : dateOnly.format(date);
 }
 

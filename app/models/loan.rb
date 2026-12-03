@@ -463,19 +463,23 @@ class Loan < ApplicationRecord
   # within INSTALMENT_SERIES_TOLERANCE of an instalment due around its next
   # date. A yearly extra-repayment transfer into the same loan is left alone.
   # Nothing moves while a revision is waiting for its index value.
+  #
+  # The series the loan owns also ends with the schedule's last payment, so a
+  # loan paid off early (or one whose term changes) is not paid beyond it.
   INSTALMENT_SERIES_TOLERANCE = BigDecimal("0.4")
 
   def sync_scheduled_payments!(as_of: Date.current)
     return [] unless account && (structured_rate? || instalment_series)
 
     gap = structured_rate? ? rate_reviewer.first_index_gap(as_of: as_of) : nil
+    ended = instalment_series && sync_instalment_series_end!(gap)
 
     series = if instalment_series
       [ instalment_series ]
     else
       ScheduledPayment.active.transfer.monthly.where(target_account_id: account.id, currency: account.currency)
     end
-    series.filter_map do |scheduled|
+    changed = series.filter_map do |scheduled|
       # An instalment whose period runs at a rate not known yet keeps its
       # amount until the index value arrives.
       next if gap && gap < scheduled.next_run_date
@@ -487,6 +491,7 @@ class Loan < ApplicationRecord
       scheduled.update!(amount: due)
       scheduled
     end
+    ended ? changed | [ instalment_series ] : changed
   end
 
   # The instalment due in the month of `date`, plus any premium charged
@@ -508,6 +513,33 @@ class Loan < ApplicationRecord
       amount: instalment_with_premium(first_date) || 0, currency: account.currency, frequency: "monthly",
       start_date: first_date, next_run_date: first_date, auto_confirm: true
     )
+  end
+
+  # Ends the owned series with the schedule's last payment, completes it once
+  # there is nothing left to pay and reopens it when a removed prepayment or a
+  # longer term brings payments back. While an index value is missing before
+  # the payoff the payoff is not known, so only the contract's maturity caps it.
+  # Returns whether the series changed.
+  private def sync_instalment_series_end!(gap)
+    # A prepayment of everything owed on a payment date leaves a last row of zero.
+    payoff = amortization_schedule&.payments&.rindex { |payment| payment.payment.positive? }
+    return false if payoff.nil?
+
+    payoff = amortization_schedule.payments[payoff].date
+
+    series = instalment_series
+    payoff = [ series.end_date, maturity_date ].compact.max if gap && gap < payoff
+    # Read by month, as the instalments are: the series may run on another day.
+    last = Date.new(payoff.year, payoff.month, [ series.frequency_day || payoff.day, payoff.end_of_month.day ].min)
+    status = if series.next_run_date > last
+      series.paused? ? "paused" : "completed"
+    else
+      series.completed? ? "active" : series.status
+    end
+
+    series.scheduled_payment_entries.pending.where("scheduled_date > ?", last).destroy_all
+    series.update!(end_date: [ last, series.start_date ].max, status: status)
+    series.saved_changes?
   end
 
   private def instalment_series?(scheduled)

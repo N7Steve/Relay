@@ -4,7 +4,7 @@ class Api::V1::CashFlowsController < Api::V1::BaseController
   def show
     response.headers["Cache-Control"] = "private, no-store"
     today = Date.current
-    statement = IncomeStatement.new(current_resource_owner.family, user: current_resource_owner)
+    statement = IncomeStatement.new(current_resource_owner.family, user: current_resource_owner, accounts: current_resource_owner.personal_finance_accounts)
     if params[:include] && params[:view]
       return invalid_query("invalid_view", "include and view cannot be combined")
     end

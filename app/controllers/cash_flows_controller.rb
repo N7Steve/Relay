@@ -8,7 +8,7 @@ class CashFlowsController < ApplicationController
       return render json: { error: "invalid_period" }, status: :unprocessable_entity
     end
 
-    statement = IncomeStatement.new(Current.family, user: Current.user)
+    statement = IncomeStatement.new(Current.family, user: Current.user, accounts: Current.user.personal_finance_accounts)
     period = Period.custom(start_date: start_date, end_date: end_date)
     # Resolve reporting dates after ordinary session authentication has set Current.
     Time.use_zone(resolved_timezone) do

@@ -15,6 +15,7 @@ es:
         user:
           attributes:
             base:
+              keeps_household_history: "Forma parte de una cuenta de hogar y su historial se conserva; quita a esta persona de la familia en lugar de borrarla."
               cannot_deactivate_admin_with_other_users: El administrador no puede eliminar la cuenta 
                 mientras haya otros usuarios. Por favor, elimine primero a todos los miembros.
             profile_image:

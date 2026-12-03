@@ -8,7 +8,9 @@ import { Icon } from '../shared/icon';
 import { ImportsPage } from './imports';
 import { RulesPage } from './rules';
 import { PreferencesSection, ProfileSection } from './settings/account';
-import { CategoriesSection, MerchantsSection, TagsSection } from './settings/catalog';
+import { CategoriesSection } from './settings/categories';
+import { MerchantsSection } from './settings/merchants';
+import { TagsSection } from './settings/tags';
 import { DataSection } from './settings/data';
 import { PendingChangesSection } from './settings/pending-changes/pending-changes';
 import { PendingChangesStore } from './settings/pending-changes/store';
@@ -18,7 +20,8 @@ import { InstanceUsersSection } from './settings/instance-users';
 import { FamilySection, MembersSection } from './settings/family';
 import { SecuritySection } from './settings/security';
 import { StatementsSection } from './settings/statements';
-import { AccountsSection, SystemSection } from './settings/system';
+import { AccountsSection } from './settings/accounts';
+import { SystemSection } from './settings/system';
 import { type Tone, toneVar } from './settings/ui';
 
 export type SettingsSection =
@@ -97,7 +100,7 @@ export const SETTINGS_GROUPS: { label: string; items: SettingsItem[] }[] = [
   {
     label: 'Servidor',
     items: [
-      { id: 'hosting', label: 'Self-hosting', icon: 'server', tone: 'gray', access: 'admin' },
+      { id: 'hosting', label: 'Self-hosting', icon: 'server', tone: 'gray', access: 'super_admin' },
       { id: 'users', label: 'Usuarios', icon: 'users', tone: 'indigo', access: 'super_admin' },
       { id: 'health', label: 'Salud del sistema', icon: 'heart-pulse', tone: 'red', access: 'super_admin' },
       { id: 'jobs', label: 'Trabajos en segundo plano', icon: 'list-checks', tone: 'green', access: 'super_admin' },

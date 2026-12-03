@@ -13,7 +13,8 @@ class HouseholdMember < ApplicationRecord
 
   validates :user_id, uniqueness: { scope: :account_id }
   validates :share_weight, numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: MAX_WEIGHT }
-  validate :user_reaches_account
+  # Someone who lost access or left the family stays a member until removed.
+  validate :user_reaches_account, if: -> { new_record? || account_id_changed? || user_id_changed? }
 
   private
     def user_reaches_account

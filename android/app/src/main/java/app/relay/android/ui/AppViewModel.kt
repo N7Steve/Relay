@@ -270,6 +270,57 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setPreviewFeatures(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                repository.setPreviewFeatures(enabled)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                noticeState.value = "No se pudo guardar la preferencia: ${describe(error)}"
+            }
+        }
+    }
+
+    fun updateProfile(firstName: String, lastName: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                repository.updateProfile(firstName, lastName)
+                onDone()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                noticeState.value = "No se pudo actualizar el perfil: ${describe(error)}"
+            }
+        }
+    }
+
+    fun setMonthStartDay(day: Int) {
+        viewModelScope.launch {
+            try {
+                repository.setMonthStartDay(day)
+                reports.invalidate()
+                refreshSummary()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                noticeState.value = "No se pudo cambiar el día de inicio de mes: ${describe(error)}"
+            }
+        }
+    }
+
+    fun clearSavedCredentials() {
+        viewModelScope.launch {
+            repository.clearSavedCredentials()
+            noticeState.value = "Credenciales guardadas borradas de este móvil."
+        }
+    }
+
+    fun clearLogoCache() {
+        LogoLoader.clear(app)
+        noticeState.value = "Caché de logos vaciada."
+    }
+
     fun setDefaultAccount(accountId: String?) {
         viewModelScope.launch { repository.setDefaultAccount(accountId) }
     }

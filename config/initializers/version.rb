@@ -4,14 +4,18 @@ module Relay
       Semver.new(semver)
     end
 
+    # Resolved once per process: the classic user menu renders it on every
+    # page, and outside production it would otherwise fork git each time.
     def commit_sha
-      if Rails.env.production?
+      return @commit_sha if defined?(@commit_sha)
+
+      @commit_sha = if Rails.env.production?
         ENV["BUILD_COMMIT_SHA"]
       else
-        `git rev-parse HEAD`.chomp
+        IO.popen(%w[git rev-parse HEAD], err: File::NULL, &:read).strip.presence
       end
-    rescue Errno::ENOENT
-      nil
+    rescue SystemCallError
+      @commit_sha = nil
     end
 
     private

@@ -142,7 +142,7 @@ module Api::HouseholdOperations
     end
 
     def household_eligible_users(record)
-      family.users.where(id: [ record.owner_id, *record.account_shares.pluck(:user_id) ].compact).order(:created_at, :id).to_a
+      family.users.where(id: [ record.owner_id, *record.account_shares.pluck(:user_id), *record.household_members.pluck(:user_id) ].compact).order(:created_at, :id).to_a
     end
 
     # Contributions are named after their contributor ("Aportación · Daniel"),

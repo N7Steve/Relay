@@ -1,9 +1,10 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../core/api';
+import { fetchBalances } from '../core/balances';
 import { type Account, Finance } from '../core/finance';
-import { formatMoney, isoDate, minorUnits, shortDate } from '../core/format';
-import { type Holding, type InvestmentReport, Phase3 } from '../core/phase3';
+import { formatMoney, isoDate, minorUnits, parseDate, shortDate } from '../core/format';
+import { type Holding, type InvestmentReport, Investments } from '../core/investments';
 import { type MoneyAmount, toCents } from '../core/planning';
 import { storedSignal } from '../core/prefs';
 import { AccountLogo } from '../shared/account-logo';
@@ -35,12 +36,9 @@ const RANGES: { value: Range; label: string; months: number; period: string }[] 
   { value: 'all', label: 'Todo', months: 24, period: 'desde el inicio' },
 ];
 
-const PALETTE = ['var(--color-violet-500)', 'var(--color-blue-500)', 'var(--color-cyan-500)', 'var(--color-green-500)', 'var(--color-orange-500)', 'var(--color-pink-500)'];
+const percentFormat = new Intl.NumberFormat('es-ES', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2 });
 
-interface BalancePage {
-  balances: { date: string; balance_cents: number }[];
-  pagination: { total_pages: number };
-}
+const PALETTE = ['var(--color-violet-500)', 'var(--color-blue-500)', 'var(--color-cyan-500)', 'var(--color-green-500)', 'var(--color-orange-500)', 'var(--color-pink-500)'];
 
 interface PortfolioData {
   id: string;
@@ -66,6 +64,13 @@ interface PortfolioCard {
 }
 
 type Drawer = { mode: 'contribute' | 'withdraw'; id: string } | null;
+
+/** "2026-06-03" → "2026-05-03", on the local calendar. */
+function monthBefore(day: string): string {
+  const date = parseDate(day);
+  date.setMonth(date.getMonth() - 1);
+  return isoDate(date);
+}
 
 /**
  * Inversiones around how Relay tracks roboadvisors: each managed portfolio's value is declared
@@ -340,7 +345,7 @@ type Drawer = { mode: 'contribute' | 'withdraw'; id: string } | null;
 export class InvestmentsPage {
   private readonly api = inject(Api);
   private readonly accountsApi = inject(AccountsApi);
-  private readonly phase3 = inject(Phase3);
+  private readonly investments = inject(Investments);
   private readonly finance = inject(Finance);
   protected readonly ranges = RANGES;
   protected readonly range = storedSignal<Range>('investments-range', '1y');
@@ -484,7 +489,7 @@ export class InvestmentsPage {
 
   protected percent(rate: number | null, sign = false): string {
     if (rate === null) return '';
-    const text = new Intl.NumberFormat('es-ES', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(rate);
+    const text = percentFormat.format(rate);
     return sign && rate > 0 ? `+${text}` : text;
   }
 
@@ -536,11 +541,11 @@ export class InvestmentsPage {
     this.error.set(null);
     try {
       const end = new Date();
-      const report = await this.phase3.investmentReport(start ? new Date(start) : new Date(end.getFullYear() - 1, end.getMonth(), end.getDate()), end);
+      const report = await this.investments.report(start ? parseDate(start) : new Date(end.getFullYear() - 1, end.getMonth(), end.getDate()), end);
       if (request !== this.requested) return;
       this.report.set(report);
       // A month more than the period: the first month's contributions need the value before it.
-      const fetchFrom = start ? isoDate(new Date(new Date(start).setMonth(new Date(start).getMonth() - 1))) : undefined;
+      const fetchFrom = start ? monthBefore(start) : undefined;
       const ids = (report.managed_accounts ?? []).map((item) => item.account_id);
       const portfolios = await Promise.all(ids.map((id) => this.loadPortfolio(id, fetchFrom)));
       if (request === this.requested) this.portfolios.set(portfolios);
@@ -572,13 +577,8 @@ export class InvestmentsPage {
     const key = `${id}:${from ?? 'all'}`;
     const cached = this.balanceCache.get(key);
     if (cached) return cached;
-    const points: DatedCents[] = [];
-    for (let page = 1; page <= 40; page++) {
-      const result = await this.api.get<BalancePage>('/balances', { account_id: id, start_date: from, page, per_page: 100 });
-      for (const balance of result.balances) points.push({ date: balance.date, cents: balance.balance_cents });
-      if (page >= result.pagination.total_pages) break;
-    }
-    points.sort((a, b) => a.date.localeCompare(b.date));
+    const rows = await fetchBalances(this.api, { account_id: id, start_date: from });
+    const points: DatedCents[] = rows.map((row) => ({ date: row.date, cents: row.balance_cents }));
     this.balanceCache.set(key, points);
     return points;
   }
@@ -587,7 +587,7 @@ export class InvestmentsPage {
     const since = new Date();
     since.setDate(since.getDate() - 10);
     try {
-      this.holdings.set(await this.phase3.holdings(since));
+      this.holdings.set(await this.investments.holdings(since));
     } catch {
       this.holdings.set([]);
     }

@@ -123,7 +123,7 @@ class Transaction::EditPolicy
   # keep the checks of each write path (permissions, splits, transfers).
   # @param fields [Array<String>] API field names being changed
   def authorize_change!(fields)
-    return if locks.empty?
+    return unless restricted?
 
     closed = normalize(fields) - editable_fields
     closed -= [ "household_adjustment", "household_user_ids" ] unless locked?("loan_contract")
@@ -133,7 +133,7 @@ class Transaction::EditPolicy
   end
 
   def authorize_destroy!
-    return if locks.empty? || deletable?
+    return if !restricted? || deletable?
 
     raise Api::Access::Forbidden, reason_message
   end
@@ -163,6 +163,13 @@ class Transaction::EditPolicy
 
   private
     attr_reader :access
+
+    # A managed portfolio's own operation has no lock row, but its owner
+    # (update_managed_portfolio_value, the transfer) changes it, as clients
+    # are told through editable_fields and deletable.
+    def restricted?
+      locks.any? || native_operation?
+    end
 
     def entry
       transaction.entry

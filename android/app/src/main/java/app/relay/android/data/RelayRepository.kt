@@ -148,22 +148,48 @@ class RelayRepository(
         val sheet = async {
             runCatching { api.json.decodeFromString<BalanceSheet>(authorized("/balance_sheet")) }
         }
+        val familySettings = async {
+            optionalReport { api.json.decodeFromString<FamilySettings>(authorized("/family_settings")) }
+        }
         val startDay = async {
-            optionalReport { api.json.decodeFromString<FamilySettings>(authorized("/family_settings")).monthStartDay }
-                ?: mutable.value?.summary?.monthStartDay ?: 1
+            familySettings.await()?.monthStartDay ?: mutable.value?.summary?.monthStartDay ?: 1
         }
         val cashFlow = async { optionalReport { this@RelayRepository.cashFlow(reportingMonthStart(end, startDay.await()), end) } }
         val history = async { optionalReport { netWorthSeries(range, end) } }
-        val sharedExpenses = async { optionalReport { preferences().sharedExpensesEnabled } ?: mutable.value?.summary?.sharedExpenses ?: true }
+        val prefs = async { optionalReport { preferences() } }
+        val profile = async { optionalReport { profile() } }
         val sheetResult = sheet.await()
         sheetResult.exceptionOrNull()?.let { error ->
             if (error !is ApiException || error.status != 422) throw error
         }
         // 422: Relay refuses to total amounts it cannot convert to the family currency.
         val sheetError = sheetResult.exceptionOrNull()?.let { "Faltan tipos de cambio para calcular el patrimonio en tu moneda principal." }
-        val summary = Summary(accounts.await(), sheetResult.getOrNull(), sheetError, clock(), cashFlow.await(), history.await(),
-            range, startDay.await(), sharedExpenses.await())
-        save { if (it.signedIn) it.copy(summary = summary) else it }
+        val currentSummary = mutable.value?.summary
+        val loadedFamily = familySettings.await()
+        val loadedPrefs = prefs.await()
+        val loadedProfile = profile.await()
+        val summary = Summary(
+            accounts = accounts.await(),
+            balanceSheet = sheetResult.getOrNull(),
+            balanceSheetError = sheetError,
+            fetchedAt = clock(),
+            cashFlow = cashFlow.await(),
+            netWorthHistory = history.await(),
+            netWorthRange = range,
+            monthStartDay = startDay.await(),
+            sharedExpenses = loadedPrefs?.sharedExpensesEnabled ?: currentSummary?.sharedExpenses ?: true,
+            previewFeatures = loadedPrefs?.previewFeaturesEnabled ?: currentSummary?.previewFeatures ?: false,
+            familyName = loadedFamily?.name ?: currentSummary?.familyName,
+            familyCurrency = loadedFamily?.currency ?: currentSummary?.familyCurrency,
+            userRole = loadedProfile?.role ?: currentSummary?.userRole,
+        )
+        save {
+            if (!it.signedIn) return@save it
+            val updatedUser = if (loadedProfile != null && it.user != null) {
+                it.user.copy(firstName = loadedProfile.firstName, lastName = loadedProfile.lastName)
+            } else it.user
+            it.copy(user = updatedUser, summary = summary)
+        }
         summary
     }
 
@@ -220,7 +246,26 @@ class RelayRepository(
         api.json.decodeFromString(authorized("/actions/get_preferences", method = "POST", body = fields("arguments" to fields())))
     } catch (error: ApiException) {
         if (error.status == 401) throw error
-        UserPreferences(mutable.value?.summary?.sharedExpenses ?: true)
+        UserPreferences(
+            sharedExpensesEnabled = mutable.value?.summary?.sharedExpenses ?: true,
+            previewFeaturesEnabled = mutable.value?.summary?.previewFeatures ?: false,
+        )
+    }
+
+    private suspend fun profile(): UserProfile =
+        api.json.decodeFromString(authorized("/actions/get_profile", method = "POST", body = fields("arguments" to fields())))
+
+    /** Updates the user's name on the server (synced with Relay web). */
+    suspend fun updateProfile(firstName: String, lastName: String): UserProfile {
+        val saved: UserProfile = api.json.decodeFromString(authorized("/actions/update_profile", method = "POST", body = fields("arguments" to fields(
+            "first_name" to value(firstName.trim()),
+            "last_name" to value(lastName.trim()),
+            "idempotency_key" to value(UUID.randomUUID().toString()),
+        ))))
+        save { state ->
+            state.copy(user = state.user?.copy(firstName = saved.firstName, lastName = saved.lastName))
+        }
+        return saved
     }
 
     /** Ajustes · Gastos compartidos: shows or hides them for this user everywhere (Relay web too); nothing is erased. */
@@ -230,6 +275,29 @@ class RelayRepository(
             "idempotency_key" to value(UUID.randomUUID().toString()),
         ))))
         save { state -> state.copy(summary = state.summary?.copy(sharedExpenses = saved.sharedExpensesEnabled)) }
+    }
+
+    /** Ajustes · Funciones en pruebas: toggles preview features for this user (synced with Relay web). */
+    suspend fun setPreviewFeatures(enabled: Boolean) {
+        val saved: UserPreferences = api.json.decodeFromString(authorized("/actions/update_preferences", method = "POST", body = fields("arguments" to fields(
+            "preview_features_enabled" to JsonPrimitive(enabled),
+            "idempotency_key" to value(UUID.randomUUID().toString()),
+        ))))
+        save { state -> state.copy(summary = state.summary?.copy(previewFeatures = saved.previewFeaturesEnabled)) }
+    }
+
+    /** Ajustes · Inicio de mes contable (1–28): family admin only. */
+    suspend fun setMonthStartDay(day: Int) {
+        require(day in 1..28) { "El día de inicio de mes debe estar entre 1 y 28." }
+        val saved: FamilySettings = api.json.decodeFromString(authorized("/actions/update_family_settings", method = "POST", body = fields("arguments" to fields(
+            "month_start_day" to JsonPrimitive(day),
+            "idempotency_key" to value(UUID.randomUUID().toString()),
+        ))))
+        save { state -> state.copy(summary = state.summary?.copy(monthStartDay = saved.monthStartDay)) }
+    }
+
+    suspend fun clearSavedCredentials() {
+        save { it.copy(savedCredentials = null) }
     }
 
     suspend fun setDefaultAccount(accountId: String?) {

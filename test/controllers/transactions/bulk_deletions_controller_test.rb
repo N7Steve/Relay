@@ -1,6 +1,7 @@
 require "test_helper"
 
 class Transactions::BulkDeletionsControllerTest < ActionDispatch::IntegrationTest
+  include StructuredLoanTestHelper
   setup do
     sign_in @user = users(:family_admin)
     @entry = entries(:transaction)
@@ -81,5 +82,27 @@ class Transactions::BulkDeletionsControllerTest < ActionDispatch::IntegrationTes
 
     assert_redirected_to transactions_url
     assert_equal "1 transaction deleted", flash[:notice]
+  end
+
+  # Protection is looked up for the requested entries and their transfers'
+  # other legs only, not instance-wide; a transfer whose other leg is a
+  # loan prepayment is still kept whole.
+  test "bulk delete keeps a transfer whose other leg is a loan prepayment" do
+    travel_to Date.new(2026, 11, 27) do
+      ReferenceRate.delete_all
+      loan = build_structured_mortgage(family: @user.family)
+      source = @user.family.accounts.create!(name: "Ahorro", owner: @user, balance: 30_000, currency: "EUR", accountable: Depository.new)
+      prepayment = Loan::PrepaymentRecorder.new(loan, source_account: source)
+        .record(paid_on: Date.new(2026, 11, 20), amount: 5_000, mode: "reduce_term")
+      transfer = prepayment.entry.transaction.transfer
+      outflow_entry = transfer.outflow_transaction.entry
+
+      assert_no_difference [ "Transfer.count", "Entry.count" ] do
+        post transactions_bulk_deletion_url, params: { bulk_delete: { entry_ids: [ outflow_entry.id ] } }
+      end
+
+      assert Transfer.exists?(transfer.id)
+      assert_equal "0 transactions deleted", flash[:notice]
+    end
   end
 end

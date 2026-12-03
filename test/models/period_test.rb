@@ -148,4 +148,42 @@ class PeriodTest < ActiveSupport::TestCase
     assert_equal 5.years.ago.to_date, period.start_date
     assert_equal Date.current, period.end_date
   end
+
+  test "previous steps back by whole calendar months for full-month periods" do
+    february = Period.custom(start_date: Date.new(2026, 2, 1), end_date: Date.new(2026, 2, 28))
+    assert_equal Date.new(2026, 1, 1), february.previous.start_date
+    assert_equal Date.new(2026, 1, 31), february.previous.end_date
+
+    november = Period.custom(start_date: Date.new(2026, 11, 1), end_date: Date.new(2026, 11, 30))
+    assert_equal Date.new(2026, 10, 1), november.previous.start_date
+    assert_equal Date.new(2026, 10, 31), november.previous.end_date
+
+    quarter = Period.custom(start_date: Date.new(2026, 4, 1), end_date: Date.new(2026, 6, 30))
+    assert_equal Date.new(2026, 1, 1), quarter.previous.start_date
+    assert_equal Date.new(2026, 3, 31), quarter.previous.end_date
+
+    half_year = Period.custom(start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 6, 30))
+    assert_equal Date.new(2025, 7, 1), half_year.previous.start_date
+    assert_equal Date.new(2025, 12, 31), half_year.previous.end_date
+  end
+
+  test "previous steps back by whole accounting months for custom month-start periods" do
+    custom_month = Period.custom(start_date: Date.new(2026, 2, 25), end_date: Date.new(2026, 3, 24))
+    assert_equal Date.new(2026, 1, 25), custom_month.previous.start_date
+    assert_equal Date.new(2026, 2, 24), custom_month.previous.end_date
+
+    custom_quarter = Period.custom(start_date: Date.new(2026, 1, 25), end_date: Date.new(2026, 4, 24))
+    assert_equal Date.new(2025, 10, 25), custom_quarter.previous.start_date
+    assert_equal Date.new(2026, 1, 24), custom_quarter.previous.end_date
+  end
+
+  test "previous steps back by days for partial or custom ranges" do
+    custom = Period.custom(start_date: Date.new(2026, 2, 10), end_date: Date.new(2026, 2, 20))
+    assert_equal Date.new(2026, 1, 30), custom.previous.start_date
+    assert_equal Date.new(2026, 2, 9), custom.previous.end_date
+
+    single_day = Period.custom(start_date: Date.new(2026, 3, 1), end_date: Date.new(2026, 3, 1))
+    assert_equal Date.new(2026, 2, 28), single_day.previous.start_date
+    assert_equal Date.new(2026, 2, 28), single_day.previous.end_date
+  end
 end

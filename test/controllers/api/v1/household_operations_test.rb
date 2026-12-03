@@ -99,6 +99,36 @@ class Api::V1::HouseholdOperationsTest < ActionDispatch::IntegrationTest
     assert_equal 0.5, response.parsed_body["accounts"].find { |row| row["id"] == @account.id }["finance_share"]
   end
 
+  test "a household in another currency reports during its month and stays out of personal cash flow" do
+    travel_to Date.new(2026, 6, 10) do
+      home = @admin.family.accounts.create!(name: "Casa", owner: @admin, balance: 0, currency: "CAD", accountable: Depository.new)
+      home.share_with!(@member, permission: "full_control")
+      invoke("set_household_members", account_id: home.id, idempotency_key: "cad-members",
+        members: [ { user_id: @admin.id }, { user_id: @member.id } ])
+      assert_response :success, response.body
+      # Only today's rate exists: the month's last day is still in the future.
+      ExchangeRate.create!(from_currency: "CAD", to_currency: "USD", date: Date.current, rate: "0.5")
+
+      cash_flow_spending = lambda do
+        get "/api/v1/cash_flow", params: { month: "2026-06-01" }, headers: { "X-Api-Key" => @key.display_key }
+        assert_response :success, response.body
+        response.parsed_body["spending"].to_d
+      end
+      before = cash_flow_spending.call
+      home.entries.create!(name: "Groceries", date: Date.current, amount: 80, currency: "CAD", entryable: Transaction.new)
+
+      month = { start_date: "2026-06-01", end_date: "2026-06-30" }
+      invoke("get_activity_report", month)
+      assert_response :success, response.body
+      assert_equal "20.0", response.parsed_body.dig("household_share", "amount")
+
+      invoke("get_transactions_breakdown", month)
+      assert_response :success, response.body
+
+      assert_equal before, cash_flow_spending.call, "household spending is reported apart, with the member's share"
+    end
+  end
+
   test "membership and contributions respect account permissions and eligibility" do
     invoke("set_household_members", account_id: @account.id, members: [ { user_id: @admin.id }, { user_id: users(:empty).id } ], idempotency_key: "bad-members")
     assert_response :unprocessable_entity

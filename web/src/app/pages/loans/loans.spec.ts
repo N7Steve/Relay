@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type LoanDetail, type LoanPayment, loanPercent, monthsLabel, pointsDelta } from '../../core/loans';
-import type { LoanListItem } from '../../core/phase3';
+import type { LoanListItem } from '../../core/loans';
 import { chartGeometry } from './loan-chart';
 import { householdLoans, paymentCountdown } from './loan-household-card';
 import { indexSeries } from './loan-rates';

@@ -64,9 +64,11 @@ class Reports::HouseholdExpenses
         .select { |report| report.member_for(@user) }
     end
 
+    # One rate per currency for the period: its last day, or today while the
+    # period is still running (no rate exists for a future date).
     def convert(amount, currency)
       @rates ||= {}
-      rate = @rates[currency] ||= Money.new(1, currency).exchange_to(@family.currency, date: @period.end_date).amount
+      rate = @rates[currency] ||= Money.new(1, currency).exchange_to(@family.currency, date: [ @period.end_date, Date.current ].min).amount
       amount * rate
     end
 end

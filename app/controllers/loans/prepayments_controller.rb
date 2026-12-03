@@ -34,7 +34,6 @@ class Loans::PrepaymentsController < ApplicationController
 
     # Accounts the user can move money out of, other than the loan itself.
     def source_accounts
-      Current.family.accounts.writable_by(Current.user).where.not(id: @account.id)
-        .where(classification: "asset", currency: @account.currency).visible.alphabetically
+      Loan::WriteOptions.new(@loan, user: Current.user).source_accounts
     end
 end

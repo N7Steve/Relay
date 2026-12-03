@@ -5,6 +5,22 @@ class Transactions::BulkUpdatesControllerTest < ActionDispatch::IntegrationTest
     sign_in @user = users(:family_admin)
   end
 
+  test "bulk update leaves the name and date of Agenda movements alone" do
+    account = accounts(:depository)
+    series = ScheduledPayment.create!(family: @user.family, account: account, payment_type: "expense", title: "Gym", amount: 40,
+      currency: "USD", frequency: "monthly", start_date: Date.current, next_run_date: Date.current)
+    occurrence = series.scheduled_payment_entries.create!(scheduled_date: Date.current)
+    occurrence.confirm!
+    entry = occurrence.reload.entry
+
+    post transactions_bulk_update_url, params: { bulk_update: { entry_ids: [ entry.id ], name: "Renamed" } }
+    assert_redirected_to transactions_url
+    assert_equal "Gym", entry.reload.name
+
+    post transactions_bulk_update_url, params: { bulk_update: { entry_ids: [ entry.id ], notes: "Monthly" } }
+    assert_equal "Monthly", entry.reload.notes
+  end
+
   test "bulk update" do
     transactions = @user.family.entries.transactions.excluding_transfer_transactions
 

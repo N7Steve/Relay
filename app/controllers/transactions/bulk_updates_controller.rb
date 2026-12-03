@@ -6,15 +6,16 @@ class Transactions::BulkUpdatesController < ApplicationController
     # Skip split parents from bulk update - update children instead
     financial = bulk_update_params.slice(:date, :name).values.any?(&:present?)
     accounts = financial ? Current.family.accounts.writable_by(Current.user) : Current.family.accounts.annotatable_by(Current.user)
-    updated = Current.family
+    entries = Current.family
                      .entries
                      .where(account_id: accounts.select(:id))
                      .where.not(account_id: Account.contract_managed_loans.select(:id))
                      .excluding_split_parents
                      .excluding_transfer_transactions
                      .where(id: bulk_update_params[:entry_ids])
-                     .includes(:entryable)
-                     .bulk_update!(bulk_update_params, update_tags: tags_provided?)
+    # Agenda sets the name and date of the movements it confirmed.
+    entries = entries.not_from_agenda if financial
+    updated = entries.includes(:entryable).bulk_update!(bulk_update_params, update_tags: tags_provided?)
 
     redirect_back_or_to transactions_path, notice: "#{updated} transactions updated"
   end

@@ -84,11 +84,27 @@ enum class NetWorthRange(val label: String, val days: Long) {
     val monthStartDay: Int = 1,
     /** User preference (Ajustes · Gastos compartidos): display only, the marks stay on every movement. */
     val sharedExpenses: Boolean = true,
-)
+    /** User preference (Ajustes · Funciones en pruebas): synced with Relay web. */
+    val previewFeatures: Boolean = false,
+    val familyName: String? = null,
+    val familyCurrency: String? = null,
+    val userRole: String? = null,
+) {
+    val isFamilyAdmin get() = userRole == "admin" || userRole == "super_admin"
+}
 
 /** `POST /actions/get_preferences`: only the fields the app follows. */
 @Serializable data class UserPreferences(
     @SerialName("shared_expenses_enabled") val sharedExpensesEnabled: Boolean = true,
+    @SerialName("preview_features_enabled") val previewFeaturesEnabled: Boolean = false,
+)
+
+/** `POST /actions/get_profile` and `POST /actions/update_profile`. */
+@Serializable data class UserProfile(
+    val id: String? = null,
+    @SerialName("first_name") val firstName: String? = null,
+    @SerialName("last_name") val lastName: String? = null,
+    val role: String? = null,
 )
 
 @Serializable data class CashFlow(
@@ -126,7 +142,11 @@ enum class NetWorthRange(val label: String, val days: Long) {
     val links: List<CashFlowLink>,
 )
 
-@Serializable data class FamilySettings(@SerialName("month_start_day") val monthStartDay: Int = 1)
+@Serializable data class FamilySettings(
+    val name: String? = null,
+    val currency: String? = null,
+    @SerialName("month_start_day") val monthStartDay: Int = 1,
+)
 
 /** First day of the reporting month containing [today], as Relay's Family#custom_month_start_for. */
 fun reportingMonthStart(today: LocalDate, startDay: Int): LocalDate {
@@ -266,6 +286,8 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     @SerialName("account_type") val accountType: String? = null,
     val subtype: String? = null,
     val status: String? = null,
+    /** Kept for its history: it still counts, but is left out of lists and pickers, as in Relay web. */
+    val archived: Boolean = false,
     @SerialName("institution_name") val institutionName: String? = null,
     @SerialName("logo_url") val logoUrl: String? = null,
     val capabilities: AccountCapabilities? = null,
@@ -289,6 +311,8 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     val shareCents: Long get() = Math.round(balanceCents * financeShare)
     /** Servers that predate capabilities are treated as writable; the API still enforces access. */
     val writable get() = capabilities?.write != false && status != "disabled"
+    /** Shown in account lists and pickers. */
+    val listed get() = status != "disabled" && !archived
 }
 
 @Serializable data class AccountOwner(val id: String, val name: String)

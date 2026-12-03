@@ -12,6 +12,7 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, type Params, Router } from '@angular/router';
 import { Api, type QueryParams, errorMessage } from '../core/api';
+import { fetchBalances } from '../core/balances';
 import { Finance } from '../core/finance';
 import { formatMoney, isoDate } from '../core/format';
 import { fetchAllTransactions, saveFile, transactionsCsv } from '../core/transaction-csv';
@@ -30,16 +31,12 @@ import { BulkBar, type BulkResult } from './bulk-bar';
 import { Icon } from './icon';
 import { CategoryPicker } from './category-picker';
 import { CategoryPill, TagPill, TransactionAvatar, operationOf } from './pills';
-import { type DrawerResult, TransactionDrawer } from './transaction-drawer';
+import { TransactionDrawer } from './transaction-drawer';
+import type { DrawerResult } from './transaction-drawer-model';
 import { TransactionFiltersBar } from './transaction-filters';
 import { Session } from '../core/session';
 
 const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-
-interface BalancePage {
-  balances: { date: string; end_balance_cents: number; currency: string }[];
-  pagination: { total_pages: number };
-}
 
 /**
  * Activity feed in the classic layout: search and filters, a column header,
@@ -486,26 +483,26 @@ export class TransactionList {
     }
   }
 
-  /** Closing balance of each listed day (account pages only). */
+  /**
+   * Closing balance of each listed day (account pages only). Each call fetches
+   * the days between the oldest listed movement and the oldest day already
+   * loaded; results merge into the map, and the cursor only moves on success
+   * so a failed range is asked for again by the next page.
+   */
   private async loadDayBalances(generation: number): Promise<void> {
     const accountId = this.accountId();
     const oldest = this.items().at(-1)?.date;
     if (!accountId || !oldest || (this.balancesFrom && this.balancesFrom <= oldest)) return;
     const until = this.balancesFrom;
-    this.balancesFrom = oldest;
-    const map = new Map(this.dayBalances());
-    for (let page = 1; page <= 20; page++) {
-      const result = await this.api.get<BalancePage>('/balances', {
-        account_id: accountId,
-        start_date: oldest,
-        end_date: until ?? undefined,
-        page,
-        per_page: 100,
-      });
-      for (const balance of result.balances) map.set(balance.date, { cents: balance.end_balance_cents, currency: balance.currency });
-      if (page >= result.pagination.total_pages) break;
+    try {
+      const rows = await fetchBalances(this.api, { account_id: accountId, start_date: oldest, end_date: until ?? undefined });
+      if (generation !== this.generation) return;
+      const fetched = rows.map((row) => [row.date, { cents: row.end_balance_cents, currency: row.currency }] as const);
+      this.dayBalances.update((map) => new Map([...map, ...fetched]));
+      if (!this.balancesFrom || oldest < this.balancesFrom) this.balancesFrom = oldest;
+    } catch {
+      /* the day headers simply show no balance; the next page retries the range */
     }
-    if (generation === this.generation) this.dayBalances.set(map);
   }
 
   protected onChanged(result: DrawerResult): void {

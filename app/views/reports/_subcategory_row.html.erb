@@ -90,9 +90,7 @@
                     class: "block truncate font-medium text-primary hover:underline",
                     data: { turbo_frame: "drawer", turbo_prefetch: false, testid: "report-entry-name" } %>
               <p class="truncate text-xs text-subdued">
-                <% if record[:show_merchant] %>
-                  <span data-testid="report-entry-merchant"><%= merchant&.name || t("transactions.transaction.general_merchant") %></span> ·
-                <% end %>
+                <span data-testid="report-entry-merchant"><%= merchant&.name || t("transactions.transaction.general_merchant") %></span> ·
                 <%= entry.account.name %>
               </p>
             </div>

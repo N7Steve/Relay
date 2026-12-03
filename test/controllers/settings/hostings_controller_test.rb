@@ -2,7 +2,7 @@ require "test_helper"
 
 class Settings::HostingsControllerTest < ActionDispatch::IntegrationTest
   setup do
-    sign_in users(:family_admin)
+    sign_in users(:sure_support_staff)
   end
 
   test "Brandfetch can be enabled and disabled even with a legacy environment override" do
@@ -30,12 +30,19 @@ class Settings::HostingsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "members cannot change the Brandfetch instance preference" do
-    sign_in users(:family_member)
-    assert_no_difference -> { Setting.where(var: "external_logos_enabled").count } do
-      patch settings_hosting_url, params: { setting: { external_logos_enabled: "1" } }
+  test "only super administrators open or change the instance settings" do
+    [ users(:family_member), users(:family_admin) ].each do |user|
+      sign_in user
+
+      get settings_hosting_url
+      assert_redirected_to root_url
+
+      assert_no_difference -> { Setting.where(var: "external_logos_enabled").count } do
+        patch settings_hosting_url, params: { setting: { external_logos_enabled: "1" } }
+      end
+      assert_redirected_to root_url
+      assert_equal I18n.t("settings.hostings.not_authorized"), flash[:alert]
     end
-    assert_redirected_to settings_hosting_url
   end
 
   test "should get edit when self hosting is enabled" do
@@ -79,8 +86,6 @@ class Settings::HostingsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "can update onboarding state when self hosting is enabled" do
-    sign_in users(:sure_support_staff)
-
     with_self_hosting do
       patch settings_hosting_url, params: { setting: { onboarding_state: "invite_only" } }
 
@@ -134,22 +139,16 @@ class Settings::HostingsControllerTest < ActionDispatch::IntegrationTest
     assert Balance.exists?(account_balance.id)
   end
 
-  test "can clear data only when admin" do
+  test "can clear data only when super admin" do
     with_self_hosting do
-      sign_in users(:family_member)
+      sign_in users(:family_admin)
 
       assert_no_enqueued_jobs do
         delete clear_cache_settings_hosting_url
       end
 
-      assert_redirected_to settings_hosting_url
+      assert_redirected_to root_url
       assert_equal I18n.t("settings.hostings.not_authorized"), flash[:alert]
     end
   end
-
-  private
-    def enable_preview_features!
-      @user = users(:family_admin)
-      @user.update!(preferences: (@user.preferences || {}).merge("preview_features_enabled" => true))
-    end
 end

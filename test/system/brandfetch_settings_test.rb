@@ -1,12 +1,12 @@
 require "application_system_test_case"
 
 class BrandfetchSettingsTest < ApplicationSystemTestCase
-  test "administrator toggles Brandfetch without editing environment variables" do
+  test "super administrator toggles Brandfetch without editing environment variables" do
     Provider::Github.any_instance.stubs(:fetch_latest_release_notes).returns(nil)
     Provider::Github.any_instance.stubs(:fetch_release_notes).returns(nil)
     Setting.unstub(:external_logos_enabled)
     Setting.external_logos_enabled = false
-    sign_in users(:family_admin)
+    sign_in users(:sure_support_staff)
 
     visit settings_hosting_path
     assert_no_selector "input[name='setting[openai_model]']", visible: :all

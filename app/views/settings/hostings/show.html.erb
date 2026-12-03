@@ -8,10 +8,8 @@
 <%= settings_section title: t(".sync_settings"), collapsible: true do %>
   <%= render "settings/hostings/sync_settings" %>
 <% end %>
-<% if Current.user.super_admin? %>
-  <%= settings_section title: t(".invites"), collapsible: true do %>
-    <%= render "settings/hostings/invite_code_settings" %>
-  <% end %>
+<%= settings_section title: t(".invites"), collapsible: true do %>
+  <%= render "settings/hostings/invite_code_settings" %>
 <% end %>
 <%= settings_section title: t(".danger_zone"), collapsible: true, open: false do %>
   <%= render "settings/hostings/danger_zone_settings" %>

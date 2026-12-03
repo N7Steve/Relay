@@ -50,23 +50,6 @@ class ReportsController < ApplicationController
                   filename: "transactions_breakdown_#{@start_date.strftime('%Y%m%d')}_to_#{@end_date.strftime('%Y%m%d')}.csv",
                   type: "text/csv"
       end
-
-      # Excel and PDF exports require additional gems (caxlsx and prawn)
-      # Uncomment and install gems if needed:
-      #
-      # format.xlsx do
-      #   xlsx_data = generate_transactions_xlsx
-      #   send_data xlsx_data,
-      #             filename: "transactions_breakdown_#{@start_date.strftime('%Y%m%d')}_to_#{@end_date.strftime('%Y%m%d')}.xlsx",
-      #             type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      # end
-      #
-      # format.pdf do
-      #   pdf_data = generate_transactions_pdf
-      #   send_data pdf_data,
-      #             filename: "transactions_breakdown_#{@start_date.strftime('%Y%m%d')}_to_#{@end_date.strftime('%Y%m%d')}.pdf",
-      #             type: "application/pdf"
-      # end
     end
   end
 
@@ -141,7 +124,7 @@ class ReportsController < ApplicationController
       # Flags for view rendering
       @has_accounts = accessible_accounts.any?
 
-      calculator = SharedExpensesCalculator.new(Current.family, accounts: finance_accounts, transactions: report_activity.cash_transactions)
+      calculator = SharedExpensesCalculator.new(Current.family, accounts: Current.user.personal_finance_accounts, transactions: report_activity.cash_transactions)
       @shared_expenses = calculator.calculate_debt
       @adjusted_expenses = calculator.calculate_adjusted_expenses(@period)
       @summary_metrics[:adjusted_savings] = @summary_metrics[:current_income] - @adjusted_expenses
@@ -167,7 +150,7 @@ class ReportsController < ApplicationController
     end
 
     def report_activity
-      @report_activity ||= Reports::Activity.new(Current.family, user: Current.user)
+      @report_activity ||= Reports::Activity.new(Current.family, user: Current.user, accounts: Current.user.personal_finance_accounts)
     end
 
     def preferences_params
@@ -301,11 +284,7 @@ class ReportsController < ApplicationController
     end
 
     def build_previous_period
-      duration = (@end_date - @start_date).to_i
-      previous_end = @start_date - 1.day
-      previous_start = previous_end - duration.days
-
-      Period.custom(start_date: previous_start, end_date: previous_end)
+      @period.previous
     end
 
     def build_period_navigation
@@ -483,7 +462,7 @@ class ReportsController < ApplicationController
         period_withdrawals: period_totals.withdrawals,
         top_holdings: investment_statement.top_holdings(limit: 5),
         accounts: investment_accounts.to_a,
-        gains_by_tax_treatment: build_gains_by_tax_treatment(investment_statement)
+        gains_by_tax_treatment: investment_statement.gains_by_tax_treatment(period: @period)
       }
     end
 
@@ -508,128 +487,6 @@ class ReportsController < ApplicationController
         account_return_trends: account_return_trends,
         transfers: investment_statement.roboadvisor_transfers_grouped(period: @period)
       }
-    end
-
-    def build_gains_by_tax_treatment(investment_statement)
-      currency = Current.family.currency
-      # Eager-load account and accountable to avoid N+1 when accessing tax_treatment
-      current_holdings = investment_statement.current_holdings
-        .includes(account: :accountable)
-        .to_a
-
-      # Group holdings by tax treatment (from account)
-      holdings_by_treatment = current_holdings.group_by { |h| h.account.tax_treatment || :taxable }
-
-      # Get sell trades in period with realized gains
-      # Eager-load security, account, and accountable to avoid N+1
-      sell_trades = Current.family.trades
-        .joins(entry: :account)
-        .where(entries: { date: @period.date_range })
-        .merge(Account.data_visible)
-        .merge(Account.included_in_reports)
-        .where("trades.qty < 0")
-        # A transfer out has the same negative quantity as a sale and would be
-        # counted and listed as one. Nothing was sold, so it belongs in neither.
-        .where(
-          "trades.investment_activity_label IS NULL OR trades.investment_activity_label NOT IN (?)",
-          Trade::INTERNAL_MOVEMENT_LABELS
-        )
-        .includes(:security, entry: { account: :accountable })
-        .to_a
-
-      # Preload holdings for all accounts that have sell trades to avoid N+1 in realized_gain_loss
-      account_ids = sell_trades.map { |t| t.entry.account_id }.uniq
-      holdings_by_account = Holding
-        .where(account_id: account_ids)
-        .where("date <= ?", @period.date_range.end)
-        .order(date: :desc)
-        .group_by(&:account_id)
-
-      # Inject preloaded holdings into trades for realized_gain_loss calculation
-      sell_trades.each do |trade|
-        trade.instance_variable_set(:@preloaded_holdings, holdings_by_account[trade.entry.account_id] || [])
-      end
-
-      # The rates the proceeds conversion needs, in one query rather than one
-      # per foreign disposal.
-      Trade.preload_exchange_rates(sell_trades)
-
-      trades_by_treatment = sell_trades.group_by { |t| t.entry.account.tax_treatment || :taxable }
-
-      # Unwrap helper: Trend#value / realized_gain_loss#value are Money objects,
-      # and this codebase's Money keeps the source currency through `*` and
-      # through `Money.new(money, _)`. Unwrapping to BigDecimal first keeps sums
-      # and the final Money.new(..., currency) correctly labeled in family currency.
-      to_numeric = ->(value) { value.is_a?(Money) ? value.amount : value }
-
-      # Unrealized gains mark holdings to market, so convert at today's FX.
-      foreign_holding_currencies = current_holdings.map(&:currency).compact.uniq.reject { |c| c == currency }
-      holding_rates = ExchangeRate.rates_for(foreign_holding_currencies, to: currency, date: Date.current)
-      convert_current = ->(amount, from) {
-        numeric = to_numeric.call(amount)
-        from == currency ? numeric : numeric * holding_rates[from]
-      }
-
-      # Realized gains are locked at trade time, so convert each at its own
-      # entry-date FX. Mirrors InvestmentStatement::Totals, which also uses
-      # entry-date rates for contributions/withdrawals on this same card.
-      # A realised figure arrives in the currency the POSITION is held in, not
-      # the one the disposal was priced in: Trade#realized_gain_loss converts
-      # the proceeds into the basis's currency before subtracting, so that the
-      # two sides are comparable. All three sets are needed -- the accounts',
-      # which is what a gain usually carries, the trades' own, and the
-      # holdings', for a position carried in a third currency.
-      foreign_trade_currencies = (
-        sell_trades.map(&:currency) +
-        sell_trades.map { |t| t.entry.account.currency } +
-        holdings_by_account.values.flatten.map(&:currency)
-      ).compact.uniq.reject { |c| c == currency }
-      rates_by_trade_date = sell_trades.map { |t| t.entry.date }.uniq.each_with_object({}) do |date, memo|
-        memo[date] = ExchangeRate.rates_for(foreign_trade_currencies, to: currency, date: date)
-      end
-      convert_trade = ->(amount, from, date) {
-        numeric = to_numeric.call(amount)
-        from == currency ? numeric : numeric * rates_by_trade_date.fetch(date)[from]
-      }
-
-      # Build metrics per treatment
-      %i[taxable tax_deferred tax_exempt tax_advantaged].each_with_object({}) do |treatment, hash|
-        holdings = holdings_by_treatment[treatment] || []
-        trades = trades_by_treatment[treatment] || []
-
-        # Sum unrealized gains from holdings (only those with known cost basis)
-        unrealized = holdings.sum do |h|
-          trend = h.trend
-          trend ? convert_current.call(trend.value, h.currency) : 0
-        end
-
-        # Sum realized gains from sell trades, each converted from the currency
-        # its own figure carries.
-        realized_by_trade = trades.each_with_object({}) do |t, memo|
-          gain = t.realized_gain_loss
-          next if gain.nil?
-
-          converted = convert_trade.call(gain.value, gain.value.currency.iso_code, t.entry.date)
-          memo[t.id] = Money.new(converted, currency)
-        end
-
-        realized = realized_by_trade.values.sum(Money.new(0, currency)).amount
-
-        # Only include treatment groups that have some activity
-        next if holdings.empty? && trades.empty?
-
-        hash[treatment] = {
-          holdings: holdings,
-          sell_trades: trades,
-          unrealized_gain: Money.new(unrealized, currency),
-          realized_gain: Money.new(realized, currency),
-          # Per-trade figures in family currency, so the lines under the card
-          # and the card's own total are the same arithmetic. The partial used
-          # to re-label `gain.value` as family currency without converting it.
-          realized_gain_by_trade: realized_by_trade,
-          total_gain: Money.new(unrealized + realized, currency)
-        }
-      end
     end
 
     def build_net_worth_metrics
@@ -678,184 +535,6 @@ class ReportsController < ApplicationController
 
     def generate_transactions_csv
       transactions_breakdown.to_csv(@export_data)
-    end
-
-    def generate_transactions_xlsx
-      require "caxlsx"
-
-      package = Axlsx::Package.new
-      workbook = package.workbook
-      bold_style = workbook.styles.add_style(b: true)
-
-      workbook.add_worksheet(name: "Breakdown") do |sheet|
-        # Build header row: Category + Month columns + Total
-        month_headers = @export_data[:months].map { |m| m.strftime("%b %Y") }
-        header_row = [ "Category" ] + month_headers + [ "Total" ]
-        sheet.add_row header_row, style: bold_style
-
-        # Income section
-        if @export_data[:income].any?
-          sheet.add_row [ "INCOME" ] + Array.new(month_headers.length + 1, ""), style: bold_style
-
-          @export_data[:income].each do |category_data|
-            row = [ category_data[:category] ]
-
-            # Add amounts for each month
-            @export_data[:months].each do |month|
-              amount = category_data[:months][month] || 0
-              row << Money.new(amount, Current.family.currency).format
-            end
-
-            # Add row total
-            row << Money.new(category_data[:total], Current.family.currency).format
-            sheet.add_row row
-          end
-
-          # Income totals row
-          totals_row = [ "TOTAL INCOME" ]
-          @export_data[:months].each do |month|
-            month_total = @export_data[:income].sum { |c| c[:months][month] || 0 }
-            totals_row << Money.new(month_total, Current.family.currency).format
-          end
-          grand_income_total = @export_data[:income].sum { |c| c[:total] }
-          totals_row << Money.new(grand_income_total, Current.family.currency).format
-          sheet.add_row totals_row, style: bold_style
-
-          # Blank row
-          sheet.add_row []
-        end
-
-        # Expenses section
-        if @export_data[:expenses].any?
-          sheet.add_row [ "EXPENSES" ] + Array.new(month_headers.length + 1, ""), style: bold_style
-
-          @export_data[:expenses].each do |category_data|
-            row = [ category_data[:category] ]
-
-            # Add amounts for each month
-            @export_data[:months].each do |month|
-              amount = category_data[:months][month] || 0
-              row << Money.new(amount, Current.family.currency).format
-            end
-
-            # Add row total
-            row << Money.new(category_data[:total], Current.family.currency).format
-            sheet.add_row row
-          end
-
-          # Expenses totals row
-          totals_row = [ "TOTAL EXPENSES" ]
-          @export_data[:months].each do |month|
-            month_total = @export_data[:expenses].sum { |c| c[:months][month] || 0 }
-            totals_row << Money.new(month_total, Current.family.currency).format
-          end
-          grand_expenses_total = @export_data[:expenses].sum { |c| c[:total] }
-          totals_row << Money.new(grand_expenses_total, Current.family.currency).format
-          sheet.add_row totals_row, style: bold_style
-        end
-      end
-
-      package.to_stream.read
-    end
-
-    def generate_transactions_pdf
-      require "prawn"
-
-      Prawn::Document.new(page_layout: :landscape) do |pdf|
-        pdf.text "Transaction Breakdown Report", size: 20, style: :bold
-        pdf.text "Period: #{@start_date.strftime('%b %-d, %Y')} to #{@end_date.strftime('%b %-d, %Y')}", size: 12
-        pdf.move_down 20
-
-        if @export_data[:income].any? || @export_data[:expenses].any?
-          # Build header row
-          month_headers = @export_data[:months].map { |m| m.strftime("%b %Y") }
-          header_row = [ "Category" ] + month_headers + [ "Total" ]
-
-          # Income section
-          if @export_data[:income].any?
-            pdf.text "INCOME", size: 14, style: :bold
-            pdf.move_down 10
-
-            income_table_data = [ header_row ]
-
-            @export_data[:income].each do |category_data|
-              row = [ category_data[:category] ]
-
-              @export_data[:months].each do |month|
-                amount = category_data[:months][month] || 0
-                row << Money.new(amount, Current.family.currency).format
-              end
-
-              row << Money.new(category_data[:total], Current.family.currency).format
-              income_table_data << row
-            end
-
-            # Income totals row
-            totals_row = [ "TOTAL INCOME" ]
-            @export_data[:months].each do |month|
-              month_total = @export_data[:income].sum { |c| c[:months][month] || 0 }
-              totals_row << Money.new(month_total, Current.family.currency).format
-            end
-            grand_income_total = @export_data[:income].sum { |c| c[:total] }
-            totals_row << Money.new(grand_income_total, Current.family.currency).format
-            income_table_data << totals_row
-
-            pdf.table(income_table_data, header: true, width: pdf.bounds.width, cell_style: { size: 8 }) do
-              row(0).font_style = :bold
-              row(0).background_color = "CCFFCC"
-              row(-1).font_style = :bold
-              row(-1).background_color = "99FF99"
-              columns(0).align = :left
-              columns(1..-1).align = :right
-              self.row_colors = [ "FFFFFF", "F9F9F9" ]
-            end
-
-            pdf.move_down 20
-          end
-
-          # Expenses section
-          if @export_data[:expenses].any?
-            pdf.text "EXPENSES", size: 14, style: :bold
-            pdf.move_down 10
-
-            expenses_table_data = [ header_row ]
-
-            @export_data[:expenses].each do |category_data|
-              row = [ category_data[:category] ]
-
-              @export_data[:months].each do |month|
-                amount = category_data[:months][month] || 0
-                row << Money.new(amount, Current.family.currency).format
-              end
-
-              row << Money.new(category_data[:total], Current.family.currency).format
-              expenses_table_data << row
-            end
-
-            # Expenses totals row
-            totals_row = [ "TOTAL EXPENSES" ]
-            @export_data[:months].each do |month|
-              month_total = @export_data[:expenses].sum { |c| c[:months][month] || 0 }
-              totals_row << Money.new(month_total, Current.family.currency).format
-            end
-            grand_expenses_total = @export_data[:expenses].sum { |c| c[:total] }
-            totals_row << Money.new(grand_expenses_total, Current.family.currency).format
-            expenses_table_data << totals_row
-
-            pdf.table(expenses_table_data, header: true, width: pdf.bounds.width, cell_style: { size: 8 }) do
-              row(0).font_style = :bold
-              row(0).background_color = "FFCCCC"
-              row(-1).font_style = :bold
-              row(-1).background_color = "FF9999"
-              columns(0).align = :left
-              columns(1..-1).align = :right
-              self.row_colors = [ "FFFFFF", "F9F9F9" ]
-            end
-          end
-        else
-          pdf.text "No transactions found for this period.", size: 12
-        end
-      end.render
     end
 
     # Export Authentication - handles both session and API key auth

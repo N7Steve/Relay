@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { LOCALE_OPTIONS, SettingsApi, timezoneOptions, withCurrent } from '../../core/settings';
 import { settingsSection } from '../settings';
-import { Feedback } from './shared';
+import { Feedback, formatDay } from './shared';
 import { skeletonBlocks } from './ui';
 
 describe('settingsSection', () => {
@@ -11,6 +11,15 @@ describe('settingsSection', () => {
     expect(settingsSection('tags')).toBe('tags');
     expect(settingsSection('nope')).toBe('profile');
     expect(settingsSection(null)).toBe('profile');
+  });
+});
+
+describe('formatDay', () => {
+  it('reads a date-only value on the local calendar and still accepts timestamps', () => {
+    const format = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+    expect(formatDay('2026-03-01')).toBe(format.format(new Date(2026, 2, 1)));
+    expect(formatDay('2026-03-01T12:00:00Z')).toBe(format.format(new Date('2026-03-01T12:00:00Z')));
+    expect(formatDay(null)).toBe('—');
   });
 });
 

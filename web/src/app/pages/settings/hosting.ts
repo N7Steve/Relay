@@ -9,7 +9,6 @@ import { Callout, CardHead, SettingsHead, SettingsSkeleton } from './ui';
 export type OnboardingState = 'open' | 'closed' | 'invite_only';
 
 export interface HostingSettings {
-  super_admin: boolean;
   external_logos_enabled: boolean;
   external_reference_rates_enabled: boolean;
   brand_fetch: { configured: boolean; environment_override: boolean; high_res_logos: boolean; high_res_environment_override: boolean };
@@ -17,10 +16,10 @@ export interface HostingSettings {
   auto_sync_time: string;
   auto_sync_timezone: string;
   require_email_confirmation: boolean;
-  onboarding_state?: OnboardingState;
-  invite_only_default_family_id?: string | null;
-  families?: { id: string; name: string }[];
-  invite_codes?: { id: string; token: string; created_at: string }[];
+  onboarding_state: OnboardingState;
+  invite_only_default_family_id: string | null;
+  families: { id: string; name: string }[];
+  invite_codes: { id: string; token: string; created_at: string }[];
 }
 
 export const ONBOARDING_STATES: { value: OnboardingState; label: string; hint: string }[] = [
@@ -29,7 +28,7 @@ export const ONBOARDING_STATES: { value: OnboardingState; label: string; hint: s
   { value: 'invite_only', label: 'Con código de invitación', hint: 'Hace falta uno de los códigos de abajo.' },
 ];
 
-/** Self-hosting (classic /settings/hosting): registration, logos, rates, automatic sync and cache. Administrators only. */
+/** Self-hosting (classic /settings/hosting): registration, logos, rates, automatic sync and cache. Super administrators only. */
 @Component({
   selector: 'relay-settings-hosting',
   host: { '[class.is-loading]': '!feedback.ready()' },
@@ -57,71 +56,69 @@ export const ONBOARDING_STATES: { value: OnboardingState; label: string; hint: s
     }
 
     @if (settings(); as current) {
-      @if (current.super_admin) {
-        <p class="group-label">Registro</p>
-        <section class="card">
-          <relay-card-head icon="user-plus" tone="indigo" title="Quién puede registrarse" [divided]="true" />
-          <div class="set-list">
-            <div class="set-row tone-indigo">
-              <span class="set-icon"><relay-icon name="log-in" /></span>
-              <span class="set-text"><strong>Registro de usuarios</strong><small>{{ stateHint(current.onboarding_state) }}</small></span>
+      <p class="group-label">Registro</p>
+      <section class="card">
+        <relay-card-head icon="user-plus" tone="indigo" title="Quién puede registrarse" [divided]="true" />
+        <div class="set-list">
+          <div class="set-row tone-indigo">
+            <span class="set-icon"><relay-icon name="log-in" /></span>
+            <span class="set-text"><strong>Registro de usuarios</strong><small>{{ stateHint(current.onboarding_state) }}</small></span>
+            <span class="set-control">
+              <select class="select inline-select" aria-label="Registro de usuarios" [ngModel]="current.onboarding_state" [disabled]="feedback.busy()"
+                (ngModelChange)="update({ onboarding_state: $event })">
+                @for (option of states; track option.value) {
+                  <option [value]="option.value">{{ option.label }}</option>
+                }
+              </select>
+            </span>
+          </div>
+          <div class="set-row tone-green">
+            <span class="set-icon"><relay-icon name="mail" /></span>
+            <span class="set-text"><strong>Confirmar el correo al registrarse</strong><small>Los usuarios nuevos deben verificar su dirección.</small></span>
+            <span class="set-control">
+              <button type="button" class="switch" role="switch" aria-label="Confirmar el correo" [attr.aria-checked]="current.require_email_confirmation"
+                [disabled]="feedback.busy()" (click)="update({ require_email_confirmation: !current.require_email_confirmation })"></button>
+            </span>
+          </div>
+          @if (current.onboarding_state === 'invite_only') {
+            <div class="set-row tone-orange">
+              <span class="set-icon"><relay-icon name="house" /></span>
+              <span class="set-text"><strong>Hogar por defecto</strong><small>Hogar al que se unen quienes se registran con un código.</small></span>
               <span class="set-control">
-                <select class="select inline-select" aria-label="Registro de usuarios" [ngModel]="current.onboarding_state" [disabled]="feedback.busy()"
-                  (ngModelChange)="update({ onboarding_state: $event })">
-                  @for (option of states; track option.value) {
-                    <option [value]="option.value">{{ option.label }}</option>
+                <select class="select inline-select" aria-label="Hogar por defecto" [ngModel]="current.invite_only_default_family_id || ''" [disabled]="feedback.busy()"
+                  (ngModelChange)="update({ invite_only_default_family_id: $event })">
+                  <option value="">Ninguno (crean el suyo)</option>
+                  @for (family of current.families; track family.id) {
+                    <option [value]="family.id">{{ family.name }}</option>
                   }
                 </select>
               </span>
             </div>
-            <div class="set-row tone-green">
-              <span class="set-icon"><relay-icon name="mail" /></span>
-              <span class="set-text"><strong>Confirmar el correo al registrarse</strong><small>Los usuarios nuevos deben verificar su dirección.</small></span>
-              <span class="set-control">
-                <button type="button" class="switch" role="switch" aria-label="Confirmar el correo" [attr.aria-checked]="current.require_email_confirmation"
-                  [disabled]="feedback.busy()" (click)="update({ require_email_confirmation: !current.require_email_confirmation })"></button>
-              </span>
-            </div>
-            @if (current.onboarding_state === 'invite_only') {
-              <div class="set-row tone-orange">
-                <span class="set-icon"><relay-icon name="house" /></span>
-                <span class="set-text"><strong>Hogar por defecto</strong><small>Hogar al que se unen quienes se registran con un código.</small></span>
+          }
+        </div>
+      </section>
+
+      @if (current.onboarding_state === 'invite_only') {
+        <section class="card">
+          <relay-card-head icon="ticket" tone="violet" title="Códigos de invitación" subtitle="Cada código sirve para un registro y desaparece al usarse."
+            [count]="current.invite_codes.length" [divided]="true">
+            <button type="button" class="button button--primary button--small" [disabled]="feedback.busy()" (click)="generateCode()"><relay-icon name="plus" />Generar</button>
+          </relay-card-head>
+          <div class="set-list">
+            @for (code of current.invite_codes; track code.id) {
+              <div class="set-row tone-violet">
+                <span class="set-icon"><relay-icon name="ticket" /></span>
+                <span class="set-text"><strong class="code">{{ code.token }}</strong><small>Creado el {{ dateTime(code.created_at) }}</small></span>
                 <span class="set-control">
-                  <select class="select inline-select" aria-label="Hogar por defecto" [ngModel]="current.invite_only_default_family_id || ''" [disabled]="feedback.busy()"
-                    (ngModelChange)="update({ invite_only_default_family_id: $event })">
-                    <option value="">Ninguno (crean el suyo)</option>
-                    @for (family of current.families; track family.id) {
-                      <option [value]="family.id">{{ family.name }}</option>
-                    }
-                  </select>
+                  <button type="button" class="icon-button" [attr.aria-label]="'Borrar el código ' + code.token" [disabled]="feedback.busy()" (click)="deleteCode(code.id)">
+                    <relay-icon name="trash-2" /></button>
                 </span>
               </div>
+            } @empty {
+              <p class="empty" style="padding: 14px 16px">No hay códigos. Genera uno para invitar a alguien.</p>
             }
           </div>
         </section>
-
-        @if (current.onboarding_state === 'invite_only') {
-          <section class="card">
-            <relay-card-head icon="ticket" tone="violet" title="Códigos de invitación" subtitle="Cada código sirve para un registro y desaparece al usarse."
-              [count]="current.invite_codes?.length ?? 0" [divided]="true">
-              <button type="button" class="button button--primary button--small" [disabled]="feedback.busy()" (click)="generateCode()"><relay-icon name="plus" />Generar</button>
-            </relay-card-head>
-            <div class="set-list">
-              @for (code of current.invite_codes; track code.id) {
-                <div class="set-row tone-violet">
-                  <span class="set-icon"><relay-icon name="ticket" /></span>
-                  <span class="set-text"><strong class="code">{{ code.token }}</strong><small>Creado el {{ dateTime(code.created_at) }}</small></span>
-                  <span class="set-control">
-                    <button type="button" class="icon-button" [attr.aria-label]="'Borrar el código ' + code.token" [disabled]="feedback.busy()" (click)="deleteCode(code.id)">
-                      <relay-icon name="trash-2" /></button>
-                  </span>
-                </div>
-              } @empty {
-                <p class="empty" style="padding: 14px 16px">No hay códigos. Genera uno para invitar a alguien.</p>
-              }
-            </div>
-          </section>
-        }
       }
 
       <p class="group-label">Servicios</p>
@@ -243,7 +240,7 @@ export class HostingSection {
     void this.feedback.load(async () => this.settings.set(await this.api.get<HostingSettings>('/hosting')));
   }
 
-  protected stateHint(state: OnboardingState | undefined): string {
+  protected stateHint(state: OnboardingState): string {
     return ONBOARDING_STATES.find((option) => option.value === state)?.hint ?? '';
   }
 

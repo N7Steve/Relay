@@ -92,7 +92,7 @@ import java.util.Locale
             }
 
             if (summary != null) {
-                val visible = summary.accounts.filterNot { it.status == "disabled" }
+                val visible = summary.accounts.filter { it.listed }
                 val (liabilities, assets) = visible.partition { it.isLiability }
                 accountSection("Activos", assets, onAccount)
                 accountSection("Deudas", liabilities, onAccount)

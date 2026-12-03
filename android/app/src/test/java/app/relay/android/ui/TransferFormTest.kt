@@ -36,6 +36,18 @@ class TransferFormTest {
         assertNull(householdContributor(account("h2", household = true), home, "h1"))
     }
 
+    @Test fun archivedAccountsAreNotOffered() {
+        val open = account("a").copy(accountType = "depository")
+        val archived = account("b").copy(accountType = "depository", archived = true)
+        assertEquals(listOf(open), creatableAccounts(listOf(open, archived)))
+        assertEquals(listOf(open), transferAccounts(listOf(archived, open)))
+        assertFalse(archived.listed)
+        // A movement already there can still be corrected.
+        val transfer = Transaction(id = "t", name = "Ahorro", date = "2026-12-03", currency = "EUR",
+            account = AccountRef("a", "A"), transfer = TransferRef("tr", AccountRef("b", "B")))
+        assertTrue(transferAmountEditable(transfer, listOf(open, archived)))
+    }
+
     @Test fun aDoneTransfersAmountChangesBetweenWritableAccountsInOneCurrency() {
         val transfer = Transaction(id = "t", name = "Ahorro", date = "2026-12-03", currency = "EUR",
             account = AccountRef("a", "A"), transfer = TransferRef("tr", AccountRef("b", "B")))

@@ -3,7 +3,7 @@ class Settings::ProfilesController < ApplicationController
 
   def show
     @user = Current.user
-    @users = Current.family.users.order(:created_at)
+    @users = Current.family.users.where(active: true).order(:created_at)
     @pending_invitations = Current.family.invitations.pending
     @breadcrumbs = [
       [ t("breadcrumbs.home"), root_path ],
@@ -32,9 +32,10 @@ class Settings::ProfilesController < ApplicationController
       return
     end
 
-    if @user.destroy
+    email = @user.email
+    if @user.remove_from_family
       # Also destroy the invitation associated with this user for this family
-      Current.family.invitations.find_by(email: @user.email)&.destroy
+      Current.family.invitations.find_by(email: email)&.destroy
       flash[:notice] = t(".member_removed")
     else
       flash[:alert] = t(".member_removal_failed")

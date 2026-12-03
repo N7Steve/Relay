@@ -21,7 +21,7 @@ basado en Sure. No existe modo SaaS, suscripción, telemetría ni servicio aloja
 | Acceso | Contraseña, MFA, passkeys/WebAuthn, OIDC/SAML/SSO, OAuth (Doorkeeper) y API keys |
 | Importación | CSV de transacciones, operaciones, cuentas, categorías, reglas y comercios; Mint, Actual, YNAB, QIF; documentos PDF almacenados sin extracción automática |
 | Recuperación | Exportación/importación ZIP completa (versión 3) con originales, informe de omisiones y readback |
-| Integraciones externas | Enable Banking (sincronización bancaria), Brandfetch (logos), Google Drive (exportación CSV programada). Todas desactivadas hasta que un administrador las habilita |
+| Integraciones externas | Enable Banking (sincronización bancaria), Brandfetch (logos), Google Drive (exportación CSV programada). Todas desactivadas hasta que un superadministrador las habilita |
 | Clientes | Web/PWA, app Flutter para Android y API v1 documentada en [OpenAPI](api/openapi.yaml) para clientes propios futuros. Ver [clientes](clients.md) |
 | Almacenamiento | Active Storage local (`/rails/storage`) |
 

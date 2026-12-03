@@ -24,8 +24,15 @@ class Loan
     # remaining periods at `monthly_rate` -- level to maturity. With the
     # interest at `monthly_rate` the two formulas agree exactly, so the plain
     # one is kept for the common case and stays bit-identical.
+    #
+    # A balance already cleared (a prepayment of everything outstanding) owes
+    # only the interest this period charged before it was cleared: that is the
+    # payment, and the step it sizes settles the loan.
     def level_payment(balance:, monthly_rate:, remaining_payments:, currency_precision:, first_period_interest: nil)
-      return BigDecimal("0") if remaining_payments <= 0 || balance <= 0
+      return BigDecimal("0") if remaining_payments <= 0
+      if balance <= 0
+        return first_period_interest ? first_period_interest.round(currency_precision) : BigDecimal("0")
+      end
 
       if first_period_interest
         later = remaining_payments - 1

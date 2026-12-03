@@ -953,6 +953,33 @@ class UserTest < ActiveSupport::TestCase
     assert_not ActiveStorage::Attachment.exists?(attachment_id)
   end
 
+  test "purging a household member keeps the record without access and hands over their accounts" do
+    admin, member = users(:family_admin), users(:family_member)
+    household = admin.family.accounts.create!(name: "Hogar", owner: member, balance: 0, currency: "USD", accountable: Depository.new)
+    household.share_with!(admin, permission: "full_control")
+    household.replace_household_members!([ { user_id: admin.id }, { user_id: member.id } ])
+
+    perform_enqueued_jobs(only: UserPurgeJob) { assert member.permanently_remove! }
+
+    assert_not member.reload.active?
+    assert_equal [ admin.id, member.id ].sort, household.reload.household_members.map(&:user_id).sort
+    assert_equal admin, household.owner
+  end
+
+  test "the family goes when its only active person is purged, household history or not" do
+    admin, member = users(:family_admin), users(:family_member)
+    household = admin.family.accounts.create!(name: "Hogar", owner: admin, balance: 0, currency: "USD", accountable: Depository.new)
+    household.share_with!(member, permission: "full_control")
+    household.replace_household_members!([ { user_id: admin.id }, { user_id: member.id } ])
+    admin.family.users.where.not(id: admin.id).update_all(active: false)
+
+    assert admin.last_in_family?
+    assert member.reload.household_history?
+    admin.purge
+
+    assert_not Family.exists?(admin.family_id)
+  end
+
   # Admin-initiated permanent removal (super-admin action)
   test "permanently_remove! deactivates, revokes all credentials, and schedules purge" do
     target = users(:family_member)

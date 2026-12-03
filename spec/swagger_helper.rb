@@ -1242,7 +1242,7 @@ RSpec.configure do |config|
           },
           HostingSettings: {
             type: :object,
-            required: %w[super_admin external_logos_enabled external_reference_rates_enabled brand_fetch auto_sync_enabled auto_sync_time require_email_confirmation],
+            required: %w[super_admin external_logos_enabled external_reference_rates_enabled brand_fetch auto_sync_enabled auto_sync_time require_email_confirmation onboarding_state families invite_codes],
             properties: {
               super_admin: { type: :boolean },
               external_logos_enabled: { type: :boolean },
@@ -1261,12 +1261,11 @@ RSpec.configure do |config|
               auto_sync_time: { type: :string, example: '02:22' },
               auto_sync_timezone: { type: :string },
               require_email_confirmation: { type: :boolean },
-              onboarding_state: { type: :string, enum: %w[open closed invite_only], description: 'Super administrators only' },
-              invite_only_default_family_id: { type: :string, nullable: true, description: 'Super administrators only' },
-              families: { type: :array, description: 'Super administrators only', items: { type: :object, properties: { id: { type: :string, format: :uuid }, name: { type: :string } } } },
+              onboarding_state: { type: :string, enum: %w[open closed invite_only] },
+              invite_only_default_family_id: { type: :string, nullable: true },
+              families: { type: :array, items: { type: :object, properties: { id: { type: :string, format: :uuid }, name: { type: :string } } } },
               invite_codes: {
                 type: :array,
-                description: 'Super administrators only',
                 items: { type: :object, properties: { id: { type: :string, format: :uuid }, token: { type: :string }, created_at: { type: :string, format: :'date-time' } } }
               }
             }
@@ -1573,6 +1572,7 @@ RSpec.configure do |config|
               },
               transfer: { '$ref' => '#/components/schemas/Transfer', nullable: true },
               counterparty_owner: { '$ref' => '#/components/schemas/TransferCounterpartyOwner', nullable: true },
+              counterparty_household: { type: :boolean, description: 'The other side is a household account: show the household, not a member.' },
               created_at: { type: :string, format: :'date-time' },
               updated_at: { type: :string, format: :'date-time' }
             }

@@ -127,6 +127,8 @@ es:
       excluded: Excluida
       user_modified: Modificada por el usuario
       import_locked: Importación CSV
+      scheduled: Confirmada desde Agenda
+      loan_contract: Contrato del préstamo
       protected: Protegida
     holdings:
       title: Posiciones

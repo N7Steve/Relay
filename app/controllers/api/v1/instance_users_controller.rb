@@ -159,7 +159,7 @@ class Api::V1::InstanceUsersController < Api::V1::BaseController
 
     def deletion_context
       family = @user.family
-      deletes_family = family.users.count == 1
+      deletes_family = @user.last_in_family?
       { email: @user.email, deletes_family: deletes_family, family_name: family.name,
         accounts_count: family.accounts.count, transactions_count: family.entries.count,
         confirmation: deletes_family && family.name.present? ? family.name : @user.email }

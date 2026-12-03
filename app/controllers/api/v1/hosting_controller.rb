@@ -2,18 +2,15 @@
 
 # Self-hosting settings for the Relay web app, like classic
 # Settings::HostingsController and InviteCodesController: registration and
-# invite codes (super administrators), logo provider, reference rates,
-# automatic sync and clearing the family data cache (administrators).
-# Browser session only. Stored secrets are write-only: the response says
+# invite codes, logo provider, reference rates, automatic sync and clearing the
+# family data cache. Super administrators only, because they reach every family
+# of the instance. Browser session only. Stored secrets are write-only: the response says
 # whether the logo key is configured, never its value.
 class Api::V1::HostingController < Api::V1::BaseController
-  ONBOARDING_FIELDS = %i[onboarding_state invite_only_default_family_id].freeze
-
   before_action -> { authorize_scope!(:read) }, only: :show
   before_action -> { authorize_scope!(:write) }, except: :show
   before_action :require_web_session!
-  before_action :require_admin!
-  before_action :require_super_admin!, only: %i[create_invite_code destroy_invite_code]
+  before_action :require_super_admin!
 
   def show
     render_json(hosting_payload)
@@ -21,7 +18,6 @@ class Api::V1::HostingController < Api::V1::BaseController
 
   def update
     values = hosting_params
-    require_super_admin! if values.keys.intersect?(ONBOARDING_FIELDS)
 
     Setting.onboarding_state = values[:onboarding_state].to_s if values.key?(:onboarding_state)
     Setting.require_email_confirmation = boolean(values[:require_email_confirmation]) if values.key?(:require_email_confirmation)
@@ -56,10 +52,6 @@ class Api::V1::HostingController < Api::V1::BaseController
   end
 
   private
-    def require_admin!
-      raise Api::Access::Forbidden, "Administrator required" unless current_resource_owner.admin?
-    end
-
     def require_super_admin!
       raise Api::Access::Forbidden, "Super administrator required" unless current_resource_owner.super_admin?
     end
@@ -93,9 +85,8 @@ class Api::V1::HostingController < Api::V1::BaseController
     end
 
     def hosting_payload
-      super_admin = current_resource_owner.super_admin?
-      payload = {
-        super_admin: super_admin,
+      {
+        super_admin: true,
         external_logos_enabled: ExternalAccess.enabled?(:logos),
         external_reference_rates_enabled: ExternalAccess.enabled?(:reference_rates),
         brand_fetch: {
@@ -107,15 +98,11 @@ class Api::V1::HostingController < Api::V1::BaseController
         auto_sync_enabled: Setting.auto_sync_enabled,
         auto_sync_time: Setting.auto_sync_time,
         auto_sync_timezone: Setting.auto_sync_timezone,
-        require_email_confirmation: Setting.require_email_confirmation
-      }
-      return payload unless super_admin
-
-      payload.merge(
+        require_email_confirmation: Setting.require_email_confirmation,
         onboarding_state: Setting.onboarding_state,
         invite_only_default_family_id: Setting.invite_only_default_family_id,
         families: Family.order(:name, :created_at).map { |family| { id: family.id, name: family.name.presence || family.id.to_s.first(8) } },
         invite_codes: InviteCode.order(:created_at).map { |code| { id: code.id, token: code.token, created_at: code.created_at } }
-      )
+      }
     end
 end

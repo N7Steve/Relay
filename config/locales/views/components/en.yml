@@ -152,6 +152,8 @@ en:
       excluded: Excluded
       user_modified: User modified
       import_locked: CSV import
+      scheduled: Confirmed from Agenda
+      loan_contract: Loan contract
       protected: Protected
     holdings:
       title: Holdings

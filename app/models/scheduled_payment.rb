@@ -206,6 +206,10 @@ class ScheduledPayment < ApplicationRecord
           entry.save!
         end
       end
+
+      # Relay names household contributions after their contributor, not the series.
+      inflow_ids = confirmed_spes.filter_map { |spe| (spe.transfer_entry || spe.entry)&.entryable_id }
+      HouseholdContribution.where(inflow_transaction_id: inflow_ids).find_each(&:normalize_legs!)
     end
   end
 

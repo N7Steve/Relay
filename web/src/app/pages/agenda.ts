@@ -3,10 +3,8 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { FormsModule } from '@angular/forms';
 import {
   AgendaApi,
-  type FlowTotal,
   PAYMENT_TYPE_LABELS,
   type Schedule,
-  annualTotals,
   calendarDays,
   groupByType,
   isLoanManaged,
@@ -14,7 +12,6 @@ import {
   monthFlow,
   monthlyProvision,
   occurrencesPerYear,
-  planningBreakdown,
 } from '../core/agenda';
 import { errorMessage } from '../core/api';
 import { Finance } from '../core/finance';
@@ -37,6 +34,9 @@ import { AgendaHeader } from './agenda/header';
 import { AgendaCalendar, type CalendarChip } from './agenda/calendar';
 import { AgendaConfirmDialog, AgendaLoanDialog, type ConfirmTarget } from './agenda/dialogs';
 import { AgendaForecast } from './agenda/forecast';
+import { AgendaMonthHero } from './agenda/month-hero';
+import { AgendaPlanning } from './agenda/planning';
+import { TYPE_ICONS, TYPE_TONES, decimalMoney } from './agenda/presentation';
 import { AgendaScheduleForm } from './agenda/schedule-form';
 import { TabIndicator } from '../shared/tab-indicator';
 import { Session } from '../core/session';
@@ -54,24 +54,9 @@ const VIEWS: { value: View; label: string; icon: string }[] = [
 ];
 
 const VIEW_KEY = 'relay-web:agenda-view';
-const TYPE_TONES: Record<PaymentType, string> = {
-  expense: 'var(--amount-out)',
-  income: 'var(--amount-in)',
-  transfer: 'var(--color-blue-500)',
-};
-const TYPE_ICONS: Record<PaymentType, string> = {
-  expense: 'arrow-up-right',
-  income: 'arrow-down-left',
-  transfer: 'arrow-right-left',
-};
 const SECTION_LABELS: Record<PaymentType, string> = {
   income: 'Ingresos',
   expense: 'Gastos',
-  transfer: 'Transferencias',
-};
-const FLOW_LABELS: Record<PaymentType, string> = {
-  income: 'Ingresos previstos',
-  expense: 'Gastos previstos',
   transfer: 'Transferencias',
 };
 
@@ -111,7 +96,7 @@ function readView(): View {
 @Component({
   selector: 'relay-agenda',
   host: { class: 'motion-children' },
-  imports: [FormsModule, NgTemplateOutlet, Icon, AgendaHeader, AgendaCalendar, AgendaConfirmDialog, AgendaForecast, AgendaLoanDialog, AgendaScheduleForm, TabIndicator],
+  imports: [FormsModule, NgTemplateOutlet, Icon, AgendaHeader, AgendaCalendar, AgendaConfirmDialog, AgendaForecast, AgendaLoanDialog, AgendaMonthHero, AgendaPlanning, AgendaScheduleForm, TabIndicator],
   template: `
     <relay-agenda-header [views]="views" [view]="view()" [month]="view() === 'list' || view() === 'calendar' ? month() : null"
       (viewChange)="setView($any($event))" (monthChange)="month.set($event)" (create)="openForm(null)" />
@@ -125,7 +110,7 @@ function readView(): View {
 
     @switch (view()) {
       @case ('list') {
-        <ng-container [ngTemplateOutlet]="monthHero" />
+        <relay-agenda-month-hero [agenda]="agenda()" [month]="month()" [schedules]="byId()" [overdueCount]="overdueCount()" />
 
         @if (overdueCount() > 0) {
           <div class="alert ag-alert ag-alert--overdue" role="status">
@@ -194,7 +179,7 @@ function readView(): View {
           }
         </section>
 
-        <ng-container [ngTemplateOutlet]="planning" />
+        <relay-agenda-planning [agenda]="agenda()" [schedules]="schedules()" [loaded]="schedulesLoaded()" />
       }
 
       @case ('calendar') {
@@ -210,7 +195,7 @@ function readView(): View {
               [ngTemplateOutletContext]="{ $implicit: [{ date, rows: byDay().get(date) ?? [], overdue: false }], skeleton: 1 }" />
           </section>
         } @else {
-          <ng-container [ngTemplateOutlet]="monthHero" />
+          <relay-agenda-month-hero [agenda]="agenda()" [month]="month()" [schedules]="byId()" [overdueCount]="overdueCount()" />
         }
       }
 
@@ -398,120 +383,6 @@ function readView(): View {
       </div>
     </ng-template>
 
-    <ng-template #monthHero>
-      <section class="card ag-hero" aria-label="Resumen del mes">
-        <div class="ag-hero-lead">
-          <p class="label">Por pagar en {{ monthName() }}</p>
-          @if (agenda(); as data) {
-            <p class="hero-value privacy-sensitive">{{ totals(data.remaining_expenses) }}</p>
-          } @else {
-            <p class="hero-value skeleton ag-skeleton-hero">&nbsp;</p>
-          }
-          <div class="ag-progress">
-            <span class="progress" aria-hidden="true"><span [style.width.%]="paidPercent()"></span></span>
-            <p class="muted small">
-              @if (expenseFlow(); as flow) {
-                Pagado <span class="privacy-sensitive">{{ decimalMoney(flow.done, flow.currency) }}</span> de
-                <span class="privacy-sensitive">{{ decimalMoney(flow.total, flow.currency) }}</span> en gastos del mes
-              } @else if (agenda()) {
-                No hay gastos programados este mes
-              } @else {
-                &nbsp;
-              }
-            </p>
-          </div>
-          <div class="ag-counters">
-            <span class="ag-counter">
-              <relay-icon name="list-checks" /><strong>{{ agenda()?.pending_count ?? '–' }}</strong> por confirmar
-            </span>
-            <span class="ag-counter" [class.ag-counter--overdue]="overdueCount() > 0">
-              <relay-icon name="triangle-alert" /><strong>{{ agenda() ? overdueCount() : '–' }}</strong> {{ overdueCount() === 1 ? 'vencido' : 'vencidos' }}
-            </span>
-            <span class="ag-counter">
-              <relay-icon name="calendar-clock" /><strong>{{ agenda()?.active_count ?? '–' }}</strong> {{ agenda()?.active_count === 1 ? 'programación activa' : 'programaciones activas' }}
-            </span>
-          </div>
-        </div>
-        <div class="ag-flows">
-          @for (type of flowTypes; track type) {
-            <div class="ag-flow" [style.--tone]="typeTone(type)">
-              <span class="ag-flow-icon"><relay-icon [name]="typeIcon(type)" /></span>
-              <div class="ag-flow-text">
-                <p class="label">{{ flowLabel(type) }}</p>
-                @if (agenda()) {
-                  <p class="ag-flow-value privacy-sensitive" [class.amount--income]="type === 'income' && flowFor(type).length">{{ flowText(type) }}</p>
-                  <p class="muted small">{{ flowCaption(type) }}</p>
-                } @else {
-                  <p class="ag-flow-value skeleton ag-skeleton-short">&nbsp;</p>
-                  <p class="muted small">&nbsp;</p>
-                }
-              </div>
-            </div>
-          }
-        </div>
-      </section>
-    </ng-template>
-
-    <ng-template #planning>
-      <section class="card ag-planning" aria-labelledby="ag-planning-title">
-        <header class="ag-planning-header">
-          <div>
-            <h2 id="ag-planning-title">Planificación recurrente</h2>
-            <p class="muted small">Gastos activos y recurrentes, llevados a su coste mensual y anual sin mezclar monedas.</p>
-          </div>
-          <div class="ag-planning-figures">
-            <div>
-              <p class="label">Al mes</p>
-              @if (agenda()) {
-                <p class="ag-metric-value privacy-sensitive">{{ totals(agenda()?.recurring_monthly_expenses) }}</p>
-              } @else {
-                <p class="ag-metric-value skeleton ag-skeleton-figure">&nbsp;</p>
-              }
-            </div>
-            <div>
-              <p class="label">Al año</p>
-              @if (agenda()) {
-                <p class="ag-metric-value privacy-sensitive">{{ annualText() }}</p>
-              } @else {
-                <p class="ag-metric-value skeleton ag-skeleton-figure">&nbsp;</p>
-              }
-            </div>
-          </div>
-        </header>
-        @if (breakdown().length) {
-          <ul class="ag-breakdown">
-            @for (row of visibleBreakdown(); track row.categoryId + row.currency) {
-              <li>
-                <span class="ag-cat-icon" [style.--tone]="categoryColor(row.categoryId)"><relay-icon [name]="categoryIcon(row.categoryId)" /></span>
-                <span class="ag-cat-name">
-                  <span class="truncate">{{ categoryName(row.categoryId) }}</span>
-                  <span class="ag-cat-bar" aria-hidden="true"><span [style.width.%]="share(row.annual, row.currency)" [style.--tone]="categoryColor(row.categoryId)"></span></span>
-                </span>
-                <span class="ag-cat-amount">
-                  <strong class="privacy-sensitive">{{ row.estimated ? '≈' : '' }}{{ decimalMoney(row.monthly, row.currency) }}<small class="muted">/mes</small></strong>
-                  <small class="muted privacy-sensitive">{{ row.estimated ? '≈' : '' }}{{ decimalMoney(row.annual, row.currency) }}/año</small>
-                </span>
-              </li>
-            }
-          </ul>
-          @if (breakdown().length > breakdownLimit) {
-            <button type="button" class="link-button ag-more-button" (click)="breakdownOpen.set(!breakdownOpen())">
-              {{ breakdownOpen() ? 'Mostrar menos' : 'Ver las ' + breakdown().length + ' categorías' }}
-            </button>
-          }
-          @if (hasEstimates()) {
-            <p class="muted small">≈ Los totales incluyen importes marcados como estimados.</p>
-          }
-        } @else if (schedulesLoaded()) {
-          <p class="muted small">No hay gastos recurrentes activos.</p>
-        } @else {
-          @for (row of [1, 2, 3]; track row) {
-            <p class="skeleton ag-skeleton-line">&nbsp;</p>
-          }
-        }
-      </section>
-    </ng-template>
-
     <ng-template #avatar let-look>
       <span class="tx-avatar" [style.--tone]="look.tone">
         @if (look.logo) {
@@ -645,25 +516,6 @@ function readView(): View {
     h2 { margin: 0; font-size: 16px; font-weight: var(--font-weight-semibold); }
     .ag-capital::first-letter { text-transform: uppercase; }
 
-    /* Month hero */
-    .ag-hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; padding: 20px; }
-    .ag-hero-lead { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-    .ag-hero-lead .hero-value { line-height: 1.15; }
-    .ag-progress { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
-    .ag-progress .progress > span { background-color: var(--amount-out); }
-    .ag-counters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-    .ag-counter { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; color: var(--text-secondary); background-color: var(--color-surface-inset); }
-    .ag-counter strong { color: var(--text-primary); font-weight: var(--font-weight-semibold); }
-    .ag-counter .icon { width: 14px; height: 14px; }
-    .ag-counter--overdue { color: var(--amount-out); background-color: color-mix(in oklab, var(--amount-out) 10%, transparent); }
-    .ag-counter--overdue strong { color: var(--amount-out); }
-    .ag-flows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-left: 24px; border-left: 1px solid var(--border-primary); }
-    .ag-flow { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: 10px; background-color: color-mix(in oklab, var(--tone) 6%, transparent); }
-    .ag-flow-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: var(--tone); background-color: color-mix(in oklab, var(--tone) 14%, transparent); }
-    .ag-flow-icon .icon { width: 16px; height: 16px; }
-    .ag-flow-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .ag-flow-value { font-size: 18px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-
     /* Alerts */
     .ag-alert { flex-wrap: wrap; }
     .ag-alert > span { flex: 1; min-width: 12rem; }
@@ -714,25 +566,8 @@ function readView(): View {
     .ag-type-total { font-size: 17px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .ag-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 16px; border-top: 1px solid var(--border-primary); }
 
-    /* Planning */
-    .ag-planning { gap: 14px; }
-    .ag-planning-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
-    .ag-planning-header p { margin-top: 2px; }
-    .ag-planning-figures { display: flex; gap: 32px; }
-    .ag-metric-value { font-size: 20px; font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-    .ag-breakdown { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 0; padding: 0; list-style: none; }
-    .ag-breakdown li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--divider); }
-    .ag-cat-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px; color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
-    .ag-cat-icon .icon { width: 15px; height: 15px; }
-    .ag-cat-name { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 14px; }
-    .ag-cat-bar { display: block; height: 5px; border-radius: 999px; overflow: hidden; background-color: var(--color-surface-inset); }
-    .ag-cat-bar span { display: block; height: 100%; border-radius: inherit; background-color: var(--tone); }
-    .ag-cat-amount { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
-    .ag-cat-amount strong { font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
-    .ag-cat-amount small { font-size: 12px; }
-    .ag-more-button { align-self: flex-start; }
-
     /* Schedules */
+    .ag-metric-value { font-size: 20px; font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
     .ag-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
     .ag-metric { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
     .ag-metric + .ag-metric { padding-left: 16px; border-left: 1px solid var(--border-primary); }
@@ -757,26 +592,19 @@ function readView(): View {
     .ag-figure small { font-size: 11px; }
 
     /* Skeletons (same footprint as the content they stand for) */
-    .ag-skeleton-hero { width: 11rem; height: 34px; }
     .ag-skeleton-figure { width: 8rem; height: 26px; }
     .ag-skeleton-short { width: 6rem; height: 20px; }
     .ag-skeleton-text { width: 70%; height: 32px; }
-    .ag-skeleton-line { height: 40px; margin: 0; }
     .ag-skeleton-avatar { width: 36px; height: 36px; border-radius: 999px; }
     .ag-skeleton-pill { width: 64px; height: 18px; }
     .ag-skeleton-date { width: 32px; height: 34px; }
 
     @media (max-width: 1100px) {
-      .ag-hero { grid-template-columns: minmax(0, 1fr); }
-      .ag-flows { padding-left: 0; padding-top: 16px; border-left: 0; border-top: 1px solid var(--border-primary); }
       .ag-srow { grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.8fr) auto auto; }
       .ag-srow > .status { display: none; }
       .ag-srow--head > span:nth-child(5) { display: none; }
-      .ag-breakdown { grid-template-columns: minmax(0, 1fr); }
     }
     @media (max-width: 760px) {
-      .ag-flows { grid-template-columns: minmax(0, 1fr); }
-      .ag-flow { flex-direction: row; align-items: center; }
       .ag-summary { grid-template-columns: minmax(0, 1fr); }
       .ag-metric + .ag-metric { padding-left: 0; padding-top: 12px; border-left: 0; border-top: 1px solid var(--border-primary); }
       .ag-types { gap: 12px; padding: 4px 8px 8px; }
@@ -788,7 +616,6 @@ function readView(): View {
       .ag-srow, .ag-srow--head { grid-template-columns: auto minmax(0, 1fr) auto; }
       .ag-srow--head, .ag-srow > .ag-meta { display: none; }
       .ag-srow .ag-actions { grid-column: 2 / -1; }
-      .ag-planning-figures { gap: 20px; }
     }
   `,
 })
@@ -798,8 +625,6 @@ export class AgendaPage {
   protected readonly tx = inject(Transactions);
   protected readonly sharedExpenses = inject(Session).sharedExpenses;
   protected readonly views = VIEWS;
-  protected readonly flowTypes: PaymentType[] = ['income', 'expense', 'transfer'];
-  protected readonly breakdownLimit = 6;
   protected readonly statusFilters: { value: StatusFilter; label: string }[] = [
     { value: 'active', label: 'Activas' },
     { value: 'paused', label: 'En pausa' },
@@ -826,7 +651,6 @@ export class AgendaPage {
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly busy = signal<string | null>(null);
-  protected readonly breakdownOpen = signal(false);
   protected readonly selectedDay = signal<string | null>(null);
   private readonly previousMonthOpen = signal<{ count: number; month: Date } | null>(null);
   protected readonly movementFilter = signal<MovementFilter>('all');
@@ -840,7 +664,7 @@ export class AgendaPage {
   protected readonly editing = signal<Schedule | null | undefined>(undefined);
 
 
-  private readonly byId = computed(() => new Map(this.schedules().map((schedule) => [schedule.id, schedule])));
+  protected readonly byId = computed(() => new Map(this.schedules().map((schedule) => [schedule.id, schedule])));
   protected readonly rows = computed<Row[]>(() =>
     (this.agenda()?.data ?? []).map((occurrence) => {
       const open = isOpen(occurrence.status);
@@ -895,41 +719,10 @@ export class AgendaPage {
   });
   protected readonly overdueCount = computed(() => this.rows().filter((row) => row.overdue).length);
   protected readonly monthName = computed(() => monthLabel(this.month()).replace(/ de \d+$/, ''));
-  protected readonly flow = computed(() =>
-    monthFlow(this.agenda()?.data ?? [], (occurrence) => this.byId().get(occurrence.scheduled_payment_id)?.payment_type),
-  );
-  /** The month's expense totals in its main currency (the one with most to pay). */
-  protected readonly expenseFlow = computed<FlowTotal | null>(
-    () =>
-      this.flow()
-        .filter((row) => row.type === 'expense')
-        .sort((a, b) => b.total - a.total)[0] ?? null,
-  );
-  protected readonly paidPercent = computed(() => {
-    const flow = this.expenseFlow();
-    return flow && flow.total > 0 ? Math.min(100, (flow.done / flow.total) * 100) : 0;
-  });
   protected readonly olderPending = computed(() => {
     const older = this.agenda()?.older_pending;
     if (!older) return this.previousMonthOpen();
     return older.count && older.first_date ? { count: older.count, month: monthStart(parseDate(older.first_date)) } : null;
-  });
-  protected readonly breakdown = computed(() => planningBreakdown(this.schedules()));
-  protected readonly visibleBreakdown = computed(() =>
-    this.breakdownOpen() ? this.breakdown() : this.breakdown().slice(0, this.breakdownLimit),
-  );
-  private readonly breakdownMax = computed(() => {
-    const max = new Map<string, number>();
-    for (const row of this.breakdown()) max.set(row.currency, Math.max(max.get(row.currency) ?? 0, row.annual));
-    return max;
-  });
-  protected readonly hasEstimates = computed(() => this.breakdown().some((row) => row.estimated));
-  protected readonly annualText = computed(() => {
-    const server = this.agenda()?.recurring_annual_expenses;
-    if (server) return this.totals(server);
-    const totals = annualTotals(this.breakdown());
-    if (!totals.length) return this.agenda() ? formatMoney(0, this.agenda()!.remaining_expenses[0]?.currency ?? 'EUR') : '—';
-    return totals.map((total) => this.decimalMoney(total.amount, total.currency)).join(' + ');
   });
   protected readonly filteredSchedules = computed(() => {
     const status = this.statusFilter();
@@ -1035,29 +828,6 @@ export class AgendaPage {
       .join(' + ');
   }
 
-  protected flowLabel(value: PaymentType): string {
-    return FLOW_LABELS[value];
-  }
-
-  protected flowFor(type: PaymentType): FlowTotal[] {
-    return this.flow().filter((row) => row.type === type);
-  }
-
-  protected flowText(type: PaymentType): string {
-    const rows = this.flowFor(type);
-    if (!rows.length) return '—';
-    return rows.map((row) => this.decimalMoney(row.total, row.currency, type === 'income')).join(' + ');
-  }
-
-  protected flowCaption(type: PaymentType): string {
-    const rows = this.flowFor(type);
-    const count = rows.reduce((sum, row) => sum + row.count, 0);
-    const open = rows.reduce((sum, row) => sum + row.open, 0);
-    if (!count) return 'Nada programado';
-    const done = count - open;
-    return `${count} ${count === 1 ? 'movimiento' : 'movimientos'} · ${open ? `${open} por confirmar` : 'todos hechos'}${open && done ? ` · ${done} hechos` : ''}`;
-  }
-
   protected movementsCaption(): string {
     if (!this.agenda()) return '';
     const count = this.rows().length;
@@ -1099,19 +869,6 @@ export class AgendaPage {
 
   protected categoryName(id: string | null): string {
     return this.tx.categories().find((category) => category.id === id)?.name ?? 'Sin categoría';
-  }
-
-  protected categoryColor(id: string | null): string {
-    return this.tx.categories().find((category) => category.id === id)?.color || 'var(--text-subdued)';
-  }
-
-  protected categoryIcon(id: string | null): string {
-    return this.tx.categories().find((category) => category.id === id)?.icon || 'shapes';
-  }
-
-  protected share(annual: number, currency: string): number {
-    const max = this.breakdownMax().get(currency) ?? 0;
-    return max > 0 ? Math.max(2, (annual / max) * 100) : 0;
   }
 
   protected routeText(schedule: Schedule): string {
@@ -1166,14 +923,7 @@ export class AgendaPage {
     return [...totals].map(([currency, amount]) => this.decimalMoney(amount, currency)).join(' + ');
   }
 
-  protected totals(values: { amount: string; currency: string }[] | undefined): string {
-    if (!values) return '—';
-    return values.map((value) => formatMoney(toCents(value.amount, minorUnits(value.currency)), value.currency)).join(' + ');
-  }
-
-  protected decimalMoney(amount: number, currency: string, sign = false): string {
-    return formatMoney(Math.round(amount * minorUnits(currency)), currency, { sign });
-  }
+  protected readonly decimalMoney = decimalMoney;
 
   private groupByDay(rows: readonly Row[]): DayGroup[] {
     const groups: DayGroup[] = [];

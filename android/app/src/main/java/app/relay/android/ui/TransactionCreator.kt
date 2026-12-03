@@ -82,12 +82,12 @@ import kotlinx.serialization.json.put
 
 /** Day-to-day accounts the user may write to, current accounts first. */
 internal fun creatableAccounts(accounts: List<Account>): List<Account> =
-    accounts.filter { it.writable && it.accountType in setOf("depository", "credit_card") }
+    accounts.filter { it.writable && it.listed && it.accountType in setOf("depository", "credit_card") }
         .sortedWith(compareBy<Account> { if (it.accountType == "depository") 0 else 1 }.thenBy { it.name.lowercase() })
 
 /** Accounts a transfer may leave from or reach: any the user may write to, current accounts first. */
 internal fun transferAccounts(accounts: List<Account>): List<Account> =
-    accounts.filter { it.writable }
+    accounts.filter { it.writable && it.listed }
         .sortedWith(compareBy<Account> { if (it.accountType == "depository") 0 else 1 }.thenBy { it.name.lowercase() })
 
 /**

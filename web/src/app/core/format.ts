@@ -1,11 +1,16 @@
 const LOCALE = 'es-ES';
 const money = new Map<string, Intl.NumberFormat>();
+const units = new Map<string, number>();
 
 /** Minor units per currency unit (100 for EUR, 1 for JPY, 1000 for KWD). */
 export function minorUnits(currency: string): number {
-  const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
-    .maximumFractionDigits;
-  return 10 ** (digits ?? 2);
+  let value = units.get(currency);
+  if (value === undefined) {
+    const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+    value = 10 ** (digits ?? 2);
+    units.set(currency, value);
+  }
+  return value;
 }
 
 export function formatMoney(cents: number, currency: string, options: { sign?: boolean } = {}): string {

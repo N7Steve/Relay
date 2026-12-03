@@ -45,6 +45,15 @@ class Account::ProviderImportAdapter
     raise ArgumentError, "external_id is required" if external_id.blank?
     raise ArgumentError, "source is required" if source.blank?
 
+    # A contract-managed loan's account only takes the loan's own movements
+    # (Entry::LoanContractGuard); what the bank reports there is left out.
+    if account.accountable.is_a?(Loan) && account.accountable.contract_managed?
+      entry = Entry.new(account_id: account.id, external_id: external_id, source: source, name: name, date: date,
+                        amount: amount, currency: currency, entryable: Transaction.new)
+      record_skip(entry, "loan_contract")
+      return entry
+    end
+
     Account.transaction do
       # Find or initialize by both external_id AND source
       # This allows multiple providers to sync same account with separate entries
@@ -128,7 +137,7 @@ class Account::ProviderImportAdapter
         duplicate = find_duplicate_transaction(date: date, amount: amount, currency: currency)
         if duplicate
           # Check if duplicate is protected - if so, link but don't modify
-          if duplicate.protected_from_sync?
+          if duplicate.protected_from_sync? || owned_by_relay?(duplicate)
             duplicate.update!(external_id: external_id, source: source)
             record_skip(duplicate, determine_skip_reason(duplicate) || "protected")
             return duplicate
@@ -165,6 +174,7 @@ class Account::ProviderImportAdapter
         if pending_match
           old_pending_external_id = pending_match.external_id
           pending_entry_date      = pending_match.date
+          owned = owned_by_relay?(pending_match)
           entry = pending_match
           entry.assign_attributes(external_id: external_id)
 
@@ -179,6 +189,14 @@ class Account::ProviderImportAdapter
               ex["auto_claimed_pending_ids"] = (existing_claims + [ old_pending_external_id ]).uniq
             end
             entry.transaction.extra = ex
+          end
+
+          # Relay set its name, date and amount: link it, don't modify it.
+          if owned
+            entry.save!
+            entry.transaction.save!
+            record_skip(entry, "scheduled")
+            return entry
           end
         end
       end
@@ -1031,6 +1049,7 @@ class Account::ProviderImportAdapter
   # @return [String, nil] Skip reason or nil if entry can be synced
   def determine_skip_reason(entry)
     return "split" if entry.split_parent? || entry.split_child?
+    return "scheduled" if owned_by_relay?(entry)
     return "import_protected" if entry.protected_by_import_policy?
     return "user_modified" if entry.user_modified?
     return "import_locked" if entry.import_locked?
@@ -1052,6 +1071,18 @@ class Account::ProviderImportAdapter
   end
 
   private
+
+    # Movements whose name, date and amount the bank does not decide: the ones
+    # Agenda confirmed and the payments of a contract-managed loan. Read once
+    # per adapter instance, so a sync does not query per transaction.
+    def owned_by_relay?(entry)
+      @owned_entry_ids ||= begin
+        entries = account.entries.where(entryable_type: "Transaction")
+        (entries.from_agenda.pluck(:id) +
+          entries.where(entryable_id: Transaction.loan_contract_payment_legs.select(:id)).pluck(:id)).to_set
+      end
+      @owned_entry_ids.include?(entry.id)
+    end
 
     # Memoized per adapter instance (which is per-account). Membership in
     # goal_accounts is stable across a sync batch.

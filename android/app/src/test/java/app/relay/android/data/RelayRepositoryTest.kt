@@ -457,4 +457,40 @@ class RelayRepositoryTest {
         assertEquals("−12,00 €", formatMoney(-1200, "EUR", spain).replace(' ', ' '))
         assertEquals("+5,00 €", formatMoney(500, "EUR", spain, signed = true).replace(' ', ' '))
     }
+
+    @Test fun settingsActionsUpdateProfilePreferencesMonthStartAndSavedCredentials() = runBlocking {
+        server.enqueue(json(tokens("a1", "r1")))
+        repo.login(origin(), "steve@example.com", "secret-password", "", "", "", rememberCredentials = true)
+        server.takeRequest()
+        assertEquals("steve@example.com", store.current.savedCredentials?.email)
+
+        route(
+            "/api/v1/accounts?page=1&per_page=100&include_disabled=true" to json("""{"accounts":[],"pagination":{"page":1,"per_page":100,"total_count":0,"total_pages":1}}"""),
+            "/api/v1/balance_sheet" to json("""{"currency":"EUR","net_worth":{"amount":"0","currency":"EUR"},"assets":{"amount":"0","currency":"EUR"},"liabilities":{"amount":"0","currency":"EUR"}}"""),
+            "/api/v1/family_settings" to json("""{"name":"Casa","currency":"EUR","month_start_day":1}"""),
+            "/api/v1/actions/get_preferences" to json("""{"shared_expenses_enabled":true,"preview_features_enabled":false}"""),
+            "/api/v1/actions/get_profile" to json("""{"id":"u1","first_name":"Steve","last_name":null,"role":"admin"}"""),
+            "/api/v1/actions/update_profile" to json("""{"id":"u1","first_name":"Esteban","last_name":"Ruiz","role":"admin"}"""),
+            "/api/v1/actions/update_preferences" to json("""{"shared_expenses_enabled":true,"preview_features_enabled":true}"""),
+            "/api/v1/actions/update_family_settings" to json("""{"name":"Casa","currency":"EUR","month_start_day":25}"""),
+        )
+        val summary = repo.loadSummary()
+        assertEquals("Casa", summary.familyName)
+        assertEquals("EUR", summary.familyCurrency)
+        assertTrue(summary.isFamilyAdmin)
+        assertFalse(summary.previewFeatures)
+
+        repo.updateProfile(" Esteban ", " Ruiz ")
+        assertEquals("Esteban Ruiz", store.current.user?.displayName)
+
+        repo.setPreviewFeatures(true)
+        assertTrue(store.current.summary!!.previewFeatures)
+
+        repo.setMonthStartDay(25)
+        assertEquals(25, store.current.summary!!.monthStartDay)
+
+        repo.clearSavedCredentials()
+        assertNull(store.current.savedCredentials)
+        assertTrue(store.current.signedIn)
+    }
 }

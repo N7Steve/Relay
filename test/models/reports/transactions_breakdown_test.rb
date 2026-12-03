@@ -1,6 +1,8 @@
 require "test_helper"
 
 class Reports::TransactionsBreakdownTest < ActiveSupport::TestCase
+  include EntriesTestHelper
+
   setup do
     @user = users(:family_admin)
     @family = @user.family
@@ -17,11 +19,39 @@ class Reports::TransactionsBreakdownTest < ActiveSupport::TestCase
     assert_equal [], breakdown.valuations
   end
 
+  test "trades are neither spending nor income" do
+    investment = accounts(:investment)
+    before = Reports::TransactionsBreakdown.new(@family, user: @user, period: @period).groups
+
+    create_trade(securities(:aapl), account: investment, qty: 2, date: Date.current, price: 100)
+    create_trade(securities(:aapl), account: investment, qty: -1, date: Date.current, price: 120)
+
+    assert_equal before, Reports::TransactionsBreakdown.new(@family, user: @user, period: @period).groups
+  end
+
   test "accounts narrow the user's finance accounts" do
     @account.entries.create!(name: "Groceries", date: Date.current, amount: "45", currency: "USD", entryable: Transaction.new(category: categories(:food_and_drink)))
 
     breakdown = Reports::TransactionsBreakdown.new(@family, user: @user, period: @period, accounts: @family.accounts.where.not(id: @account.id))
     assert_not breakdown.groups.any? { |row| row[:category_id] == categories(:food_and_drink).id }
+  end
+
+  test "foreign movements convert at their own date and never at parity" do
+    travel_to Date.new(2026, 6, 20) do
+      period = Period.custom(start_date: Date.new(2026, 6, 1), end_date: Date.current)
+      ExchangeRate.create!(from_currency: "CAD", to_currency: @family.currency, date: Date.new(2026, 6, 5), rate: "0.7")
+      ExchangeRate.create!(from_currency: "CAD", to_currency: @family.currency, date: Date.current, rate: "0.9")
+      @account.entries.create!(name: "Hotel", date: Date.new(2026, 6, 5), amount: "100", currency: "CAD",
+        entryable: Transaction.new(category: categories(:food_and_drink)))
+
+      group = Reports::TransactionsBreakdown.new(@family, user: @user, period: period).groups
+        .find { |row| row[:category_id] == categories(:food_and_drink).id && row[:type] == "expense" }
+      assert_equal BigDecimal("70"), group[:total]
+
+      @account.entries.create!(name: "Ryokan", date: Date.new(2026, 6, 6), amount: "5000", currency: "JPY",
+        entryable: Transaction.new(category: categories(:food_and_drink)))
+      assert_raises(Money::ConversionError) { Reports::TransactionsBreakdown.new(@family, user: @user, period: period).groups }
+    end
   end
 
   test "CSV neutralizes spreadsheet formulas in category names" do

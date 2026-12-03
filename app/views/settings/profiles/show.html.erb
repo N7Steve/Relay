@@ -57,7 +57,7 @@
       <% end %>
       <div class="bg-container-inset rounded-xl p-1">
         <div class="px-4 py-2">
-          <p class="uppercase text-xs text-secondary font-medium"><%= Current.family.name %> &middot; <%= Current.family.users.size %></p>
+          <p class="uppercase text-xs text-secondary font-medium"><%= Current.family.name %> &middot; <%= @users.size %></p>
         </div>
         <% @users.each do |user| %>
           <div class="flex gap-2 mt-2 items-center bg-container p-4 shadow-border-xs rounded-lg">

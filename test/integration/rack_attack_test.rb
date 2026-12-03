@@ -146,6 +146,27 @@ class RackAttackTest < ActionDispatch::IntegrationTest
     assert_nil ip_block.call(unrelated_request)
   end
 
+  test "throttles still match when the path carries trailing or repeated slashes" do
+    # The Rails router squeezes "//" and drops a trailing "/" before matching,
+    # so "/sessions/" signs in exactly like "/sessions".
+    ip_block = Rack::Attack.throttles["logins/ip"].block
+    email_block = Rack::Attack.throttles["logins/email"].block
+
+    trailing = throttle_request("/sessions/", method: "POST", params: { "email" => "user@example.com" })
+    assert_equal "203.0.113.5", ip_block.call(trailing)
+    assert_equal "user@example.com", email_block.call(trailing)
+
+    # A request line such as "POST //api/v1/web_session/mfa/" reaches Rack
+    # with that PATH_INFO; MockRequest would read "//api" as a host instead.
+    doubled = with_path_info(throttle_request("/", method: "POST"), "//api/v1/web_session/mfa/")
+    assert_equal "203.0.113.5", Rack::Attack.throttles["web_session_mfa/ip"].block.call(doubled)
+
+    assert_equal "203.0.113.5", Rack::Attack.throttles["oauth/token"].block.call(throttle_request("/oauth/token/", method: "POST"))
+    assert_equal "203.0.113.5", Rack::Attack.throttles["api/ip"].block.call(with_path_info(throttle_request("/"), "//api/v1/accounts"))
+
+    assert_nil ip_block.call(throttle_request("/sessions/other", method: "POST"))
+  end
+
   test "json email extraction tolerates non-object JSON payloads without raising" do
     api_login_email_block = Rack::Attack.throttles["api_login/email"].block
 
@@ -176,6 +197,11 @@ class RackAttackTest < ActionDispatch::IntegrationTest
 
     NonRewindableInput = Struct.new(:io) do
       def read(*args) = io.read(*args)
+    end
+
+    def with_path_info(request, path_info)
+      request.env["PATH_INFO"] = path_info
+      request
     end
 
     def throttle_request(path, method: "GET", params: {}, session: {}, json_body: nil, json_body_raw: nil, non_rewindable_json_body: nil)

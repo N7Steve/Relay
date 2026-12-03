@@ -25,6 +25,21 @@ class Transaction::EditPolicyTest < ActiveSupport::TestCase
     assert_nothing_raised { policy.authorize_change!(%w[name amount excluded]) }
   end
 
+  test "a managed portfolio's own operation keeps everything but notes, though it has no lock" do
+    portfolio = @family.accounts.create!(name: "Indexa", owner: @user, balance: 1_000, currency: "EUR",
+      accountable: Investment.new(subtype: "roboadvisor"))
+    valuation = create_transaction(account: portfolio, amount: -25, currency: "EUR", kind: "investment_value_adjustment")
+
+    policy = policy_for(valuation.transaction)
+    assert_nil policy.locked_by
+    assert_equal [ "notes" ], policy.editable_fields
+    assert_not policy.deletable?
+    assert_raises(Api::Access::Forbidden) { policy.authorize_change!(%w[amount]) }
+    assert_raises(Api::Access::Forbidden) { policy.authorize_change!(%w[date name]) }
+    assert_raises(Api::Access::Forbidden) { policy.authorize_destroy! }
+    assert_nothing_raised { policy.authorize_change!(%w[notes transaction_id idempotency_key]) }
+  end
+
   test "the mortgage instalment, both legs, keeps everything but notes and tags" do
     travel_to Date.new(2026, 12, 13) do
       loan, payer, occurrence = mortgage_with_instalment

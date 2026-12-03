@@ -20,11 +20,13 @@ class Loan
     end
 
     # Monthly transfer series into the loan that could be adopted as its
-    # instalment (none once it owns one).
+    # instalment (none once it owns one). Only series the user may write: a
+    # member with control of a shared loan must not see or take over a
+    # partner's series paid from an account they cannot touch.
     def series_candidates
       return ScheduledPayment.none if loan.instalment_series
 
-      loan.instalment_series_candidates.includes(:account)
+      loan.instalment_series_candidates.where(id: ScheduledPayment.writable_by(user).select(:id)).includes(:account)
     end
 
     def default_series_title

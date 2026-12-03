@@ -218,6 +218,39 @@ class Loan::SimulatorTest < ActiveSupport::TestCase
     end
   end
 
+  # A prepayment of everything outstanding ends the loan in its own period,
+  # whichever mode the borrower picked: the period still pays the interest it
+  # accrued before the payoff, and nothing is left owing. Sizing a "reduced"
+  # instalment over a zero balance used to pay nothing and leave the period's
+  # interest as negative principal, accruing until maturity.
+  test "a prepayment of the whole balance settles the loan in its period in either mode" do
+    %i[monthly actual_365].each do |day_count|
+      results = %i[reduce_payment reduce_term].index_with do |mode|
+        run_simulation(
+          starting_balance: 10_000, rate: 6, day_count: day_count,
+          prepayments: [ { date: Date.new(2026, 2, 15), amount: 20_000, mode: mode } ]
+        )
+      end
+
+      results.each do |mode, result|
+        payoff = result.payments.last
+        label = "#{mode} (#{day_count})"
+
+        assert_equal 2, result.payment_count, label
+        assert result.converged?, label
+        assert_equal Date.new(2026, 3, 1), result.payoff_date, label
+        assert_equal BigDecimal("0"), payoff[:ending_balance], label
+        assert_equal BigDecimal("0"), payoff[:principal_payment], label
+        assert_operator payoff[:interest_payment], :>, 0, label
+        assert_equal payoff[:interest_payment], payoff[:payment_amount], label
+        assert_equal payoff[:beginning_balance], payoff[:prepayment], label
+        assert_equal BigDecimal("10000"),
+          result.payments.sum(BigDecimal("0")) { |p| p[:principal_payment] + p[:prepayment] }, label
+      end
+      assert_equal results[:reduce_term].payments, results[:reduce_payment].payments, day_count.to_s
+    end
+  end
+
   test "refuses an empty payment schedule rather than inventing a run" do
     error = assert_raises(ArgumentError) do
       Loan::Simulator.new(

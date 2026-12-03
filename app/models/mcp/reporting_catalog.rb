@@ -51,7 +51,7 @@ class Mcp::ReportingCatalog
       ), required: %w[start_date end_date], read: true,
         description: "Gross income, expenses and transfers to excluded accounts of a period grouped by top-level category in family currency, with subcategories, their largest entries and transaction counts, plus each managed portfolio's market movement (neither income nor expense). adjust_shared_expenses counts only the user's part of shared expenses. household_expenses (null when the caller belongs to no household account or account_ids is given) lists the caller's share of household expenses by category and subcategory with movement counts, apart from the personal groups and totals."),
       c.definition("get_transactions_breakdown_entries", filter.merge(
-        group_key: { type: "string", minLength: 1, maxLength: 120, description: "The key of a get_transactions_breakdown group (a category id, uncategorized, other_investments, transfer_fallback or a transfer pair key)." },
+        group_key: { type: "string", minLength: 1, maxLength: 120, description: "The key of a get_transactions_breakdown group (a category id, uncategorized, transfer_fallback or a transfer pair key)." },
         type: { type: "string", enum: %w[income expense transfer household] },
         subcategory_id: c::ID,
         adjust_shared_expenses: c::BOOLEAN,

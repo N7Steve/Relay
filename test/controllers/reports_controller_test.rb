@@ -772,23 +772,12 @@ class ReportsControllerTest < ActionDispatch::IntegrationTest
 
     create_transaction(account: taxable_account, name: "Taxable dividend", amount: -100, category: taxable_category)
     create_transaction(account: retirement_account, name: "401k dividend", amount: -200, category: retirement_category)
-    create_trade(securities(:aapl), account: taxable_account, qty: 1, date: Date.current, price: 100)
-    create_trade(securities(:aapl), account: retirement_account, qty: 1, date: Date.current, price: 200)
 
     get reports_path(period_type: :monthly)
     assert_response :ok
 
     assert_select "tr[data-category='category-#{taxable_category.id}']", text: /Reports Taxable Income/
     assert_select "tr[data-category='category-#{retirement_category.id}']", count: 0
-
-    other_investments_rows = css_select("tr[data-category='category-other_investments']")
-    assert_operator other_investments_rows.size, :>=, 1
-    other_investments_rows.each do |row|
-      assert_match(/#{Regexp.escape(Category.other_investments.name)}/, row.text)
-      assert_equal 0, row.css("a").size
-    end
-    assert_match(/#{Regexp.escape(I18n.t("reports.transactions_breakdown.table.entries", count: 1))}/, other_investments_rows.first.text)
-    assert_match(/\$100\.00/, other_investments_rows.first.text)
   end
 
   test "monthly period navigation shows previous month link" do

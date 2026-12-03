@@ -33,7 +33,7 @@ class AccountHouseholdsController < ApplicationController
     end
 
     def eligible_users
-      Current.family.users.where(id: [ @account.owner_id, *@account.account_shares.pluck(:user_id) ].compact).order(:created_at, :id).to_a
+      Current.family.users.where(id: [ @account.owner_id, *@account.account_shares.pluck(:user_id), *@account.household_members.pluck(:user_id) ].compact).order(:created_at, :id).to_a
     end
 
     def member_params

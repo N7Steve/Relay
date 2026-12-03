@@ -30,6 +30,10 @@ class InvestmentStatement
     )
   end
 
+  def gains_by_tax_treatment(period: Period.current_month)
+    GainsByTaxTreatment.new(self, period: period).to_h
+  end
+
   # Net contributions (contributions - withdrawals)
   def net_contributions(period: Period.current_month)
     t = totals(period: period)

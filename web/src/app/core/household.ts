@@ -313,6 +313,44 @@ export function fundingOptions(expenses: readonly HouseholdExpense[], linkedId: 
   return [...expenses, { transaction_id: linkedId, name: 'Gasto vinculado de otro mes', date: null, amount: null, currency: null }];
 }
 
+export interface HouseholdReport {
+  account_id: string;
+  account_name: string;
+  currency: string;
+  start_date: string;
+  end_date: string;
+  totals: {
+    expenses: string;
+    contributions: string;
+    contributions_common: string;
+    contributions_specific: string;
+    withdrawals: string;
+    pending_amount: string;
+    pending_count: number;
+    net_activity: string;
+    other_outflows?: string;
+    mortgage_paid?: string;
+    /** Outflows marked as household adjustments (money returned to members). */
+    compensations?: string;
+    other_inflows?: string;
+  };
+  members: {
+    user_id: string;
+    name: string;
+    share_weight: number | string;
+    contributed: string;
+    contributed_common?: string;
+    contributed_specific?: string;
+    withdrawn: string;
+    compensated?: string;
+    share: string;
+    balance: string;
+    /** Common fund target of the period and how far the member is from it. */
+    common_fund?: { target: string; pending: string; ahead: string };
+  }[];
+  categories: { category_id: string | null; category_name: string | null; amount: string; shares?: Record<string, string> }[];
+}
+
 /** Household accounts: members, contributions and how shared expenses divide. */
 @Injectable({ providedIn: 'root' })
 export class Households {
@@ -324,6 +362,14 @@ export class Households {
       ...(accountId ? { account_id: accountId } : {}),
       ...period(month),
       ...(historyStart ? { history_start_date: historyStart } : {}),
+    });
+  }
+
+  report(accountId: string, start: Date, end: Date): Promise<HouseholdReport> {
+    return this.api.action('get_household_report', {
+      account_id: accountId,
+      start_date: isoDate(start),
+      end_date: isoDate(end),
     });
   }
 

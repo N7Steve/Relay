@@ -16,7 +16,8 @@ y `am.sure.mobile`).
   ingresos y gastos reales (sin transferencias, valoraciones ni intereses del
   préstamo); una cuenta de hogar muestra «tu parte» (tu peso entre los miembros,
   lo que cuenta en tu patrimonio) y una hipoteca indica que no resta del
-  patrimonio neto. Los totales de cada grupo suman tu parte de cada cuenta. Se
+  patrimonio neto. Los totales de cada grupo suman tu parte de cada cuenta. Las
+  cuentas archivadas no aparecen ni se ofrecen al registrar, como en la web. Se
   puede actualizar deslizando hacia abajo.
 - **Movimientos:** selector de cuentas, búsqueda, paginación y logos de
   comercios. Cada tipo tiene su detalle: los gastos e ingresos muestran siempre

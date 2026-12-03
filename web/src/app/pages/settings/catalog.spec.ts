@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { usageMap } from './catalog';
+import { usageMap } from './catalog-shared';
 
 describe('usageMap', () => {
   it('adds expense and income per category, keeping the expense weight', () => {

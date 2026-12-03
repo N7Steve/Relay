@@ -145,24 +145,16 @@ class Reports::TransactionsBreakdown
   private
     # Income, expense and transfer rows keyed by [parent id, type], with
     # every entry (records) and subcategories holding their own entries.
+    #
+    # Trades are left out, as in the activity totals: buying an ETF moves money
+    # between the user's own assets, it is neither spent nor earned.
     def build_groups
       # Structure: { [parent_category_id, type] => { parent_data, subcategories: { subcategory_id => data } } }
       grouped_data = {}
 
-      transactions = cash_transactions.includes(:merchant, entry: :account, category: :parent)
-      trades = Trade
-        .joins(:entry)
-        .joins(entry: :account)
-        .where(accounts: { family_id: @family.id })
-        .merge(Account.data_visible)
-        .merge(Account.included_in_reports)
-        .where(entries: { entryable_type: "Trade", excluded: false, date: @period.date_range })
-        .includes(entry: :account, category: :parent)
-      trades = apply_entry_filters(exclude_tax_advantaged_accounts(trades))
-      trades = trades.none if @filters[:filter_tag_id].present?
-
-      transactions.each { |transaction| add_entry(grouped_data, transaction.category, transaction.entry, transaction, false) }
-      trades.each { |trade| add_entry(grouped_data, trade.category, trade.entry, trade, true) }
+      cash_transactions.includes(:merchant, entry: :account, category: :parent).each do |transaction|
+        add_entry(grouped_data, transaction)
+      end
       grouped_data
     end
 
@@ -182,22 +174,21 @@ class Reports::TransactionsBreakdown
       transactions.where(id: @activity.cash_transactions.select(:id))
     end
 
-    def add_entry(grouped_data, category, entry, entryable, is_trade)
-      kind = is_trade ? "trade" : entryable.kind
+    def add_entry(grouped_data, transaction)
+      category, entry, kind = transaction.category, transaction.entry, transaction.kind
       type = if kind.in?(%w[transfer_to_excluded transfer_from_excluded])
         "transfer"
-      elsif (!is_trade && kind == "loan_payment") || entry.amount > 0
+      elsif kind == "loan_payment" || entry.amount > 0
         "expense"
       else
         "income"
       end
       converted_amount = family_amount(entry)
-      converted_amount = entryable.personal_expense_amount(converted_amount) if @adjust_shared_expenses && !is_trade && type == "expense"
-      record = { entry: entry, amount: converted_amount, merchant: is_trade ? nil : entryable.merchant, show_merchant: !is_trade,
-        transaction: (entryable unless is_trade), category: category }
+      converted_amount = transaction.personal_expense_amount(converted_amount) if @adjust_shared_expenses && type == "expense"
+      record = { entry: entry, amount: converted_amount, merchant: transaction.merchant, transaction: transaction, category: category }
 
       if kind.in?(%w[transfer_to_excluded transfer_from_excluded])
-        transfer = entryable.transfer
+        transfer = transaction.transfer
         if transfer && transfer.outflow_transaction && transfer.inflow_transaction
           outflow_acc = transfer.outflow_transaction.entry.account
           inflow_acc = transfer.inflow_transaction.entry.account
@@ -212,15 +203,9 @@ class Reports::TransactionsBreakdown
           grouped_data[parent_key] ||= category_group(:transfer_fallback, fallback.name, fallback.color, fallback.lucide_icon, type)
         end
       elsif category.nil?
-        if is_trade
-          parent_key = [ :other_investments, type ]
-          other = Category.other_investments
-          grouped_data[parent_key] ||= category_group(:other_investments, other.name, other.color, other.lucide_icon, type, filter_value: other.name)
-        else
-          parent_key = [ :uncategorized, type ]
-          none = Category.uncategorized
-          grouped_data[parent_key] ||= category_group(:uncategorized, none.name, none.color, none.lucide_icon, type, filter_value: none.filter_value)
-        end
+        parent_key = [ :uncategorized, type ]
+        none = Category.uncategorized
+        grouped_data[parent_key] ||= category_group(:uncategorized, none.name, none.color, none.lucide_icon, type, filter_value: none.filter_value)
       elsif category.parent_id.present?
         parent = category.parent
         parent_key = [ parent.id, type ]
@@ -229,7 +214,6 @@ class Reports::TransactionsBreakdown
         subcategory = grouped_data[parent_key][:subcategories][category.id] ||= subcategory_group(category)
         subcategory[:count] += 1
         subcategory[:total] += converted_amount
-        subcategory[:has_transactions] = true unless is_trade
         subcategory[:entries] << record
       else
         parent_key = [ category.id, type ]
@@ -239,24 +223,23 @@ class Reports::TransactionsBreakdown
       grouped_data[parent_key][:records] << record
       grouped_data[parent_key][:count] += 1
       grouped_data[parent_key][:total] += converted_amount
-      grouped_data[parent_key][:has_transactions] = true unless is_trade
     end
 
     def category_group(id, name, color, icon, type, filter_value: name, color_class: nil)
       { category_id: id, category_name: name, category_filter_value: filter_value, category_color: color, category_icon: icon,
-        type: type, color_class: color_class, total: 0, count: 0, has_transactions: false, subcategories: {}, records: [] }
+        type: type, color_class: color_class, total: 0, count: 0, subcategories: {}, records: [] }
     end
 
     def subcategory_group(category)
       { category_id: category.id, category_name: category.name, category_filter_value: category.filter_value,
         category_color: category.color || Category::UNCATEGORIZED_COLOR, category_icon: category.lucide_icon,
-        total: 0, count: 0, has_transactions: false, entries: [] }
+        total: 0, count: 0, entries: [] }
     end
 
+    # At the rate of the movement's date, like the activity totals; a missing
+    # rate fails the report instead of counting foreign money one to one.
     def family_amount(entry)
-      Money.new(entry.amount.abs, entry.currency).exchange_to(@family.currency).amount
-    rescue Money::ConversionError
-      entry.amount.abs
+      Money.new(entry.amount.abs, entry.currency).exchange_to(@family.currency, date: entry.date).amount
     end
 
     def exclude_tax_advantaged_accounts(scope)
@@ -264,15 +247,12 @@ class Reports::TransactionsBreakdown
       ids.blank? ? scope : scope.where.not(accounts: { id: ids })
     end
 
-    # Entry filters are shared; only transactions have stored custom categories.
     def apply_entry_filters(scope)
-      account_ids = @user&.finance_accounts&.pluck(:id) || []
+      account_ids = @user&.personal_finance_accounts&.pluck(:id) || []
       account_ids &= @accounts.pluck(:id) if @accounts
       scope = scope.where(entries: { account_id: account_ids })
 
       if @filters[:filter_category_id].present?
-        return scope.none if scope.klass == Trade
-
         category_id = @filters[:filter_category_id]
         # Scope to family's categories to prevent cross-family data access
         subcategory_ids = @family.categories.where(parent_id: category_id).pluck(:id)

@@ -5,6 +5,14 @@ import type { ThemeChoice } from './theme';
 
 // ── Types ──────────────────────────────────────────────────────
 
+export interface Profile {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  locale: string | null;
+  role: string;
+}
+
 export interface FullPreferences {
   show_sidebar: boolean;
   default_period: string;
@@ -290,6 +298,14 @@ export function withCurrent<T extends { value: string; label: string }>(options:
 @Injectable({ providedIn: 'root' })
 export class SettingsApi {
   private readonly api = inject(Api);
+
+  profile(): Promise<Profile> {
+    return this.api.action('get_profile');
+  }
+
+  updateProfile(changes: Partial<Pick<Profile, 'first_name' | 'last_name' | 'locale'>>): Promise<Profile> {
+    return this.api.write('update_profile', changes);
+  }
 
   preferences(): Promise<FullPreferences> {
     return this.api.cachedAction('get_preferences');
