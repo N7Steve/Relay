@@ -539,6 +539,10 @@ components:
         subtype_label:
           type: string
           description: Localized short subtype label
+        managed_portfolio:
+          type: boolean
+          description: 'Roboadvisor or managed fund: takes value updates, contributions
+            and withdrawals, not transactions'
         owner:
           type: object
           nullable: true

@@ -35,6 +35,7 @@ import { TransactionDrawer } from './transaction-drawer';
 import type { DrawerResult } from './transaction-drawer-model';
 import { TransactionFiltersBar } from './transaction-filters';
 import { Session } from '../core/session';
+import { PortfolioValueDialog } from '../pages/investments/value-dialog';
 
 const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -54,7 +55,7 @@ const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'nume
     .feed-notice { margin-bottom: 12px; }
     @media (max-width: 560px) { .feed-action-label { display: none; } }
   `,
-  imports: [BulkBar, Icon, CategoryPicker, CategoryPill, TagPill, TransactionAvatar, TransactionDrawer, TransactionFiltersBar],
+  imports: [BulkBar, Icon, CategoryPicker, CategoryPill, PortfolioValueDialog, TagPill, TransactionAvatar, TransactionDrawer, TransactionFiltersBar],
   template: `
     <section class="card feed">
       <header class="feed-header">
@@ -65,9 +66,28 @@ const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'nume
             <relay-icon [name]="exporting() !== null ? 'loader-circle' : 'download'" [class.spin]="exporting() !== null" />
             <span class="feed-action-label">{{ exporting() ?? 'Exportar' }}</span>
           </button>
-          <button type="button" class="button button--secondary" (click)="editing.set('new')">
-            <relay-icon name="plus" />Nueva
-          </button>
+          @if (portfolio()) {
+            @if (portfolioWritable()) {
+              <!-- A managed portfolio takes its value, contributions and withdrawals, never hand-made movements (classic's activity menu). -->
+              <div class="popover-anchor">
+                <button type="button" class="button button--secondary" [attr.aria-expanded]="portfolioMenu()" (click)="portfolioMenu.set(!portfolioMenu())">
+                  <relay-icon name="plus" />Nueva
+                </button>
+                @if (portfolioMenu()) {
+                  <div class="popover popover--menu popover--right" role="menu" animate.leave="motion-pop-out">
+                    <button type="button" role="menuitem" (click)="openPortfolio('value')"><relay-icon name="chart-line" />Actualizar valor</button>
+                    <button type="button" role="menuitem" (click)="openPortfolio('contribute')"><relay-icon name="arrow-down-left" />Aportación</button>
+                    <button type="button" role="menuitem" (click)="openPortfolio('withdraw')"><relay-icon name="arrow-up-right" />Retirada</button>
+                  </div>
+                  <div class="menu-scrim" (click)="portfolioMenu.set(false)"></div>
+                }
+              </div>
+            }
+          } @else {
+            <button type="button" class="button button--secondary" (click)="editing.set('new')">
+              <relay-icon name="plus" />Nueva
+            </button>
+          }
         </div>
       </header>
 
@@ -206,6 +226,18 @@ const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'nume
         (closed)="editing.set(null)"
       />
     }
+
+    @if (portfolioAction() === 'value' && portfolioAccount(); as account) {
+      <relay-portfolio-value-dialog [accountId]="account.id" [name]="account.name" [currency]="account.currency" [current]="account.balance_cents"
+        (saved)="afterPortfolio('Valor actualizado. Relay ha recalculado la rentabilidad.')" (closed)="portfolioAction.set(null)" />
+    }
+    @if ((portfolioAction() === 'contribute' || portfolioAction() === 'withdraw') && portfolioAccount(); as account) {
+      <relay-transaction-drawer [transaction]="null" initialMode="transfer"
+        [defaultAccountId]="portfolioAction() === 'withdraw' ? account.id : fundingAccountId()"
+        [defaultDestinationId]="portfolioAction() === 'contribute' ? account.id : fundingAccountId()"
+        (changed)="afterPortfolio(portfolioAction() === 'contribute' ? 'Aportación registrada.' : 'Retirada registrada.')"
+        (closed)="portfolioAction.set(null)" />
+    }
   `,
 })
 export class TransactionList {
@@ -217,6 +249,20 @@ export class TransactionList {
   /** Limit the list to one account (account page). */
   readonly accountId = input<string | undefined>();
   readonly title = input<string | undefined>();
+  /** The account is a managed portfolio (roboadvisor): «Nueva» offers its value, contributions and withdrawals. */
+  readonly portfolio = input(false);
+  protected readonly portfolioMenu = signal(false);
+  protected readonly portfolioAction = signal<'value' | 'contribute' | 'withdraw' | null>(null);
+  protected readonly portfolioAccount = computed(() => this.finance.allAccounts().find((account) => account.id === this.accountId()));
+  /** As classic: owners and full-control users update a managed portfolio. */
+  protected readonly portfolioWritable = computed(() => !!this.portfolioAccount()?.capabilities.write);
+  /** Where a contribution comes from and a withdrawal goes: the first current account the user may write to. */
+  protected readonly fundingAccountId = computed(
+    () =>
+      this.finance
+        .allAccounts()
+        .find((account) => account.account_type === 'depository' && !account.household && account.capabilities.write && account.status !== 'disabled')?.id,
+  );
   /** Transactions page: the filters live in the URL (`?merchant=…&from=…`), so links can open a filtered list. */
   readonly syncUrl = input(false);
 
@@ -503,6 +549,20 @@ export class TransactionList {
     } catch {
       /* the day headers simply show no balance; the next page retries the range */
     }
+  }
+
+  protected openPortfolio(action: 'value' | 'contribute' | 'withdraw'): void {
+    this.portfolioMenu.set(false);
+    this.portfolioAction.set(action);
+  }
+
+  protected afterPortfolio(message: string): void {
+    this.portfolioAction.set(null);
+    this.showNotice(message);
+    this.reload();
+    // The account page's chart and return follow the revision.
+    this.tx.revision.update((value) => value + 1);
+    void this.finance.refresh();
   }
 
   protected onChanged(result: DrawerResult): void {

@@ -14,6 +14,7 @@ import app.relay.android.data.householdSetup
 import app.relay.android.data.transactionOptions
 import app.relay.android.data.createTransfer
 import app.relay.android.data.updateTransfer
+import app.relay.android.data.updatePortfolioValue
 import app.relay.android.data.SessionExpiredException
 import app.relay.android.data.Transaction
 import app.relay.android.data.value
@@ -291,6 +292,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 throw error
             } catch (error: Throwable) {
                 noticeState.value = "No se pudo actualizar el perfil: ${describe(error)}"
+            }
+        }
+    }
+
+    /**
+     * «Actualizar valor» of a managed portfolio: records its total value on [date] (Relay books the difference as its
+     * return). [onDone] closes the dialog; [onError] keeps it open with the reason.
+     */
+    fun updatePortfolioValue(accountId: String, amount: java.math.BigDecimal, date: java.time.LocalDate, idempotencyKey: String,
+                             onDone: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                repository.updatePortfolioValue(accountId, amount, date, idempotencyKey)
+                onDone()
+                noticeState.value = "Valor actualizado. Relay ha recalculado la rentabilidad."
+                movements.reloadIfOpen()
+                accountMovements.reloadIfOpen()
+                reports.invalidate()
+                refreshSummary()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                onError(describe(error))
             }
         }
     }

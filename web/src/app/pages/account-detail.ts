@@ -312,7 +312,7 @@ const CHART_TITLES: Record<string, string> = {
           <relay-loan-detail [id]="current.id" [embedded]="true" />
         }
         @default {
-          <relay-transaction-list [accountId]="current.id" />
+          <relay-transaction-list [accountId]="current.id" [portfolio]="portfolio()" />
         }
       }
 

@@ -159,6 +159,8 @@ class Api::DailyOperations
 
   def create_transaction(args)
     record = account(args.fetch("account_id"), :write)
+    # As classic's transaction form: a managed portfolio takes value updates and transfers only.
+    invalid!("Managed portfolios take value updates, contributions and withdrawals, not transactions") if record.managed_portfolio?
     attributes = transaction_attributes(args)
     attributes[:currency] ||= record.currency
     entry = record.entries.create!(attributes.merge(entryable: Transaction.new(transaction_fields(args))))

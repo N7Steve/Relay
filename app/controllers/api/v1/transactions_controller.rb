@@ -107,6 +107,11 @@ class Api::V1::TransactionsController < Api::V1::BaseController
     end
 
     account = family.accounts.writable_by(current_resource_owner).find(account_id_param)
+    if account.managed_portfolio?
+      message = "Managed portfolios take value updates, contributions and withdrawals, not transactions"
+      render json: { error: "validation_failed", message: message, errors: [ message ] }, status: :unprocessable_entity
+      return
+    end
     validate_transaction_input!
     return if performed?
 

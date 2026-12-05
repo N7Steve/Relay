@@ -139,7 +139,10 @@ enum class Tab(val label: String, val icon: ImageVector) {
                             // «Movimientos»: the loan's account, which is often where the loan was opened from.
                             onAccount = { id -> accountId = id; loanId = null })
                         account != null && key == account.id -> AccountScreen(account, vm.accountMovements, onBack = { accountId = null },
-                            onTransaction = { detail = it }, onLoan = { loanId = account.id }.takeIf { account.accountType == "loan" })
+                            onTransaction = { detail = it }, onLoan = { loanId = account.id }.takeIf { account.accountType == "loan" },
+                            onUpdateValue = if (account.managedPortfolio && account.writable) {
+                                { amount, date, key, done, fail -> vm.updatePortfolioValue(account.id, amount, date, key, done, fail) }
+                            } else null)
                         key == Tab.Movements.name -> MovementsScreen(vm.movements, session.summary?.accounts, session.preferences.defaultAccountId,
                             onDefault = vm::setDefaultAccount) { detail = it }
                         key == Tab.Reports.name -> ReportsScreen(vm, session) { detail = it }

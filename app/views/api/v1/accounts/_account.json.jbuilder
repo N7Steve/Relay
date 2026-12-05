@@ -14,6 +14,8 @@ json.classification account.classification
 json.account_type account.accountable_type&.underscore
 json.subtype account.subtype
 json.subtype_label account.short_subtype_label
+# Roboadvisors and managed funds: their value is declared, they take no hand-made transactions.
+json.managed_portfolio account.managed_portfolio?
 json.status account.status
 json.archived account.archived
 # Shared household account (members split its expenses; see get_household_report).

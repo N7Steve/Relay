@@ -53,6 +53,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.text.input.KeyboardType
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.util.UUID
 import app.relay.android.data.Account
 import app.relay.android.data.Transaction
 import app.relay.android.data.formatMoney
@@ -170,8 +179,10 @@ import app.relay.android.data.formatMoney
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun AccountScreen(account: Account, feed: Feed, onBack: () -> Unit, onTransaction: (Transaction) -> Unit, onLoan: (() -> Unit)? = null) {
+@Composable fun AccountScreen(account: Account, feed: Feed, onBack: () -> Unit, onTransaction: (Transaction) -> Unit, onLoan: (() -> Unit)? = null,
+                              onUpdateValue: PortfolioValueSaver? = null) {
     val state by feed.state.collectAsStateWithLifecycle()
+    var updatingValue by remember(account.id) { mutableStateOf(false) }
     val list = rememberLazyListState()
     LaunchedEffect(account.id) { feed.open(account.id) }
     ScrollTopOnReplace(list, feed)
@@ -216,6 +227,16 @@ import app.relay.android.data.formatMoney
                                 Text(account.currency, style = MaterialTheme.typography.labelMedium, color = tone)
                                 if (state.totalCount > 0) Text("· ${state.totalCount} movimientos", style = MaterialTheme.typography.labelMedium, color = tone)
                             }
+                            // A managed portfolio's value is declared, as in Relay web: Relay books the difference as its return.
+                            if (onUpdateValue != null) {
+                                Spacer(Modifier.height(14.dp))
+                                Button(onClick = { updatingValue = true }, modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Relay.violet, contentColor = Color.White)) {
+                                    Icon(Icons.Outlined.ShowChart, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Actualizar valor")
+                                }
+                            }
                         }
                     }
                 }
@@ -224,4 +245,53 @@ import app.relay.android.data.formatMoney
             feedFooter(state, feed::retry, "Sin movimientos", "Esta cuenta todavía no tiene movimientos.")
         }
     }
+    if (updatingValue && onUpdateValue != null) PortfolioValueDialog(account, onUpdateValue) { updatingValue = false }
+}
+
+/** Saves a managed portfolio's value: amount, date, idempotency key, then success and failure callbacks. */
+typealias PortfolioValueSaver = (BigDecimal, LocalDate, String, () -> Unit, (String) -> Unit) -> Unit
+
+/** «Actualizar valor»: the portfolio's total value on a date (update_managed_portfolio_value), as Relay web's dialog. */
+@Composable private fun PortfolioValueDialog(account: Account, onSave: PortfolioValueSaver, onDismiss: () -> Unit) {
+    val key = remember { UUID.randomUUID().toString() }
+    var amount by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val parsed = parseAmount(amount)
+    val day = runCatching { LocalDate.parse(date) }.getOrNull()
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Actualizar valor") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Escribe el valor total que muestra tu roboadvisor. Relay anota la diferencia como rentabilidad; las aportaciones y retiradas no cuentan.",
+                    style = MaterialTheme.typography.bodySmall, color = Relay.muted)
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it; error = null },
+                    label = { Text("Valor total (${account.currency})") },
+                    placeholder = { Text("0,00") },
+                    singleLine = true,
+                    enabled = !saving,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LoanDateField("Fecha", date, { date = it; error = null }, enabled = !saving)
+                if (day != null && day.isAfter(LocalDate.now())) Text("La fecha no puede ser futura.", style = MaterialTheme.typography.labelSmall, color = Relay.danger)
+                error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Relay.danger) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving && parsed != null && day != null && !day.isAfter(LocalDate.now()),
+                onClick = {
+                    saving = true
+                    onSave(parsed!!, day!!, key, { saving = false; onDismiss() }, { message -> saving = false; error = message })
+                },
+            ) { Text(if (saving) "Guardando…" else "Guardar valor", color = Relay.violet) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancelar") } },
+        containerColor = Relay.surface,
+    )
 }

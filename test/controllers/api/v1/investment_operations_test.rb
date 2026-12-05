@@ -141,6 +141,21 @@ class Api::V1::InvestmentOperationsTest < ActionDispatch::IntegrationTest
     assert_equal 100.to_d, Investment::RoboadvisorPerformance.new(row.reload).total_profit_loss
   end
 
+  test "managed portfolios take no hand-made transactions and say so in their account" do
+    row = @user.family.accounts.create!(name: "Managed only", balance: 0, currency: "USD", owner: @user, accountable: Investment.new(subtype: "roboadvisor"))
+
+    assert_no_difference("Entry.count") do
+      invoke("create_transaction", account_id: row.id, name: "Manual", date: Date.current.iso8601, amount: "10", idempotency_key: "managed-tx")
+    end
+    assert_response :unprocessable_entity
+
+    get "/api/v1/accounts", params: { per_page: 100 }, headers: { "X-Api-Key" => @key.display_key }
+    assert_response :success
+    accounts = response.parsed_body["accounts"].index_by { |account| account["id"] }
+    assert_equal true, accounts.fetch(row.id)["managed_portfolio"]
+    assert_equal false, accounts.fetch(@account.id)["managed_portfolio"]
+  end
+
   test "managed portfolio performance reports value capital and return for a window" do
     row = @user.family.accounts.create!(name: "Managed performance", balance: 1146, currency: "USD", owner: @user, accountable: Investment.new(subtype: "roboadvisor"))
     opening = Date.new(2026, 7, 31)

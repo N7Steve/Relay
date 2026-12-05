@@ -402,6 +402,20 @@ class Api::V1::TransactionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @account.id, response_data["account"]["id"]
   end
 
+  test "should not create a transaction in a managed portfolio" do
+    portfolio = @family.accounts.create!(name: "Robo REST", balance: 0, currency: "USD", owner: @user,
+      accountable: Investment.new(subtype: "roboadvisor"))
+
+    assert_no_difference("Entry.count") do
+      post api_v1_transactions_url,
+           params: { transaction: { account_id: portfolio.id, name: "Manual", amount: 10, date: Date.current, currency: "USD", nature: "expense" } },
+           headers: api_headers(@api_key)
+    end
+
+    assert_response :unprocessable_entity
+    assert_equal "validation_failed", JSON.parse(response.body)["error"]
+  end
+
   test "should create transaction with external idempotency key" do
     transaction_params = {
       transaction: {

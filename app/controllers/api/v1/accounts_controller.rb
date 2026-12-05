@@ -12,7 +12,7 @@ class Api::V1::AccountsController < Api::V1::BaseController
     scope = boolean_param(:family_managed) ? family_managed_scope : accounts_scope
 
     @pagy, @accounts = pagy(
-      scope.alphabetically.includes(:household_members, :account_shares, :owner),
+      scope.alphabetically.includes(:accountable, :household_members, :account_shares, :owner),
       page: safe_page_param,
       limit: @per_page
     )

@@ -291,6 +291,7 @@ RSpec.configure do |config|
               shared: { type: :boolean, description: 'Shared with other family members' },
               excluded_from_net_worth: { type: :boolean, description: 'Left out of net worth and sidebar group totals (for example a mortgage)' },
               subtype_label: { type: :string, description: 'Localized short subtype label' },
+              managed_portfolio: { type: :boolean, description: 'Roboadvisor or managed fund: takes value updates, contributions and withdrawals, not transactions' },
               owner: {
                 type: :object, nullable: true,
                 properties: { id: { type: :string, format: :uuid }, name: { type: :string } }

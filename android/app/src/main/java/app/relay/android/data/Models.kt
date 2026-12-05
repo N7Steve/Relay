@@ -295,6 +295,8 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     /** Shared household account (members split its expenses). */
     val household: Boolean = false,
     val shared: Boolean = false,
+    /** Roboadvisor or managed fund: its value is declared («Actualizar valor»), never built from hand-made movements. */
+    @SerialName("managed_portfolio") val managedPortfolio: Boolean = false,
     /** Part of the balance in the user's net worth: their weight in a household account, 1 otherwise. */
     @SerialName("finance_share") val financeShare: Double = 1.0,
     /** Debts kept in the finances but out of net worth, such as a mortgage. */

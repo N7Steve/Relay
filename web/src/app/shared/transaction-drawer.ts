@@ -212,7 +212,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                 <label class="form-field">
                   <span class="form-field__label">Cuenta</span>
                   <select class="form-field__input" name="account" [ngModel]="accountId()" (ngModelChange)="accountId.set($event)">
-                    @for (account of writableAccounts(); track account.id) {
+                    @for (account of entryAccounts(); track account.id) {
                       <option [value]="account.id">{{ account.name }}</option>
                     }
                   </select>
@@ -776,6 +776,8 @@ export class TransactionDrawer {
   protected readonly writableAccounts = computed(() =>
     this.finance.allAccounts().filter((account) => account.capabilities.write && account.status !== 'disabled'),
   );
+  /** Accounts an expense or income may go to: managed portfolios only take their value and transfers (classic). */
+  protected readonly entryAccounts = computed(() => this.writableAccounts().filter((account) => !account.managed_portfolio));
   protected readonly currency = computed(
     () =>
       this.current()?.currency ??
@@ -829,7 +831,7 @@ export class TransactionDrawer {
       untracked(() => this.reset(transaction));
     });
     effect(() => {
-      const accounts = this.writableAccounts();
+      const accounts = untracked(this.initialMode) === 'transfer' ? this.writableAccounts() : this.entryAccounts();
       if (this.transaction() || untracked(this.accountId) || !accounts.length) return;
       const preferred = this.defaultAccountId();
       this.accountId.set(accounts.some((account) => account.id === preferred) ? preferred! : accounts[0].id);
@@ -949,7 +951,11 @@ export class TransactionDrawer {
 
   protected setMode(mode: 'expense' | 'income' | 'transfer'): void {
     this.newMode.set(mode);
-    if (mode !== 'transfer') this.nature.set(mode);
+    if (mode !== 'transfer') {
+      this.nature.set(mode);
+      const entries = this.entryAccounts();
+      if (!entries.some((account) => account.id === this.accountId())) this.accountId.set(entries[0]?.id ?? '');
+    }
     if (mode === 'transfer' && !this.destinationAccounts().some((account) => account.id === this.destinationId())) {
       this.destinationId.set(this.destinationAccounts()[0]?.id ?? '');
     }

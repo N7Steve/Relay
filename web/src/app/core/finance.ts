@@ -37,6 +37,8 @@ export interface Account {
   institution_name: string | null;
   logo_url: string | null;
   capabilities: { read: boolean; annotate: boolean; write: boolean };
+  /** Roboadvisor or managed fund: takes its value, contributions and withdrawals, never hand-made movements. */
+  managed_portfolio?: boolean;
   /** Shared household account (members split its expenses). */
   household?: boolean;
   /** Shared with other family members. */
