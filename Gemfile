@@ -37,7 +37,9 @@ gem "sidekiq-cron"
 gem "sidekiq-unique-jobs"
 
 # Active Storage
-gem "image_processing", ">= 1.2"
+gem "image_processing", ">= 2.0.3"
+# image_processing 2 no longer depends on a backend; Active Storage variants use libvips.
+gem "ruby-vips"
 
 # Other
 gem "ostruct"
