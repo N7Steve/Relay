@@ -257,7 +257,7 @@ fun movementLabel(transaction: Transaction): String =
 fun lockHint(transaction: Transaction): String? = when (transaction.lockedBy) {
     "loan_contract" -> if (transaction.type == MovementType.Interest) "Intereses que calcula el préstamo: solo admiten notas y etiquetas."
         else "Movimiento del contrato del préstamo: lo gestiona el préstamo y solo admite notas y etiquetas."
-    "scheduled" -> "Confirmado desde la Agenda: el nombre, el importe y la fecha son los del pago programado. Se deshace desde la Agenda."
+    "scheduled" -> "Confirmado desde la Agenda: el nombre y la fecha son los del pago programado. Solo el importe se puede corregir aquí; se deshace desde la Agenda."
     "household_contribution" -> "Aportación al hogar: Relay le pone el nombre y no lleva categoría."
     else -> null
 }

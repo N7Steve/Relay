@@ -1,7 +1,7 @@
 require "test_helper"
 
-# A movement confirmed from Agenda keeps its name, date and amount, whatever
-# path the change comes from.
+# A movement confirmed from Agenda keeps its name and date, whatever path the
+# change comes from; only its amount can be corrected.
 class Entry::AgendaGuardTest < ActiveSupport::TestCase
   include StructuredLoanTestHelper
   include EntriesTestHelper
@@ -14,14 +14,26 @@ class Entry::AgendaGuardTest < ActiveSupport::TestCase
     @entry = confirmed_expense(@account, name: "Gimnasio", amount: 40)
   end
 
-  test "name, date and amount are closed; notes, category and exclusion stay open" do
-    { name: "Otro", date: Date.current - 3, amount: 99, currency: "EUR" }.each do |field, value|
+  test "name, date and currency are closed; amount, notes, category and exclusion stay open" do
+    { name: "Otro", date: Date.current - 3, currency: "EUR" }.each do |field, value|
       assert_not @entry.reload.update(field => value), "#{field} must be closed"
       assert @entry.errors.added?(:base, :scheduled_payment_locked)
     end
 
     assert @entry.reload.update(notes: "Mensual", excluded: true)
     assert @entry.transaction.update(category: categories(:food_and_drink))
+  end
+
+  test "its amount is that occurrence's exception: the series keeps its own" do
+    occurrence = @entry.scheduled_payment_entry
+    series = occurrence.scheduled_payment
+
+    assert @entry.update(amount: 55)
+
+    assert_equal BigDecimal("55"), @entry.reload.amount
+    assert_equal BigDecimal("40"), series.reload.amount
+    series.sync_confirmed_entries!
+    assert_equal [ "Gimnasio", BigDecimal("55") ], [ @entry.reload.name, @entry.amount ]
   end
 
   test "ordinary movements stay open" do

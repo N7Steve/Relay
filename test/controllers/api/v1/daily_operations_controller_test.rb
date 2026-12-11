@@ -238,6 +238,24 @@ class Api::V1::DailyOperationsControllerTest < ActionDispatch::IntegrationTest
     assert response.parsed_body.fetch("data").all? { |account| account.key?("logo_url") }
   end
 
+  test "an Agenda transfer takes an amount correction on both legs but keeps its name" do
+    target = accounts(:credit_card)
+    series = ScheduledPayment.create!(family: @user.family, account: @account, target_account: target, payment_type: "transfer", title: "Tarjeta",
+      amount: 20, currency: @account.currency, frequency: "monthly", start_date: Date.current, next_run_date: Date.current)
+    occurrence = series.scheduled_payment_entries.create!(scheduled_date: Date.current)
+    occurrence.confirm!
+    transfer = occurrence.reload.entry.transaction.transfer
+
+    invoke("update_transfer", transfer_id: transfer.id, name: "Otro", idempotency_key: "agenda-rename")
+    assert_response :forbidden
+
+    invoke("update_transfer", transfer_id: transfer.id, amount: "27.5", idempotency_key: "agenda-amount")
+    assert_response :success, response.body
+    assert_equal [ BigDecimal("27.5"), BigDecimal("-27.5") ], [ occurrence.entry.reload.amount, occurrence.transfer_entry.reload.amount ]
+    assert_equal "Tarjeta", occurrence.entry.name
+    assert_equal BigDecimal("20"), series.reload.amount
+  end
+
   test "transfer matching editing rejecting and boundary nature use native models" do
     target = accounts(:credit_card)
     outflow = @account.entries.create!(name: "Out", amount: "15.00", currency: "USD", date: Date.current, entryable: Transaction.new)

@@ -95,7 +95,7 @@ class Transaction::EditPolicyTest < ActiveSupport::TestCase
     end
   end
 
-  test "a movement Agenda confirmed keeps its name, date and amount and is undone from Agenda" do
+  test "a movement Agenda confirmed keeps its name and date, takes an amount correction and is undone from Agenda" do
     account = @family.accounts.create!(name: "Diario", owner: @user, balance: 1_000, currency: "EUR", accountable: Depository.new)
     series = ScheduledPayment.create!(family: @family, account: account, payment_type: "expense", title: "Gimnasio", amount: 30,
       currency: "EUR", frequency: "monthly", start_date: Date.current, next_run_date: Date.current)
@@ -106,10 +106,29 @@ class Transaction::EditPolicyTest < ActiveSupport::TestCase
     policy = policy_for(transaction)
     assert_equal "scheduled", policy.locked_by
     assert_not_includes policy.editable_fields, "name"
-    assert_not_includes policy.editable_fields, "amount"
+    assert_not_includes policy.editable_fields, "date"
+    assert_includes policy.editable_fields, "amount"
     assert_includes policy.editable_fields, "category_id"
     assert_not policy.deletable?
+    assert_nothing_raised { policy.authorize_change!(%w[amount nature]) }
     assert_raises(Api::Access::Forbidden) { policy.authorize_change!(%w[date]) }
+    assert_raises(Api::Access::Forbidden) { policy.authorize_change!(%w[currency]) }
+  end
+
+  test "a transfer Agenda confirmed accepts an amount correction on both legs, nothing else financial" do
+    checking = @family.accounts.create!(name: "Diario", owner: @user, balance: 1_000, currency: "EUR", accountable: Depository.new)
+    savings = @family.accounts.create!(name: "Ahorro", owner: @user, balance: 0, currency: "EUR", accountable: Depository.new)
+    series = ScheduledPayment.create!(family: @family, account: checking, target_account: savings, payment_type: "transfer", title: "Ahorro mensual",
+      amount: 100, currency: "EUR", frequency: "monthly", start_date: Date.current, next_run_date: Date.current)
+    occurrence = series.scheduled_payment_entries.create!(scheduled_date: Date.current)
+    occurrence.confirm!
+    transaction = occurrence.reload.entry.transaction
+
+    policy = policy_for(transaction)
+    assert_equal "scheduled", policy.locked_by
+    assert_nothing_raised { policy.authorize_transfer_change!(%w[transfer_id amount notes]) }
+    assert_raises(Api::Access::Forbidden) { policy.authorize_transfer_change!(%w[transfer_id name]) }
+    assert_raises(Api::Access::Forbidden) { policy.authorize_transfer_change!(%w[transfer_id status]) }
   end
 
   test "a household contribution keeps the name Relay gives it, on both legs" do

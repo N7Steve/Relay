@@ -231,7 +231,7 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
                   [(ngModel)]="name" (change)="commit('name')" />
               </label>
             }
-            @if (transaction() && can('amount') && !transfer()) {
+            @if (transaction() && can('amount') && !transfer() && transaction()!.locked_by !== 'scheduled') {
               <div class="txd-nature" role="radiogroup" aria-label="Tipo">
                 <button type="button" role="radio" class="txd-nature-option txd-nature-option--expense" [class.active]="nature() === 'expense'"
                   [attr.aria-checked]="nature() === 'expense'" (click)="setNature('expense')">
@@ -811,13 +811,14 @@ export class TransactionDrawer {
 
   /**
    * The amount of a done transfer changes on both legs (update_transfer): between two accounts the user
-   * may write to, in one currency, unless a loan's contract, Agenda or a portfolio operation manages it.
+   * may write to, in one currency, unless a loan's contract or a portfolio operation manages it (an Agenda movement keeps
+   * its amount editable: it is that occurrence's exception).
    */
   protected readonly transferAmountEditable = computed(() => {
     const current = this.current();
     const route = this.transfer();
     if (!current || !route?.from || !route.to || route.received) return false;
-    if (current.native_operation || current.locked_by === 'loan_contract' || current.locked_by === 'scheduled') return false;
+    if (current.native_operation || current.locked_by === 'loan_contract') return false;
     const accounts = this.finance.allAccounts();
     return [route.from.id, route.to.id].every((id) => !!accounts.find((account) => account.id === id)?.capabilities.write);
   });
@@ -1090,7 +1091,7 @@ export class TransactionDrawer {
           ? 'Intereses que calcula el préstamo: solo admiten notas y etiquetas.'
           : 'Movimiento del contrato del préstamo: lo gestiona el préstamo y solo admite notas y etiquetas.';
       case 'scheduled':
-        return 'Confirmado desde la Agenda: el nombre, el importe y la fecha son los del pago programado. Se deshace desde la Agenda.';
+        return 'Confirmado desde la Agenda: el nombre y la fecha son los del pago programado. Solo el importe se puede corregir aquí; se deshace desde la Agenda.';
       case 'household_contribution':
         return 'Aportación al hogar: Relay le pone el nombre y no lleva categoría.';
       default:

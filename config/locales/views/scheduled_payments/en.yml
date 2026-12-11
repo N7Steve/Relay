@@ -8,7 +8,7 @@ en:
         invalid_household_contribution_source: Choose a confirmed transfer from the source account that funds this household
         household_contribution_not_recorded: The contribution could not be recorded for this household
   scheduled_payments:
-    movement_locked: "This movement was confirmed from Agenda: its schedule sets its name, date and amount. Change or undo it there."
+    movement_locked: "This movement was confirmed from Agenda: its schedule sets its name and date. Change or undo it there; only its amount can be corrected here."
     agenda:
       title: Agenda
       subtitle: Your payments, income and transfers in one place.

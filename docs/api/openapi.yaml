@@ -3276,7 +3276,8 @@ components:
           -
           description: 'Who keeps the rest closed: a contract-managed loan (its instalment,
             interest and prepayments, both legs), Agenda (a confirmed occurrence keeps
-            its name, date and amount) or Relay''s naming of a household contribution'
+            its name and date; only its amount can be corrected) or Relay''s naming of a
+            household contribution'
         household_contribution:
           type: boolean
           description: Whether the movement is part of a recorded household contribution,

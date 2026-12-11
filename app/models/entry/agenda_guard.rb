@@ -1,8 +1,9 @@
-# A movement confirmed from Agenda keeps the name, date, amount, currency and
-# account its series gave it, whatever path the change comes from: a rule, a
-# bulk edit, a classic form, a bank sync or a transfer edit. It is changed or
-# undone from its schedule (see Transaction::EditPolicy, which tells the API
-# clients the same).
+# A movement confirmed from Agenda keeps the name, date, currency and account
+# its series gave it, whatever path the change comes from: a rule, a bulk edit,
+# a classic form, a bank sync or a transfer edit. It is changed or undone from
+# its schedule (see Transaction::EditPolicy, which tells the API clients the
+# same). Its amount is the one exception: the user may correct what was really
+# charged on that one occurrence, and the series keeps its own amount.
 #
 # Allowed outside Agenda:
 #   * the name Relay itself gives household contributions and managed portfolio
@@ -13,7 +14,7 @@
 module Entry::AgendaGuard
   extend ActiveSupport::Concern
 
-  AGENDA_COLUMNS = %w[name date amount currency account_id].freeze
+  AGENDA_COLUMNS = %w[name date currency account_id].freeze
 
   included do
     attr_accessor :relay_naming

@@ -8,9 +8,9 @@
 #     (the paying account's side too). Notes and the user's own tags only;
 #     never deleted, renamed, re-dated, excluded or re-categorized. The loan
 #     writes them (Loan::ContractWrites); see Entry::LoanContractGuard.
-#   * scheduled -- a movement an Agenda series confirmed: its name, date and
-#     amount are the series', and it is undone from Agenda (retract), not
-#     deleted.
+#   * scheduled -- a movement an Agenda series confirmed: its name and date are
+#     the series', and it is undone from Agenda (retract), not deleted. Its
+#     amount may be corrected on that one occurrence; the series keeps its own.
 #   * household_contribution -- a contribution to a household account, both
 #     legs: Relay names it and it carries no category, merchant or sharing.
 #
@@ -23,7 +23,7 @@ class Transaction::EditPolicy
   OPTION_FIELDS = %w[excluded import_protected forecast_behavior].freeze
   CONTRACT_FIELDS = %w[notes tag_ids].freeze
   CLOSED_FIELDS = {
-    "scheduled" => %w[name date amount],
+    "scheduled" => %w[name date],
     "household_contribution" => %w[name category_id merchant_id shared_expense]
   }.freeze
 
@@ -143,7 +143,7 @@ class Transaction::EditPolicy
   def authorize_transfer_change!(fields)
     return unless locked?("loan_contract") || locked?("scheduled")
 
-    allowed = locked?("loan_contract") ? %w[notes tag_ids] : %w[notes tag_ids category_id]
+    allowed = locked?("loan_contract") ? %w[notes tag_ids] : %w[notes tag_ids category_id amount]
     closed = fields.map(&:to_s) - %w[transfer_id idempotency_key] - allowed
     raise Api::Access::Forbidden, "#{reason_message} (#{closed.sort.join(', ')})" if closed.any?
   end
@@ -155,7 +155,7 @@ class Transaction::EditPolicy
   def reason_message
     case locked_by
     when "loan_contract" then "This movement belongs to the loan's contract; only its notes and tags can change"
-    when "scheduled" then "This movement was confirmed from Agenda; change or retract it from its schedule"
+    when "scheduled" then "This movement was confirmed from Agenda; its name and date are its schedule's. Change or retract it from there"
     when "household_contribution" then "Relay names household contributions; their name and category cannot change"
     else "This movement cannot be changed"
     end
@@ -219,7 +219,8 @@ class Transaction::EditPolicy
         case field
         when "transaction_id", "idempotency_key", "user_modified" then nil
         when "description" then "name"
-        when "nature", "currency" then "amount"
+        when "nature" then "amount"
+        when "currency" then locked?("scheduled") ? "currency" : "amount"
         else field
         end
       end.uniq

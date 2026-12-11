@@ -156,7 +156,9 @@ prepayments and posted interest, and the REST and action writes
 with 403. Relay web and Android show interest with its own pill and avatar
 (`percent`, warning tone) and explain the lock in the movement's detail.
 Movements confirmed from any Agenda series are `locked_by: "scheduled"`: their
-name, date and amount are the series' and they are undone from Agenda.
+name and date are the series' and they are undone from Agenda; only their amount
+can be corrected on that occurrence (the series keeps its own, and `nature` and
+currency stay closed).
 [`Entry::AgendaGuard`](../../app/models/entry/agenda_guard.rb) enforces it in the
 model for every path (classic forms, bulk edits, transfers); rules skip them.
 A bank sync links such a movement (or a contract payment leg) without changing

@@ -8,7 +8,7 @@ es:
         invalid_household_contribution_source: Elige una transferencia confirmada desde la cuenta de origen que financie este hogar
         household_contribution_not_recorded: No se pudo registrar la aportación para este hogar
   scheduled_payments:
-    movement_locked: "Este movimiento se confirmó desde Agenda: su programación fija el nombre, la fecha y el importe. Cámbialo o deshazlo desde ahí."
+    movement_locked: "Este movimiento se confirmó desde Agenda: su programación fija el nombre y la fecha. Cámbialo o deshazlo desde ahí; aquí solo puedes corregir el importe."
     agenda:
       title: Agenda
       subtitle: Tus pagos, ingresos y transferencias, en un solo lugar.

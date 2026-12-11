@@ -243,11 +243,11 @@ internal enum class Picker { Category, Merchant, Tags }
 
 /**
  * A done transfer's amount changes on both legs (update_transfer), as in Relay web: between two accounts the user
- * may write to, in one currency, unless a loan's contract, Agenda or a portfolio operation manages it.
+ * may write to, in one currency, unless a loan's contract or a portfolio operation manages it.
  */
 internal fun transferAmountEditable(transaction: Transaction, accounts: List<Account>): Boolean {
     val other = transaction.transfer?.otherAccount ?: return false
-    if (transaction.nativeOperation != null || transaction.lockedBy == "loan_contract" || transaction.lockedBy == "scheduled") return false
+    if (transaction.nativeOperation != null || transaction.lockedBy == "loan_contract") return false
     val legs = listOf(transaction.account?.id, other.id).map { id -> accounts.find { it.id == id } }
     return legs.all { it != null && it.writable } && legs.mapNotNull { it?.currency }.distinct().size == 1
 }

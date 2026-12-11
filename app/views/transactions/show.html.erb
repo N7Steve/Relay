@@ -118,7 +118,12 @@
                   [[t("shared.transaction_tabs.expense"), "outflow"], [t("shared.transaction_tabs.income"), "inflow"]],
                   { label: t(".nature"), selected: @entry.amount.negative? ? "inflow" : "outflow" },
                   { data: { "auto-submit-form-target": "auto" }, disabled: @entry.linked? || @split_locked || @edit_locked } %>
-            <% amount_locked = @entry.linked? || @split_locked || @edit_locked %>
+            <%# An Agenda movement keeps its amount editable (that occurrence's exception), not its currency
+                nor its direction: the disabled nature select sends nothing, so its sign travels hidden. %>
+            <% if scheduled_payment_locked %>
+              <%= hidden_field_tag "entry[nature]", @entry.amount.negative? ? "inflow" : "outflow", id: nil %>
+            <% end %>
+            <% amount_locked = @entry.linked? || @split_locked || !can_edit_entry? || @entry.loan_contract_locked? %>
             <div class="grid grid-cols-2 gap-2">
               <%= f.money_field :amount, label: t(".amount"),
                     container_class: "min-w-0",
@@ -126,7 +131,7 @@
                     min: 0,
                     value: @entry.amount.abs,
                     disabled: amount_locked,
-                    disable_currency: amount_locked %>
+                    disable_currency: amount_locked || scheduled_payment_locked %>
               <%= f.date_field :date,
                     label: t(".date_label"),
                     max: Date.current,

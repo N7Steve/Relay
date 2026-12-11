@@ -55,7 +55,8 @@ class TransferFormTest {
         assertFalse(transferAmountEditable(transfer, listOf(account("a"), account("b", write = false))))
         assertFalse(transferAmountEditable(transfer, listOf(account("a"), account("b", currency = "USD"))))
         assertFalse(transferAmountEditable(transfer, listOf(account("a"))))
-        assertFalse(transferAmountEditable(transfer.copy(lockedBy = "scheduled"), listOf(account("a"), account("b"))))
+        assertTrue(transferAmountEditable(transfer.copy(lockedBy = "scheduled"), listOf(account("a"), account("b"))))
+        assertFalse(transferAmountEditable(transfer.copy(lockedBy = "loan_contract"), listOf(account("a"), account("b"))))
         assertFalse(transferAmountEditable(transfer.copy(transfer = null), listOf(account("a"), account("b"))))
     }
 }

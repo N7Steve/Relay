@@ -47,7 +47,7 @@ y `am.sure.mobile`).
   `Transaction::EditPolicy`), con el mismo criterio que el panel de la web: una
   transferencia no se categoriza desde aquí, la cuota y los intereses de la
   hipoteca solo admiten notas y etiquetas, un movimiento confirmado desde la
-  Agenda conserva nombre, importe y fecha, y una aportación al hogar conserva el
+  Agenda conserva nombre y fecha (solo admite corregir el importe), y una aportación al hogar conserva el
   nombre que le pone Relay. El detalle explica el motivo del bloqueo. Las
   opciones del hogar se guardan al momento: «Aportación al hogar» (y quién
   aporta; desmarcarla la descarta para siempre), «Ajuste del hogar» y «Reparto
