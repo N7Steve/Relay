@@ -169,6 +169,9 @@ const CHART_TITLES: Record<string, string> = {
                   <relay-icon name="file-up" />{{ type === 'TradeImport' ? 'Importar operaciones' : 'Importar movimientos' }}
                 </a>
               }
+              <a role="menuitem" routerLink="/settings" [queryParams]="{ section: 'bank_evidence', account_id: current.id }">
+                <relay-icon name="landmark" />Evidencia bancaria
+              </a>
               @if (owned() && details()?.linked) {
                 <button type="button" role="menuitem" (click)="menuOpen.set(false); confirming.set('unlink')"><relay-icon name="unlink" />Desvincular del banco</button>
               }

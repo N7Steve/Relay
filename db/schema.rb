@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_03_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -251,6 +251,84 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_120000) do
     t.index ["account_id", "date", "currency"], name: "index_account_balances_on_account_id_date_currency_unique", unique: true
     t.index ["account_id", "date"], name: "index_balances_on_account_id_and_date", order: { date: :desc }
     t.index ["account_id"], name: "index_balances_on_account_id"
+  end
+
+  create_table "bank_evidence_batches", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.decimal "balance_amount", precision: 19, scale: 4
+    t.date "balance_date"
+    t.string "channel", null: false
+    t.datetime "created_at", null: false
+    t.string "credential_label"
+    t.integer "differing_count", default: 0, null: false
+    t.integer "duplicate_count", default: 0, null: false
+    t.uuid "family_id", null: false
+    t.date "first_booked_on"
+    t.integer "inserted_count", default: 0, null: false
+    t.date "last_booked_on"
+    t.string "origin"
+    t.string "payload_sha256", null: false
+    t.date "period_end"
+    t.date "period_start"
+    t.integer "received_count", default: 0, null: false
+    t.uuid "source_id", null: false
+    t.uuid "submitted_by_id"
+    t.datetime "updated_at", null: false
+    t.index ["family_id"], name: "index_bank_evidence_batches_on_family_id"
+    t.index ["source_id", "created_at"], name: "index_bank_evidence_batches_on_source_id_and_created_at"
+    t.index ["source_id"], name: "index_bank_evidence_batches_on_source_id"
+    t.index ["submitted_by_id"], name: "index_bank_evidence_batches_on_submitted_by_id"
+    t.check_constraint "channel::text = ANY (ARRAY['web'::character varying::text, 'api'::character varying::text, 'mcp'::character varying::text, 'system'::character varying::text])", name: "bank_evidence_batches_channel"
+  end
+
+  create_table "bank_evidence_records", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.decimal "amount", precision: 19, scale: 4, null: false
+    t.decimal "balance_after", precision: 19, scale: 4
+    t.string "bank_reference"
+    t.string "bank_transaction_code"
+    t.uuid "batch_id", null: false
+    t.date "booked_on", null: false
+    t.string "content_digest", null: false
+    t.string "counterparty_account"
+    t.string "counterparty_name"
+    t.datetime "created_at", null: false
+    t.string "currency", null: false
+    t.text "description"
+    t.string "direction", null: false
+    t.decimal "exchange_rate", precision: 24, scale: 10
+    t.uuid "family_id", null: false
+    t.string "identity_key", null: false
+    t.string "merchant_category_code"
+    t.decimal "original_amount", precision: 19, scale: 4
+    t.string "original_currency"
+    t.text "raw_payload"
+    t.text "remittance_information"
+    t.uuid "source_id", null: false
+    t.datetime "updated_at", null: false
+    t.date "value_date"
+    t.index ["batch_id"], name: "index_bank_evidence_records_on_batch_id"
+    t.index ["family_id", "booked_on"], name: "index_bank_evidence_records_on_family_id_and_booked_on"
+    t.index ["source_id", "amount"], name: "index_bank_evidence_records_on_source_id_and_amount"
+    t.index ["source_id", "booked_on"], name: "index_bank_evidence_records_on_source_id_and_booked_on"
+    t.index ["source_id", "identity_key"], name: "index_bank_evidence_records_on_source_id_and_identity_key", unique: true
+    t.check_constraint "amount >= 0::numeric", name: "bank_evidence_records_amount_absolute"
+    t.check_constraint "direction::text = ANY (ARRAY['credit'::character varying::text, 'debit'::character varying::text])", name: "bank_evidence_records_direction"
+  end
+
+  create_table "bank_evidence_sources", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "account_id"
+    t.string "account_identifier"
+    t.boolean "archived", default: false, null: false
+    t.datetime "created_at", null: false
+    t.string "currency", null: false
+    t.uuid "family_id", null: false
+    t.string "institution_name"
+    t.datetime "last_ingested_at"
+    t.string "name", null: false
+    t.uuid "owner_id"
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_bank_evidence_sources_on_account_id", unique: true
+    t.index ["family_id"], name: "index_bank_evidence_sources_on_family_id"
+    t.index ["owner_id"], name: "index_bank_evidence_sources_on_owner_id"
   end
 
   create_table "budget_categories", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1671,6 +1749,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_120000) do
   add_foreign_key "api_keys", "users"
   add_foreign_key "api_operations", "users"
   add_foreign_key "balances", "accounts", on_delete: :cascade
+  add_foreign_key "bank_evidence_batches", "bank_evidence_sources", column: "source_id", on_delete: :cascade
+  add_foreign_key "bank_evidence_batches", "families", on_delete: :cascade
+  add_foreign_key "bank_evidence_batches", "users", column: "submitted_by_id", on_delete: :nullify
+  add_foreign_key "bank_evidence_records", "bank_evidence_batches", column: "batch_id", on_delete: :cascade
+  add_foreign_key "bank_evidence_records", "bank_evidence_sources", column: "source_id", on_delete: :cascade
+  add_foreign_key "bank_evidence_records", "families", on_delete: :cascade
+  add_foreign_key "bank_evidence_sources", "accounts", on_delete: :nullify
+  add_foreign_key "bank_evidence_sources", "families", on_delete: :cascade
+  add_foreign_key "bank_evidence_sources", "users", column: "owner_id", on_delete: :nullify
   add_foreign_key "budget_categories", "budgets", on_delete: :cascade
   add_foreign_key "budget_categories", "categories"
   add_foreign_key "budget_shares", "users", column: "owner_id"

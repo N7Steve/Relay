@@ -694,6 +694,25 @@
       ],
       "limitation": "Drive credential entry and OAuth consent require the browser. API tools own only the actor connection/schedules and never expose tokens. Logo flags and external access obey installation controls."
     },
+    "EX-03": {
+      "title": "evidencia bancaria original",
+      "disposition": "implemented",
+      "tools": [
+        "create_bank_evidence_source",
+        "delete_bank_evidence_source",
+        "get_bank_evidence_record",
+        "get_bank_evidence_source",
+        "ingest_bank_evidence",
+        "list_bank_evidence_batches",
+        "list_bank_evidence_sources",
+        "search_bank_evidence",
+        "update_bank_evidence_source"
+      ],
+      "evidence": [
+        "test/controllers/api/v1/bank_evidence_operations_test.rb",
+        "test/models/bank_evidence/ingestion_test.rb"
+      ]
+    },
     "AD-01": {
       "title": "configuración, diagnóstico y trabajos",
       "disposition": "mixed",

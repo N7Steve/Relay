@@ -179,8 +179,9 @@ modelos, SQL o métodos.
 | Integraciones y administración | 60 operaciones de perfil, familia, seguridad, banco, Drive, acceso externo y trabajos; [autoridad y presencia humana](integrations-administration.md) |
 | Cierre de cobertura | 8 consultas/operaciones adicionales de contexto, movimientos, transferencias, valores locales e insights; [auditoría y release](mcp-release.md) |
 | Cuentas del hogar | `get_household`, `set_household_members`, `get_household_report`, `list_household_contributions`, `list_household_contribution_candidates`, `record_household_contribution`, `delete_household_contribution`, `set_transaction_household_split`; [reglas financieras](../llm-guides/financial-effects.md#cuentas-del-hogar) |
+| Evidencia bancaria | `list_bank_evidence_sources`, `get_bank_evidence_source`, `search_bank_evidence`, `get_bank_evidence_record`, `list_bank_evidence_batches`, `create_bank_evidence_source`, `update_bank_evidence_source`, `delete_bank_evidence_source`, `ingest_bank_evidence`; movimientos originales del banco, independientes del libro. [Contrato](bank-evidence.md) |
 
-El catálogo de dominio contiene 257 herramientas. El transporte MCP añade
+El catálogo de dominio contiene 274 herramientas. El transporte MCP añade
 `get_pending_changes` para seguimiento, sin ruta REST de aprobación.
 Los informes reutilizan los
 motores financieros de la web; la planificación conserva propiedad, permisos,

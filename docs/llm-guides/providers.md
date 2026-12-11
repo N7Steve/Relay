@@ -30,6 +30,15 @@ in `Account::Syncer` or convert linked accounts to manual when disabling access.
 Keep cached financial data and explicit missing-data failures. The configuration
 and deployment transition is documented in [phase 2](../migration/pruning-phase-2.md).
 
+## Bank evidence is not a provider sync
+
+`BankEvidence::EnableBankingFormat` only translates an Enable Banking
+transaction into the canonical [bank evidence](../api/bank-evidence.md)
+contract. It opens no connection and is not called by the Enable Banking sync,
+which keeps importing movements into accounts as before. A future evidence
+connector must respect `ExternalAccess`, write only evidence batches (channel
+`system`) and never touch entries or balances.
+
 ## Provider logos
 
 A provider's logo comes from [`ProviderLogo`](../../app/components/provider_logo.rb): the

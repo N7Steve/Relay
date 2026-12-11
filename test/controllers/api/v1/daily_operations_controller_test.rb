@@ -383,7 +383,7 @@ class Api::V1::DailyOperationsControllerTest < ActionDispatch::IntegrationTest
           field.fetch("minimum", 1)
         elsif field["pattern"] == Mcp::Catalog::ID[:pattern]
           SecureRandom.uuid
-        elsif field["pattern"] == Mcp::Catalog::MONEY[:pattern]
+        elsif field["pattern"].in?([ Mcp::Catalog::MONEY[:pattern], Mcp::Catalog::ABSOLUTE_MONEY[:pattern] ])
           "10.00"
         elsif field["pattern"] == Mcp::Catalog::DATE[:pattern]
           Date.current.iso8601

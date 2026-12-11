@@ -27,6 +27,7 @@ being changed. These guides hold the detailed conventions and procedures.
 | Change goals, pledges or reconciliation | [Goals](goals.md) |
 | Change loan schedules, rate periods, revisions or posted interest | [Loans](loans.md) |
 | Change household accounts, contributions, compensations or members' shares | [Households](households.md) |
+| Change the bank evidence layer (original bank movements, ingestion, queries) | [Bank evidence](../api/bank-evidence.md) |
 
 ## External wealth integration
 

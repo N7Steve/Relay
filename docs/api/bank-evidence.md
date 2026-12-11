@@ -1,0 +1,153 @@
+# Evidencia bancaria
+
+Capa independiente que conserva los movimientos originales tal como los
+comunicó el banco, para que el usuario o un agente de IA puedan consultarlos al
+conciliar. **Relay conserva la autoridad contable**: la evidencia es un hecho
+observado, no un registro contable.
+
+## Principios
+
+- **Independencia.** Los registros bancarios no crean, modifican, eliminan ni
+  condicionan movimientos, saldos, valoraciones, informes ni previsiones de
+  Relay. No hay claves foráneas hacia `entries` ni correspondencias persistentes
+  entre un registro bancario y un movimiento. La conciliación es una actividad
+  externa: comparar `search_bank_evidence` con `search_transactions` y proponer
+  los cambios contables con las herramientas habituales.
+- **Sin cuentas nuevas.** Una fuente no es una cuenta financiera ni convierte
+  una cuenta en sincronizada. Puede vincularse a **una** cuenta de Relay (como
+  máximo una fuente por cuenta); el vínculo solo decide quién puede consultarla
+  y alimentarla.
+- **Acumulativa e inmutable.** Los registros y lotes no se editan nunca. Solo
+  se borran eliminando la fuente completa (acción explícita, con confirmación).
+  Borrar o desvincular la cuenta conserva la evidencia (`account_id` pasa a
+  `NULL`).
+- **Sin conexiones.** No hay conector bancario activo: la ingestión llega por
+  API, MCP (con aprobación web) o archivo desde Relay web.
+  `BankEvidence::EnableBankingFormat` traduce una transacción PSD2 de Enable
+  Banking al contrato canónico para un futuro conector, sin abrir conexiones ni
+  depender del sync de Enable Banking, que sigue importando movimientos como
+  antes.
+
+## Modelo
+
+| Tabla | Contenido |
+| --- | --- |
+| `bank_evidence_sources` | Una cuenta tal como la ve el banco: nombre, entidad, identificador, moneda, `account_id` opcional (único, `on_delete: nullify`), propietario, archivada, última ingestión. |
+| `bank_evidence_batches` | Procedencia de cada ingestión: canal (`web`, `api`, `mcp`, `system`), credencial, usuario, origen (archivo/exportación), periodo declarado, saldo informado por el banco y fecha, recibidos, nuevos, duplicados, duplicados con datos distintos y SHA-256 del lote canónico. |
+| `bank_evidence_records` | Cada movimiento: fecha contable y valor, importe **absoluto**, `direction` (`credit` = entrada, `debit` = salida), moneda, concepto, contraparte y su cuenta, remesa, referencia y código bancario, MCC, saldo tras el movimiento, importe/moneda original y tipo de cambio, `raw_payload` (JSON canónico tal como se recibió), `identity_key` y `content_digest`. |
+
+Todas llevan `family_id` y entran en el backup familiar completo con sus
+vínculos; `raw_payload` se conserva sin reasignar IDs. Índices por fuente y
+fecha, fuente e importe, familia y fecha, y `(source_id, identity_key)` único.
+
+## Deduplicación determinista e integridad
+
+`BankEvidence::Item` normaliza cada línea (fechas ISO, decimales exactos sin
+flotantes, espacios colapsados, moneda ISO conocida) y calcula:
+
+- **Identidad**: SHA-256 de fecha contable, dirección, importe, moneda,
+  referencia bancaria, contraparte, concepto y remesa (texto sin distinguir
+  mayúsculas), más el **número de ocurrencia** entre líneas idénticas del mismo
+  envío. Dos cafés iguales el mismo día son dos movimientos; reenviar un
+  extracto solapado encuentra las mismas claves y los cuenta como duplicados.
+  Fecha valor, saldo, códigos, FX y payload original no forman parte de la
+  identidad: la misma línea enviada después con más detalle se reconoce.
+- **Huella de contenido**: SHA-256 de todos los campos y del payload original.
+  `get_bank_evidence_record` la recalcula (`integrity.content_digest_verified`).
+  Un duplicado cuyo contenido difiere se cuenta en `differing_count`; el
+  original **no se sobrescribe**.
+
+Las líneas idénticas de un mismo día deben enviarse en el mismo lote, porque
+las repeticiones se cuentan por envío. Relay web divide los archivos grandes
+por día contable (lotes de hasta 500 líneas). La referencia bancaria forma
+parte de la identidad pero no es suficiente por sí sola: PSD2 no garantiza su
+unicidad.
+
+## Ingestión
+
+`ingest_bank_evidence` recibe `source_id`, `items` (1–500), y opcionalmente
+`origin`, `period_start`/`period_end` (cada línea debe caer dentro) y
+`balance_amount` + `balance_date` (saldo informado por el banco). Es **todo o
+nada**: una línea inválida rechaza el envío con errores indexados
+(`items[3].booked_on …`) y no escribe nada. Las fuentes archivadas no admiten
+ingestión.
+
+```json
+{
+  "source_id": "…",
+  "origin": "extracto-noviembre.csv",
+  "period_start": "2026-11-01",
+  "period_end": "2026-11-30",
+  "balance_amount": "1152.50",
+  "balance_date": "2026-11-30",
+  "items": [
+    { "booked_on": "2026-11-02", "amount": "2.40", "direction": "debit", "description": "CAFE CENTRAL", "bank_reference": "R-1" },
+    { "booked_on": "2026-11-03", "value_date": "2026-11-03", "amount": "1200.00", "direction": "credit",
+      "counterparty_name": "ACME SL", "remittance_information": "NOMINA NOVIEMBRE", "balance_after": "1197.60",
+      "raw": { "concepto": "NOMINA NOVIEMBRE", "importe": "1.200,00" } }
+  ],
+  "idempotency_key": "…"
+}
+```
+
+Campos de cada línea: `booked_on` y `amount` (decimal positivo, hasta 4
+decimales) y `direction` obligatorios; `currency` (por defecto la de la
+fuente), `value_date`, `description`, `counterparty_name`,
+`counterparty_account`, `remittance_information`, `bank_reference`,
+`bank_transaction_code`, `merchant_category_code`, `balance_after` (con signo),
+`original_amount`, `original_currency`, `exchange_rate` y `raw` (objeto, hasta
+32 KiB). Solo movimientos contabilizados: los pendientes no son evidencia.
+
+Relay web acepta CSV con cabecera canónica (coma, punto y coma o tabulador;
+fechas `YYYY-MM-DD` o `DD/MM/AAAA`; importes `1.234,56` o `1234.56`) o JSON.
+Sin columna `direction`, el signo del importe la decide (negativo = salida).
+Cada fila conserva sus celdas originales como `raw`.
+
+## Consulta
+
+| Herramienta | Uso |
+| --- | --- |
+| `list_bank_evidence_sources` | Fuentes legibles con cuenta vinculada, número de movimientos y rango de fechas (`account_id`, `include_archived`). |
+| `get_bank_evidence_source` | Una fuente, sus estadísticas y si el actor puede gestionarla. |
+| `search_bank_evidence` | Movimientos por `source_id`/`account_id`/`batch_id`, `start_date`/`end_date`, `min_amount`/`max_amount` (absolutos), `direction`, `currency`, `search` (concepto, contraparte, remesa, referencia, cuenta), `order` y paginación (`page`, `per_page` ≤ 100). |
+| `get_bank_evidence_record` | Un movimiento con su payload original, la procedencia del lote y la verificación de integridad. |
+| `list_bank_evidence_batches` | Ingestiones de una fuente, de la más reciente a la más antigua. |
+| `create_/update_/delete_bank_evidence_source` | Alta, renombrado, vínculo/desvinculación (`account_id: null`), archivo y eliminación. |
+| `ingest_bank_evidence` | Ingestión descrita arriba. |
+
+Cada registro devuelve `amount` (absoluto), `direction` y `ledger_amount` con
+el signo contable de Relay (positivo = salida, negativo = entrada) para
+compararlo directamente con `search_transactions`. Las rutas REST son
+`POST /api/v1/actions/<herramienta>`, documentadas en OpenAPI.
+
+## Permisos y privacidad
+
+- Fuente vinculada: lectura con permiso de lectura de la cuenta; gestión e
+  ingestión con escritura (owner/full_control). Vincular exige escritura en la
+  cuenta de destino.
+- Fuente sin vincular: solo su propietario; si el propietario ya no existe,
+  los administradores de la familia.
+- Los scopes de la credencial limitan (lectura no escribe). Por MCP, toda
+  escritura (incluida la ingestión) es una propuesta que se aplica solo tras
+  aprobarla en **Ajustes → Cambios pendientes**; el lote registra canal `mcp` y
+  la conexión que la propuso.
+- La evidencia contiene conceptos y cuentas de contrapartes: tiene la misma
+  sensibilidad que los movimientos y viaja en el backup familiar, que no va
+  cifrado con contraseña.
+
+## Interfaz
+
+Relay web: **Ajustes → Evidencia bancaria** lista y crea fuentes; cada fuente
+abre `/bank-evidence/:id` con filtros, paginación, detalle (payload original,
+huella e integridad), procedencia de los lotes, importación de archivos y
+gestión. El menú de una cuenta ofrece «Evidencia bancaria», que abre su fuente
+o prepara una nueva para ella. Relay clásico no tiene interfaz para esta capa.
+
+## Código y pruebas
+
+Modelos en `app/models/bank_evidence/` (`Source`, `Batch`, `Record`, `Item`,
+`Ingestion`, `EnableBankingFormat`); contrato compartido en
+`Api::BankEvidenceOperations` y `Mcp::BankEvidenceCatalog`. Pruebas:
+`test/models/bank_evidence/`, `test/controllers/api/v1/bank_evidence_operations_test.rb`,
+el round-trip de `test/models/family/backup_test.rb` y
+`web/src/app/{core,pages}/bank-evidence.spec.ts`.

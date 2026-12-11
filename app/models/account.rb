@@ -42,6 +42,8 @@ class Account < ApplicationRecord
   has_many :goal_accounts, dependent: :destroy
   has_many :goals, through: :goal_accounts
   has_many :goal_pledges, dependent: :destroy
+  # Bank evidence outlives the account: deleting it only unlinks the source.
+  has_one :bank_evidence_source, class_name: "BankEvidence::Source", dependent: :nullify
   monetize :balance, :cash_balance
 
   enum :classification, { asset: "asset", liability: "liability" }, validate: { allow_nil: true }

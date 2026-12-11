@@ -112,6 +112,10 @@ the build fails while `web/src/styles/tokens.css` is stale.
    (lists), household report (accounts flagged `household` in `/api/v1/accounts`)
    and settings (profile, theme, preview features, security status).
 
+Bank evidence (Ajustes › Evidencia bancaria, `/bank-evidence/:id`, and the
+«Evidencia bancaria» entry of an account's menu) browses and feeds the original
+bank movements kept apart from the ledger; see [bank evidence](../api/bank-evidence.md).
+
 Write operations in `/api/v1/actions` require an `idempotency_key`; the web
 client's `Api.write` adds a fresh one per user action (reads must not send it).
 Loan pages edit the contract (rate periods, revisions, prepayments) through

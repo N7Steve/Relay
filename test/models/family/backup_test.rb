@@ -42,6 +42,31 @@ class Family::BackupTest < ActiveSupport::TestCase
     assert_nil restored.transaction.category_id
   end
 
+  test "round trips bank evidence with its provenance, link and verifiable digests" do
+    owner = @source.users.create!(email: "evidence-owner@example.com", password: "Password123!", role: "admin")
+    linked = @source.bank_evidence_sources.create!(name: "Checking statements", currency: "EUR", account: @account, owner: owner)
+    linked.ingest!([ { "booked_on" => "2026-10-01", "amount" => "12.50", "direction" => "debit", "description" => "Café",
+      "raw" => { "id" => @account.id, "amount" => "12.50" } } ], submitted_by: owner, channel: "web", origin: "october.csv")
+    @source.bank_evidence_sources.create!(name: "Closed card", currency: "EUR", owner: owner)
+
+    content = Family::Backup.new(@source).generate_ndjson
+    @source.users.each { |user| user.update_column(:email, "source-#{user.id}@example.com") }
+    result = Family::DataImporter.new(@target, content).import!
+
+    assert_equal "matched", result[:verification]["status"]
+    restored = @target.bank_evidence_sources.find_by!(name: "Checking statements")
+    assert_equal @target.accounts.find_by!(name: "Checking"), restored.account
+    assert_nil @target.bank_evidence_sources.find_by!(name: "Closed card").account_id
+    record = restored.records.sole
+    assert record.intact?, "the restored record keeps its content digest"
+    assert_equal linked.records.sole.identity_key, record.identity_key
+    # The raw payload is evidence: ids inside it are not remapped.
+    assert_equal @account.id, record.raw["id"]
+    assert_equal "october.csv", record.batch.origin
+    assert_equal restored.owner, record.batch.submitted_by
+    assert_equal @source.entries.count, @target.entries.count, "evidence never becomes ledger movements"
+  end
+
   test "round trips native shared expenses and explicit false despite a historical tag" do
     tag = @source.tags.create!(name: "Gastos compartidos", color: "#123456")
     shared = transaction(@account, "Shared expense", 100)

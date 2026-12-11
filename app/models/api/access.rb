@@ -31,6 +31,19 @@ class Api::Access
     @credential&.application&.name || "MCP"
   end
 
+  # Where a write comes from, recorded as provenance (bank evidence batches).
+  def channel
+    return "mcp" if @approved_change_set_id
+    @credential.is_a?(Session) ? "web" : "api"
+  end
+
+  # The credential's name, or for an approved MCP proposal the connection that staged it.
+  def provenance_label
+    return Mcp::ChangeSet.find_by(id: @approved_change_set_id)&.credential_name || "MCP" if @approved_change_set_id
+
+    credential_label
+  end
+
   def self.from_delegation!(authority, family:)
     actor = User.find_by(id: authority.fetch("user_id"), family_id: family.id)
     raise Forbidden, "Delegated actor is unavailable" unless actor && actor.family_id == authority["family_id"]

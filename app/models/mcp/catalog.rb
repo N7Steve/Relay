@@ -4,6 +4,8 @@ class Mcp::Catalog
   STRING = { type: "string", maxLength: 2000 }.freeze
   ID = { type: "string", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }.freeze
   MONEY = { type: "string", pattern: "^-?[0-9]+(\\.[0-9]+)?$", maxLength: 40 }.freeze
+  # An amount without sign, for contracts where a separate field gives the direction.
+  ABSOLUTE_MONEY = MONEY.merge(pattern: "^[0-9]+(\\.[0-9]+)?$").freeze
   DATE = { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }.freeze
   BOOLEAN = { type: "boolean" }.freeze
   IDS = { type: "array", items: ID, maxItems: 100, uniqueItems: true }.freeze
@@ -60,14 +62,14 @@ class Mcp::Catalog
       transaction: { type: "object" }
     } }
     organization = { type: "object", required: %w[id name], properties: { id: ID, name: STRING } }
-    if name.start_with?("list_") || name.in?(%w[search_transactions get_report_accounts])
+    if name.start_with?("list_") || name.in?(%w[search_transactions get_report_accounts search_bank_evidence])
       item = name == "list_accounts" ? account : name == "search_transactions" ? entry : organization
       item = { type: "object", required: %w[id currency start_date editable], properties: { id: ID, currency: STRING, start_date: DATE, editable: BOOLEAN } } if name == "list_budgets"
       item = { type: "object", required: %w[id title status amount currency], properties: { id: ID, title: STRING, status: STRING, amount: MONEY, currency: STRING } } if name == "list_scheduled_payments"
       item = { type: "object", required: %w[id goal_id account_id amount status], properties: { id: ID, goal_id: ID, account_id: ID, amount: MONEY, status: STRING } } if name == "list_goal_pledges"
       item = { type: "object" } if name.in?(%w[list_trades list_holdings list_valuations list_local_prices list_exchange_rates list_rules list_rule_runs list_imports list_import_rows list_import_mappings list_statements list_documents list_attachments list_backups])
       item = { type: "object" } if name.in?(%w[list_members list_invitations list_account_shares list_budget_shares list_sessions list_api_keys list_oauth_grants list_diagnostics list_insights list_bank_connections list_bank_accounts list_syncs list_drive_schedules list_drive_runs list_background_operations])
-      item = { type: "object" } if name.in?(%w[list_transfers list_rejected_transfers list_local_securities])
+      item = { type: "object" } if name.in?(%w[list_transfers list_rejected_transfers list_local_securities list_bank_evidence_batches search_bank_evidence])
       return { type: "object", required: %w[data pagination], properties: {
         data: { type: "array", items: item, maxItems: 100 },
         pagination: { type: "object", required: %w[page per_page total_count next_page], properties: {
@@ -139,7 +141,8 @@ class Mcp::Catalog
         tools << definition("merge_#{kind.to_s.pluralize}", { target_id: ID, source_ids: IDS.merge(minItems: 1) }, required: %w[target_id source_ids], destructive: true)
         tools << definition("replace_#{kind}", { "#{kind}_id" => ID, replacement_id: ID }, required: [ "#{kind}_id", "replacement_id" ], destructive: true) if kind.in?([ :category, :tag ])
       end
-      tools += Mcp::ReportingCatalog.definitions + Mcp::PlanningCatalog.definitions + Mcp::InvestmentCatalog.definitions + Mcp::ProcessCatalog.definitions + Mcp::AdministrationCatalog.definitions + Mcp::IntegrationCatalog.definitions + Mcp::ParityCatalog.definitions + Mcp::HouseholdCatalog.definitions
+      tools += Mcp::ReportingCatalog.definitions + Mcp::PlanningCatalog.definitions + Mcp::InvestmentCatalog.definitions + Mcp::ProcessCatalog.definitions + Mcp::AdministrationCatalog.definitions + Mcp::IntegrationCatalog.definitions + Mcp::ParityCatalog.definitions + Mcp::HouseholdCatalog.definitions +
+        Mcp::BankEvidenceCatalog.definitions
       tools.index_by { |tool| tool[:name] }.freeze
     end
   end

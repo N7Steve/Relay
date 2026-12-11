@@ -4,6 +4,17 @@ Este documento identifica la funcionalidad propia de este fork frente al reposit
 
 > Este inventario describe diferencias funcionales, no implica que debamos conservar ciegamente cada línea. Si `upstream` incorpora una solución equivalente, se debe comparar el comportamiento y retirar la duplicación de forma consciente.
 
+## Evidencia bancaria — 11 de diciembre de 2026
+
+Capa independiente de movimientos bancarios originales ([contrato](docs/api/bank-evidence.md)):
+fuentes opcionalmente vinculadas a una cuenta, lotes con procedencia y registros
+inmutables con identidad y huella deterministas. Preservar: no crea, modifica ni
+condiciona movimientos, saldos ni informes, ni guarda correspondencias con
+ellos; borrar o desvincular la cuenta conserva la evidencia; la ingestión es
+todo o nada y nunca sobrescribe; por MCP pasa por aprobación web. Sin conector
+bancario activo; `BankEvidence::EnableBankingFormat` es solo traducción de
+formato. Migración `20261211100000_create_bank_evidence.rb`.
+
 ## Relay web, hogar y etiquetas — 1 de diciembre de 2026
 
 Steve aprueba completar en Relay web los flujos que enlazaban a la app clásica

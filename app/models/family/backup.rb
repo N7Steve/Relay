@@ -24,6 +24,7 @@ class Family::Backup
     GoogleDriveExportSchedule GoogleDriveExportTarget GoogleDriveExportRun
     Import ImportSession ImportSourceMapping Import::Row Import::Mapping
     ExchangeRate Loan::RatePeriod Loan::RateBonus Loan::RateRevision Loan::Prepayment ReferenceRate
+    BankEvidence::Source BankEvidence::Batch BankEvidence::Record
   ] + PROVIDERS.flat_map { |prefix| [ "#{prefix}Item", "#{prefix}Account" ] }).freeze
 
   EXCLUDED_FAMILY_TABLES = {

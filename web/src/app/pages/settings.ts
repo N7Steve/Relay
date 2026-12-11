@@ -20,6 +20,7 @@ import { InstanceUsersSection } from './settings/instance-users';
 import { FamilySection, MembersSection } from './settings/family';
 import { SecuritySection } from './settings/security';
 import { StatementsSection } from './settings/statements';
+import { BankEvidenceSection } from './settings/bank-evidence';
 import { AccountsSection } from './settings/accounts';
 import { SystemSection } from './settings/system';
 import { type Tone, toneVar } from './settings/ui';
@@ -40,6 +41,7 @@ export type SettingsSection =
   | 'imports'
   | 'pending_changes'
   | 'statements'
+  | 'bank_evidence'
   | 'hosting'
   | 'users'
   | 'health'
@@ -95,6 +97,7 @@ export const SETTINGS_GROUPS: { label: string; items: SettingsItem[] }[] = [
       { id: 'system', label: 'Conexiones y sistema', icon: 'landmark', tone: 'gray' },
       { id: 'data', label: 'Copias y exportación', icon: 'database', tone: 'green' },
       { id: 'statements', label: 'Bóveda de extractos', icon: 'archive', tone: 'orange', access: 'admin' },
+      { id: 'bank_evidence', label: 'Evidencia bancaria', icon: 'landmark', tone: 'blue' },
     ],
   },
   {
@@ -152,6 +155,7 @@ export function settingsSection(value: string | null | undefined): SettingsSecti
     ImportsPage,
     PendingChangesSection,
     StatementsSection,
+    BankEvidenceSection,
     HostingSection,
     InstanceUsersSection,
     HealthSection,
@@ -255,6 +259,7 @@ export function settingsSection(value: string | null | undefined): SettingsSecti
           @case ('system') { <relay-settings-system /> }
           @case ('data') { <relay-settings-data /> }
           @case ('statements') { <relay-settings-statements /> }
+          @case ('bank_evidence') { <relay-settings-bank-evidence /> }
           @case ('hosting') { <relay-settings-hosting /> }
           @case ('users') { <relay-settings-instance-users /> }
           @case ('health') { <relay-settings-health /> }

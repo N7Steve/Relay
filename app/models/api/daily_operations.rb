@@ -4,7 +4,8 @@
 # authenticated transport, never by tool arguments. Models own financial effects.
 class Api::DailyOperations
   include Api::ReportingOperations, Api::PlanningOperations, Api::InvestmentOperations, Api::ProcessOperations,
-    Api::AdministrationOperations, Api::IntegrationOperations, Api::ParityOperations, Api::HouseholdOperations
+    Api::AdministrationOperations, Api::IntegrationOperations, Api::ParityOperations, Api::HouseholdOperations,
+    Api::BankEvidenceOperations
   attr_reader :access, :user, :family
 
   def initialize(access:)
@@ -42,7 +43,7 @@ class Api::DailyOperations
     raise Api::Input::Invalid, error.message
   rescue Security::MissingPriceError => error
     raise Api::Input::Invalid, error.message
-  rescue ExternalAccess::Disabled, Setting::ValidationError => error
+  rescue ExternalAccess::Disabled, Setting::ValidationError, BankEvidence::Invalid => error
     raise Api::Input::Invalid, error.message
   rescue ImportSession::ConflictError, ImportSession::EnqueueError, Import::MaxRowCountExceededError, SureImport::PreflightError, SureImport::NotPublishableError, SureImport::Upload::Error, AccountStatement::InvalidUploadError, CSV::MalformedCSVError => error
     raise Api::Input::Invalid, error.message

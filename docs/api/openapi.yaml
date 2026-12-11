@@ -11392,6 +11392,277 @@ components:
       - user_ids
       - idempotency_key
       additionalProperties: false
+    DailyInputListBankEvidenceSources:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 100
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        include_archived:
+          type: boolean
+      required: []
+      additionalProperties: false
+    DailyInputGetBankEvidenceSource:
+      type: object
+      properties:
+        source_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      required:
+      - source_id
+      additionalProperties: false
+    DailyInputSearchBankEvidence:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 100
+        source_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        batch_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        start_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        end_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        min_amount:
+          type: string
+          pattern: "^[0-9]+(\\.[0-9]+)?$"
+          maxLength: 40
+        max_amount:
+          type: string
+          pattern: "^[0-9]+(\\.[0-9]+)?$"
+          maxLength: 40
+        direction:
+          type: string
+          enum:
+          - credit
+          - debit
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        search:
+          type: string
+          maxLength: 200
+        order:
+          type: string
+          enum:
+          - desc
+          - asc
+      required: []
+      additionalProperties: false
+    DailyInputGetBankEvidenceRecord:
+      type: object
+      properties:
+        record_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      required:
+      - record_id
+      additionalProperties: false
+    DailyInputListBankEvidenceBatches:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 100
+        source_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      required:
+      - source_id
+      additionalProperties: false
+    DailyInputCreateBankEvidenceSource:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        institution_name:
+          type: string
+          maxLength: 120
+        account_identifier:
+          type: string
+          maxLength: 64
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - name
+      - idempotency_key
+      additionalProperties: false
+    DailyInputUpdateBankEvidenceSource:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        institution_name:
+          type: string
+          maxLength: 120
+        account_identifier:
+          type: string
+          maxLength: 64
+        source_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        account_id:
+          type: string
+          nullable: true
+        archived:
+          type: boolean
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - source_id
+      - idempotency_key
+      additionalProperties: false
+    DailyInputDeleteBankEvidenceSource:
+      type: object
+      properties:
+        source_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - source_id
+      - idempotency_key
+      additionalProperties: false
+    DailyInputIngestBankEvidence:
+      type: object
+      properties:
+        source_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - booked_on
+            - amount
+            - direction
+            properties:
+              booked_on:
+                type: string
+                pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              value_date:
+                type: string
+                pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              amount:
+                type: string
+                pattern: "^[0-9]+(\\.[0-9]+)?$"
+                maxLength: 40
+              direction:
+                type: string
+                enum:
+                - credit
+                - debit
+              currency:
+                type: string
+                pattern: "^[A-Z]{3}$"
+              description:
+                type: string
+                maxLength: 1000
+              counterparty_name:
+                type: string
+                maxLength: 255
+              counterparty_account:
+                type: string
+                maxLength: 64
+              remittance_information:
+                type: string
+                maxLength: 2000
+              bank_reference:
+                type: string
+                maxLength: 255
+              bank_transaction_code:
+                type: string
+                maxLength: 64
+              merchant_category_code:
+                type: string
+                maxLength: 8
+              balance_after:
+                type: string
+                pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+                maxLength: 40
+              original_amount:
+                type: string
+                pattern: "^[0-9]+(\\.[0-9]+)?$"
+                maxLength: 40
+              original_currency:
+                type: string
+                pattern: "^[A-Z]{3}$"
+              exchange_rate:
+                type: string
+                pattern: "^[0-9]+(\\.[0-9]+)?$"
+                maxLength: 40
+              raw:
+                type: object
+                description: Original payload as received (at most 32 KiB). Kept verbatim
+                  with sorted keys.
+        origin:
+          type: string
+          maxLength: 255
+        period_start:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        period_end:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        balance_amount:
+          type: string
+          pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+          maxLength: 40
+        balance_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - source_id
+      - items
+      - idempotency_key
+      additionalProperties: false
 paths:
   "/api/v1/account_security":
     get:
@@ -27922,6 +28193,538 @@ paths:
               properties:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputSetTransactionHouseholdSplit"
+        required: true
+  "/api/v1/actions/list_bank_evidence_sources":
+    post:
+      summary: 'Bank evidence sources the caller can read, with their linked Relay
+        account (if any), record count and booked date range. Bank evidence is factual
+        history of what the bank reported, separate from Relay''s ledger: it never
+        creates, changes or conditions Relay movements, balances or reports, and keeps
+        no correspondence with them. Relay stays the accounting authority; reconcile
+        by comparing with search_transactions and propose ledger changes with the
+        usual tools. A source linked to an account follows that account''s permissions;
+        an unlinked source is visible to its owner only.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputListBankEvidenceSources"
+        required: true
+  "/api/v1/actions/get_bank_evidence_source":
+    post:
+      summary: One bank evidence source with its statistics and whether the caller
+        can manage it (manage = write access to the linked account, or owner of an
+        unlinked source).
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetBankEvidenceSource"
+        required: true
+  "/api/v1/actions/search_bank_evidence":
+    post:
+      summary: 'Search original bank movements by booked date, absolute amount, direction,
+        currency and text (description, counterparty, remittance, reference). Without
+        source_id or account_id it searches every readable source. Each record has
+        amount (absolute), direction (credit = money in, debit = money out) and ledger_amount
+        with Relay''s sign (positive = outflow), so it compares directly with search_transactions.
+        Newest first unless order=asc. Bank evidence is factual history of what the
+        bank reported, separate from Relay''s ledger: it never creates, changes or
+        conditions Relay movements, balances or reports, and keeps no correspondence
+        with them. Relay stays the accounting authority; reconcile by comparing with
+        search_transactions and propose ledger changes with the usual tools.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputSearchBankEvidence"
+        required: true
+  "/api/v1/actions/get_bank_evidence_record":
+    post:
+      summary: One bank movement with its original raw payload, the batch that brought
+        it (channel, origin, submitter) and an integrity check of its content digest.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetBankEvidenceRecord"
+        required: true
+  "/api/v1/actions/list_bank_evidence_batches":
+    post:
+      summary: 'Ingestions of a source, newest first: channel, origin, declared period
+        and reported balance, received, inserted, duplicate and differing counts.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputListBankEvidenceBatches"
+        required: true
+  "/api/v1/actions/create_bank_evidence_source":
+    post:
+      summary: Create a bank evidence source (one bank account as the bank reports
+        it). currency defaults to the linked account's or the family's. Linking requires
+        write access to the account; an account has at most one source. Creating a
+        source changes nothing in Relay's ledger.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputCreateBankEvidenceSource"
+        required: true
+  "/api/v1/actions/update_bank_evidence_source":
+    post:
+      summary: 'Rename, link (account_id), unlink (account_id: null) or archive a
+        source. Archived sources keep their evidence and accept no new ingestions.
+        Linking or unlinking never touches the account''s movements or balances.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputUpdateBankEvidenceSource"
+        required: true
+  "/api/v1/actions/delete_bank_evidence_source":
+    post:
+      summary: Delete a source and all its bank evidence (records and batches). Relay
+        movements and balances are not affected. Not reversible except from a backup.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputDeleteBankEvidenceSource"
+        required: true
+  "/api/v1/actions/ingest_bank_evidence":
+    post:
+      summary: 'Add booked bank movements to a source as one batch (all or nothing).
+        amount is absolute; direction credit = money in, debit = money out; currency
+        defaults to the source''s. Lines already kept (same date, direction, amount,
+        currency, reference, counterparty and texts, counting repeats within the submission)
+        are reported as duplicates and never overwritten, so overlapping statements
+        can be sent safely. Evidence is never edited. Optional origin (file or export
+        name), declared period (every line must fall inside) and bank-reported balance
+        at a date. Bank evidence is factual history of what the bank reported, separate
+        from Relay''s ledger: it never creates, changes or conditions Relay movements,
+        balances or reports, and keeps no correspondence with them. Relay stays the
+        accounting authority; reconcile by comparing with search_transactions and
+        propose ledger changes with the usual tools.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputIngestBankEvidence"
         required: true
   "/api/v1/email_change":
     get:

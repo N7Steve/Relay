@@ -34,6 +34,7 @@ class Family < ApplicationRecord
   has_many :google_drive_connections, dependent: :destroy
   has_many :google_drive_export_schedules, dependent: :destroy
   has_many :account_statements, dependent: :destroy
+  has_many :bank_evidence_sources, class_name: "BankEvidence::Source", dependent: :destroy
 
   has_many :entries, through: :accounts
   has_many :transactions, through: :accounts

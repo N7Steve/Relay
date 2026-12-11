@@ -15,6 +15,7 @@ require Rails.root.join("db/migrate/20261128120000_include_mortgages_in_finances
 require Rails.root.join("db/migrate/20261130100000_create_household_accounts")
 require Rails.root.join("db/migrate/20261130110000_add_native_household_transaction_markers")
 require Rails.root.join("db/migrate/20261201120000_add_monthly_contribution_to_household_members")
+require Rails.root.join("db/migrate/20261211100000_create_bank_evidence")
 
 class RemoveRetiredProductPersistenceMigrationTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
@@ -116,6 +117,7 @@ class RemoveRetiredProductPersistenceMigrationTest < ActiveSupport::TestCase
     assert_equal [ tag_id ], connection.select_values("SELECT tag_id FROM taggings WHERE taggable_id IN ('#{inflow_id}', '#{outflow_id}')")
     assert_equal false, connection.select_value("SELECT household_adjustment FROM transactions WHERE id = '#{inflow_id}'")
     ActiveRecord::Migration.suppress_messages { AddMonthlyContributionToHouseholdMembers.new.migrate(:up) }
+    ActiveRecord::Migration.suppress_messages { CreateBankEvidence.new.migrate(:up) }
     actual_columns = connection.tables.excluding("schema_migrations", "ar_internal_metadata").to_h do |table|
       [ table, connection.columns(table).map { |column| [ column.name, column.sql_type, column.default, column.null ] }.sort_by(&:first) ]
     end

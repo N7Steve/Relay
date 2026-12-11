@@ -1,0 +1,509 @@
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { errorMessage } from '../core/api';
+import {
+  BankEvidenceApi,
+  CANONICAL_COLUMNS,
+  CHANNEL_LABELS,
+  type EvidenceBatch,
+  type EvidenceFilters,
+  type EvidenceRecord,
+  type EvidenceRecordDetail,
+  type EvidenceSource,
+  MAX_BATCH_ITEMS,
+  chunkByDay,
+  parseEvidenceCsv,
+  parseEvidenceJson,
+} from '../core/bank-evidence';
+import { Finance } from '../core/finance';
+import { formatMoney, minorUnits } from '../core/format';
+import { Icon } from '../shared/icon';
+import { ConfirmDialog } from './settings/confirm-dialog';
+import { formatDateTime, formatDay } from './settings/shared';
+
+const PER_PAGE = 50;
+
+/** A decimal string in a currency ("45.1" → "45,10 €"). */
+function money(value: string | null, currency: string, sign = false): string {
+  if (value === null || value === '') return '—';
+  return formatMoney(Math.round(Number(value) * minorUnits(currency)), currency, { sign });
+}
+
+/**
+ * One bank evidence source: its original movements (filters, pages, detail
+ * with the raw payload and integrity check), where each batch came from, and
+ * management for whoever can manage it. Read-only evidence: nothing here
+ * changes Relay movements or balances.
+ */
+@Component({
+  selector: 'relay-bank-evidence',
+  imports: [FormsModule, RouterLink, Icon, ConfirmDialog],
+  styles: `
+    :host { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    h2 { font-size: 16px; font-weight: var(--font-weight-medium); }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .stat { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 10px; background-color: var(--color-surface-inset); }
+    .stat span { font-size: 11px; font-weight: var(--font-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-subdued); }
+    .stat strong { font-size: 15px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+    .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+    .filters .search { grid-column: span 2; }
+    @media (max-width: 640px) { .filters .search { grid-column: auto; } }
+    .filter-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    .records { display: flex; flex-direction: column; margin: 0 -16px; border-top: 1px solid var(--border-primary); }
+    .record { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%;
+      padding: 10px 16px; border: 0; border-bottom: 1px solid var(--border-primary); text-align: left; color: inherit;
+      background: none; cursor: pointer; font: inherit; }
+    .record:hover, .record[aria-expanded='true'] { background-color: var(--color-container-hover); }
+    .record time { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .record .text { display: flex; flex-direction: column; min-width: 0; }
+    .record .text strong { font-weight: var(--font-weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .record .text small { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .amount { font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .amount--credit { color: var(--color-success); }
+    @media (max-width: 640px) { .record { grid-template-columns: minmax(0, 1fr) auto; } .record time { grid-column: 1 / -1; } }
+    .detail { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border-primary);
+      background-color: var(--color-surface-inset); }
+    .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 16px; margin: 0; }
+    .kv div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .kv dt { font-size: 11px; font-weight: var(--font-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-subdued); }
+    .kv dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; white-space: pre-line; }
+    .mono { font-family: var(--font-mono); font-size: 12px; }
+    pre { margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 8px; font-family: var(--font-mono); font-size: 12px;
+      background-color: var(--color-container); box-shadow: var(--shadow-border-xs); }
+    .more { display: flex; justify-content: center; padding-top: 12px; }
+    .batch { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid var(--border-primary); font-size: 13px; }
+    .batch:first-of-type { border-top: 0; }
+    .batch small { color: var(--text-secondary); }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .fields .wide { grid-column: 1 / -1; }
+    @media (max-width: 720px) { .fields { grid-template-columns: minmax(0, 1fr); } }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+    .columns { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+    .inline-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+    .inline-form .form-field { flex: 1 1 240px; }
+    .empty { color: var(--text-secondary); font-size: 14px; padding: 8px 0; }
+    .ok { color: var(--color-success); }
+    .warn { color: var(--color-warning); }
+    .ok relay-icon, .warn relay-icon { vertical-align: -2px; }
+    details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+  `,
+  template: `
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">Evidencia bancaria</p>
+        @if (source(); as current) {
+          <h1>{{ current.name }}</h1>
+          <p class="muted">
+            {{ current.institution_name ?? 'Entidad sin indicar' }}{{ current.account_identifier ? ' · ' + current.account_identifier : '' }} · {{ current.currency }}
+            @if (current.archived) { · Archivada }
+          </p>
+        } @else {
+          <h1 class="skeleton skeleton-inline">&nbsp;</h1>
+        }
+      </div>
+      <a class="button button--secondary" routerLink="/settings" [queryParams]="{ section: 'bank_evidence' }"><relay-icon name="arrow-left" />Fuentes</a>
+    </header>
+
+    @if (error(); as message) {
+      <p class="alert alert--error" role="alert">{{ message }}</p>
+    }
+    @if (notice(); as message) {
+      <p class="alert alert--ok" role="status"><relay-icon name="circle-check" />{{ message }}</p>
+    }
+
+    @if (source(); as current) {
+      <section class="card">
+        <div class="stats">
+          <div class="stat"><span>Cuenta de Relay</span>
+            @if (current.account_id) {
+              <strong><a [routerLink]="['/accounts', current.account_id]">{{ current.account_name }}</a></strong>
+            } @else {
+              <strong>Sin vincular</strong>
+            }
+          </div>
+          <div class="stat"><span>Movimientos</span><strong>{{ current.records_count.toLocaleString('es-ES') }}</strong></div>
+          <div class="stat"><span>Periodo</span><strong>{{ period(current) }}</strong></div>
+          <div class="stat"><span>Última ingestión</span><strong>{{ day(current.last_ingested_at) }}</strong></div>
+        </div>
+        <p class="muted small">Movimientos tal como los comunicó el banco. Relay sigue siendo la referencia contable: esta evidencia no
+          modifica movimientos ni saldos, ni guarda emparejamientos con ellos.</p>
+      </section>
+
+      <section class="card">
+        <h2>Movimientos del banco</h2>
+        <form class="filters" (ngSubmit)="search()">
+          <label class="form-field search"><span class="form-field__label">Concepto, contraparte o referencia</span>
+            <input class="form-field__input" name="search" maxlength="200" [(ngModel)]="filters.search" /></label>
+          <label class="form-field"><span class="form-field__label">Desde</span>
+            <input class="form-field__input" type="date" name="start" [(ngModel)]="filters.start_date" /></label>
+          <label class="form-field"><span class="form-field__label">Hasta</span>
+            <input class="form-field__input" type="date" name="end" [(ngModel)]="filters.end_date" /></label>
+          <label class="form-field"><span class="form-field__label">Importe mínimo</span>
+            <input class="form-field__input" inputmode="decimal" name="min" [(ngModel)]="filters.min_amount" /></label>
+          <label class="form-field"><span class="form-field__label">Importe máximo</span>
+            <input class="form-field__input" inputmode="decimal" name="max" [(ngModel)]="filters.max_amount" /></label>
+          <label class="form-field"><span class="form-field__label">Dirección</span>
+            <select class="form-field__input" name="direction" [(ngModel)]="filters.direction">
+              <option value="">Entradas y salidas</option>
+              <option value="credit">Entradas</option>
+              <option value="debit">Salidas</option>
+            </select>
+          </label>
+          <label class="form-field"><span class="form-field__label">Orden</span>
+            <select class="form-field__input" name="order" [(ngModel)]="filters.order">
+              <option value="desc">Más recientes primero</option>
+              <option value="asc">Más antiguos primero</option>
+            </select>
+          </label>
+          <div class="filter-actions">
+            <button type="button" class="button button--secondary" (click)="reset()">Limpiar</button>
+            <button type="submit" class="button button--primary" [disabled]="loading()"><relay-icon name="search" />Buscar</button>
+          </div>
+        </form>
+
+        <p class="muted small">{{ resultLabel() }}</p>
+        <div class="records">
+          @for (record of records(); track record.id) {
+            <button type="button" class="record" [attr.aria-expanded]="open()?.id === record.id" (click)="toggle(record)">
+              <time>{{ day(record.booked_on) }}</time>
+              <span class="text">
+                <strong>{{ record.counterparty_name || record.description || record.remittance_information || 'Sin concepto' }}</strong>
+                <small>{{ secondary(record) }}</small>
+              </span>
+              <span class="amount" [class.amount--credit]="record.direction === 'credit'">
+                {{ record.direction === 'credit' ? '+' : '−' }}{{ amount(record.amount, record.currency) }}
+              </span>
+            </button>
+            @if (open(); as detail) {
+              @if (detail.id === record.id) {
+                <div class="detail motion-expand" animate.leave="motion-collapse">
+                  <dl class="kv">
+                    <div><dt>Fecha contable</dt><dd>{{ day(detail.booked_on) }}</dd></div>
+                    <div><dt>Fecha valor</dt><dd>{{ day(detail.value_date) }}</dd></div>
+                    <div><dt>Importe</dt><dd>{{ amount(detail.amount, detail.currency) }} ({{ detail.direction === 'credit' ? 'entrada' : 'salida' }})</dd></div>
+                    <div><dt>Importe en Relay (signo contable)</dt><dd>{{ detail.ledger_amount }} {{ detail.currency }}</dd></div>
+                    <div><dt>Saldo tras el movimiento</dt><dd>{{ money(detail.balance_after, detail.currency) }}</dd></div>
+                    @if (detail.original_amount) {
+                      <div><dt>Importe original</dt><dd>{{ detail.original_amount }} {{ detail.original_currency }} · tipo {{ detail.exchange_rate ?? '—' }}</dd></div>
+                    }
+                    <div><dt>Contraparte</dt><dd>{{ detail.counterparty_name ?? '—' }}{{ detail.counterparty_account ? ' · ' + detail.counterparty_account : '' }}</dd></div>
+                    <div><dt>Concepto</dt><dd>{{ detail.description ?? '—' }}</dd></div>
+                    <div><dt>Información de remesa</dt><dd>{{ detail.remittance_information ?? '—' }}</dd></div>
+                    <div><dt>Referencia</dt><dd>{{ detail.bank_reference ?? '—' }}</dd></div>
+                    <div><dt>Código bancario · MCC</dt><dd>{{ detail.bank_transaction_code ?? '—' }} · {{ detail.merchant_category_code ?? '—' }}</dd></div>
+                    <div><dt>Procedencia</dt><dd>{{ provenance(detail.batch) }}</dd></div>
+                    <div><dt>Integridad</dt><dd>
+                      @if (detail.integrity.content_digest_verified) {
+                        <span class="ok"><relay-icon name="shield-check" /> Contenido verificado</span>
+                      } @else {
+                        <span class="warn"><relay-icon name="circle-alert" /> El contenido no coincide con su huella</span>
+                      }
+                    </dd></div>
+                    <div><dt>Huella SHA-256</dt><dd class="mono">{{ detail.content_digest }}</dd></div>
+                  </dl>
+                  @if (detail.raw) {
+                    <details>
+                      <summary>Datos originales recibidos</summary>
+                      <pre>{{ json(detail.raw) }}</pre>
+                    </details>
+                  }
+                </div>
+              }
+            }
+          } @empty {
+            @if (!loading()) {
+              <p class="empty" style="padding: 14px 16px">No hay movimientos con estos filtros.</p>
+            }
+          }
+        </div>
+        @if (nextPage()) {
+          <div class="more"><button type="button" class="button button--secondary" [disabled]="loading()" (click)="more()">Cargar más</button></div>
+        }
+      </section>
+
+      @if (current.capabilities.manage && !current.archived) {
+        <section class="card">
+          <h2>Añadir movimientos</h2>
+          <p class="muted small">CSV con cabecera (separado por comas, punto y coma o tabuladores) o JSON con la lista de movimientos.
+            Columnas obligatorias: <span class="columns">booked_on, amount</span>. Opcionales:
+            <span class="columns">{{ optionalColumns }}</span>. Sin columna <span class="columns">direction</span>, un importe negativo es una salida.
+            Las líneas ya guardadas se reconocen y no se duplican, así que puedes volver a enviar extractos que se solapen.</p>
+          <form class="inline-form" (ngSubmit)="ingest(file)">
+            <label class="form-field"><span class="form-field__label">Archivo</span>
+              <input #file class="form-field__input" type="file" name="file" accept=".csv,.txt,.json" (change)="picked.set(!!file.files?.length)" /></label>
+            <button type="submit" class="button button--primary" [disabled]="busy() || !picked()"><relay-icon name="upload" />Añadir</button>
+          </form>
+          @if (warnings().length) {
+            <ul class="muted small">
+              @for (warning of warnings(); track $index) { <li>{{ warning }}</li> }
+            </ul>
+          }
+        </section>
+      }
+
+      <section class="card">
+        <h2>Procedencia</h2>
+        @for (batch of batches(); track batch.id) {
+          <div class="batch">
+            <strong>{{ dateTime(batch.created_at) }} · {{ provenance(batch) }}</strong>
+            <small>{{ batch.received_count }} recibidos · {{ batch.inserted_count }} nuevos · {{ batch.duplicate_count }} ya conocidos
+              @if (batch.differing_count) { ({{ batch.differing_count }} con datos distintos, conservado el original) }
+              @if (batch.first_booked_on) { · {{ day(batch.first_booked_on) }} – {{ day(batch.last_booked_on) }} }
+              @if (batch.balance_amount !== null) { · saldo del banco {{ money(batch.balance_amount, current.currency) }} el {{ day(batch.balance_date) }} }
+            </small>
+          </div>
+        } @empty {
+          <p class="empty">Todavía no se ha añadido ningún movimiento.</p>
+        }
+      </section>
+
+      @if (current.capabilities.manage) {
+        <section class="card">
+          <h2>Fuente</h2>
+          <form class="fields" (ngSubmit)="save()">
+            <label class="form-field"><span class="form-field__label">Nombre</span>
+              <input class="form-field__input" name="name" maxlength="120" required [(ngModel)]="edit.name" /></label>
+            <label class="form-field"><span class="form-field__label">Cuenta de Relay</span>
+              <select class="form-field__input" name="account" [(ngModel)]="edit.account_id">
+                <option value="">Sin vincular</option>
+                @for (account of linkable(); track account.id) {
+                  <option [value]="account.id">{{ account.name }}</option>
+                }
+              </select>
+            </label>
+            <label class="form-field"><span class="form-field__label">Entidad</span>
+              <input class="form-field__input" name="institution" maxlength="120" [(ngModel)]="edit.institution_name" /></label>
+            <label class="form-field"><span class="form-field__label">Identificador</span>
+              <input class="form-field__input" name="identifier" maxlength="64" [(ngModel)]="edit.account_identifier" /></label>
+            <p class="muted small wide">Vincular o desvincular solo cambia quién puede consultar la evidencia; la cuenta y sus movimientos no cambian.
+              Una fuente sin vincular solo la ve quien la creó.</p>
+            <div class="actions wide">
+              <button type="button" class="button button--outline-danger" [disabled]="busy()" (click)="deleting.set(true)"><relay-icon name="trash-2" />Eliminar</button>
+              <button type="button" class="button button--outline" [disabled]="busy()" (click)="archive(!current.archived)">
+                <relay-icon name="archive" />{{ current.archived ? 'Reactivar' : 'Archivar' }}</button>
+              <button type="submit" class="button button--primary" [disabled]="busy() || !edit.name.trim()"><relay-icon name="circle-check" />Guardar</button>
+            </div>
+          </form>
+        </section>
+      }
+
+      @if (deleting()) {
+        <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Eliminar la fuente y su evidencia?" action="Eliminar" [phrase]="current.name"
+          [busy]="busy()" [body]="'Se borrarán ' + current.records_count + ' movimientos bancarios y su procedencia. Tus movimientos y saldos de Relay no cambian. Solo se puede recuperar desde una copia de seguridad.'"
+          (confirmed)="remove()" (cancelled)="deleting.set(false)" />
+      }
+    }
+  `,
+})
+export class BankEvidencePage {
+  readonly id = input.required<string>();
+  private readonly evidence = inject(BankEvidenceApi);
+  private readonly finance = inject(Finance);
+  private readonly router = inject(Router);
+  protected readonly source = signal<EvidenceSource | null>(null);
+  protected readonly records = signal<EvidenceRecord[]>([]);
+  protected readonly total = signal(0);
+  protected readonly nextPage = signal<number | null>(null);
+  protected readonly batches = signal<EvidenceBatch[]>([]);
+  protected readonly open = signal<EvidenceRecordDetail | null>(null);
+  protected readonly loading = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly warnings = signal<string[]>([]);
+  protected readonly picked = signal(false);
+  protected readonly deleting = signal(false);
+  protected readonly optionalColumns = CANONICAL_COLUMNS.filter((column) => !['booked_on', 'amount'].includes(column)).join(', ');
+  protected readonly linkable = computed(() =>
+    this.finance.allAccounts().filter((account) => account.capabilities.write || account.id === this.source()?.account_id),
+  );
+  protected readonly resultLabel = computed(() => {
+    if (this.loading() && !this.records().length) return 'Buscando…';
+    const count = this.total();
+    return `${count.toLocaleString('es-ES')} ${count === 1 ? 'movimiento' : 'movimientos'}`;
+  });
+  protected filters: EvidenceFilters = { order: 'desc' };
+  protected edit = { name: '', account_id: '', institution_name: '', account_identifier: '' };
+  protected readonly day = formatDay;
+  protected readonly dateTime = formatDateTime;
+  protected readonly money = money;
+  private applied: EvidenceFilters = { order: 'desc' };
+
+  constructor() {
+    if (!this.finance.accounts()) void this.finance.refresh();
+    effect(() => {
+      this.id();
+      untracked(() => {
+        this.filters = { order: 'desc' };
+        this.applied = { order: 'desc' };
+        this.open.set(null);
+        void this.reload();
+      });
+    });
+  }
+
+  protected amount(value: string, currency: string): string {
+    return money(value, currency);
+  }
+
+  protected period(source: EvidenceSource): string {
+    return source.first_booked_on ? `${formatDay(source.first_booked_on)} – ${formatDay(source.last_booked_on)}` : '—';
+  }
+
+  protected secondary(record: EvidenceRecord): string {
+    const parts = [record.counterparty_name ? record.description : null, record.remittance_information, record.bank_reference]
+      .filter((part): part is string => !!part)
+      .map((part) => part.replace(/\n/g, ' · '));
+    return parts.join(' · ') || ' ';
+  }
+
+  protected provenance(batch: EvidenceBatch): string {
+    const who = batch.submitted_by_name ?? 'usuario eliminado';
+    const via = batch.channel === 'web' ? CHANNEL_LABELS.web : `${CHANNEL_LABELS[batch.channel]}${batch.credential_label ? ` «${batch.credential_label}»` : ''}`;
+    return [batch.origin, `${via} · ${who}`].filter(Boolean).join(' · ');
+  }
+
+  protected json(value: unknown): string {
+    return JSON.stringify(value, null, 2);
+  }
+
+  protected async search(): Promise<void> {
+    this.applied = { ...this.filters };
+    this.open.set(null);
+    await this.page(1, true);
+  }
+
+  protected async reset(): Promise<void> {
+    this.filters = { order: 'desc' };
+    await this.search();
+  }
+
+  protected async more(): Promise<void> {
+    const next = this.nextPage();
+    if (next) await this.page(next, false);
+  }
+
+  protected async toggle(record: EvidenceRecord): Promise<void> {
+    if (this.open()?.id === record.id) {
+      this.open.set(null);
+      return;
+    }
+    try {
+      this.open.set(await this.evidence.record(record.id));
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    }
+  }
+
+  protected async ingest(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    const current = this.source();
+    if (!file || !current) return;
+    await this.run(async () => {
+      const text = await file.text();
+      const parsed = file.name.toLowerCase().endsWith('.json') ? parseEvidenceJson(text) : parseEvidenceCsv(text);
+      this.warnings.set(parsed.errors);
+      if (!parsed.items.length) throw new Error('El archivo no contiene movimientos válidos');
+      const unreadable = parsed.errors.filter((message) => message.startsWith('Línea'));
+      if (unreadable.length) throw new Error(`Corrige ${unreadable.length === 1 ? 'la línea indicada' : 'las líneas indicadas'}; no se ha añadido nada`);
+      const chunks = chunkByDay(parsed.items);
+      if (!chunks) throw new Error(`Un mismo día tiene más de ${MAX_BATCH_ITEMS} movimientos; divide el archivo`);
+      let inserted = 0;
+      let duplicates = 0;
+      for (const chunk of chunks) {
+        const batch = await this.evidence.ingest(current.id, chunk, file.name);
+        inserted += batch.inserted_count;
+        duplicates += batch.duplicate_count;
+      }
+      input.value = '';
+      this.picked.set(false);
+      await this.reload();
+      return `${inserted} ${inserted === 1 ? 'movimiento nuevo' : 'movimientos nuevos'}${duplicates ? `, ${duplicates} ya estaban guardados` : ''}`;
+    });
+  }
+
+  protected async save(): Promise<void> {
+    const current = this.source();
+    if (!current) return;
+    const text = (value: string) => value.trim() || null;
+    await this.run(async () => {
+      const changes: Record<string, unknown> = {
+        name: this.edit.name.trim(),
+        institution_name: text(this.edit.institution_name) ?? '',
+        account_identifier: text(this.edit.account_identifier) ?? '',
+      };
+      if ((this.edit.account_id || null) !== current.account_id) changes['account_id'] = this.edit.account_id || null;
+      await this.evidence.update(current.id, changes);
+      await this.reload();
+      return 'Fuente guardada';
+    });
+  }
+
+  protected async archive(archived: boolean): Promise<void> {
+    const current = this.source();
+    if (!current) return;
+    await this.run(async () => {
+      await this.evidence.update(current.id, { archived });
+      await this.reload();
+      return archived ? 'Fuente archivada: conserva su evidencia y no admite más movimientos' : 'Fuente reactivada';
+    });
+  }
+
+  protected async remove(): Promise<void> {
+    const current = this.source();
+    if (!current) return;
+    const ok = await this.run(async () => {
+      await this.evidence.remove(current.id);
+      return null;
+    });
+    if (ok) await this.router.navigate(['/settings'], { queryParams: { section: 'bank_evidence' } });
+  }
+
+  private async run(action: () => Promise<string | null>): Promise<boolean> {
+    this.busy.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    try {
+      const message = await action();
+      if (message) this.notice.set(message);
+      return true;
+    } catch (err) {
+      this.error.set(errorMessage(err));
+      return false;
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async reload(): Promise<void> {
+    try {
+      const [source, batches] = await Promise.all([this.evidence.source(this.id()), this.evidence.batches(this.id())]);
+      this.source.set(source);
+      this.batches.set(batches.data);
+      this.edit = {
+        name: source.name,
+        account_id: source.account_id ?? '',
+        institution_name: source.institution_name ?? '',
+        account_identifier: source.account_identifier ?? '',
+      };
+      await this.page(1, true);
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    }
+  }
+
+  private async page(page: number, replace: boolean): Promise<void> {
+    this.loading.set(true);
+    try {
+      const result = await this.evidence.search(this.id(), this.applied, page, PER_PAGE);
+      this.records.set(replace ? result.data : [...this.records(), ...result.data]);
+      this.total.set(result.pagination.total_count);
+      this.nextPage.set(result.pagination.next_page);
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+}

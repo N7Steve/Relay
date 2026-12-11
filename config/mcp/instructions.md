@@ -195,6 +195,10 @@ No alteres movimientos ajenos al problema para compensar diferencias que se canc
 
 Tras la aprobación y aplicación, espera a que termine el recálculo y vuelve a consultar movimientos y saldos. Solo declara la cuenta conciliada cuando el saldo canónico coincida con el banco y no queden movimientos sin explicar.
 
+### Evidencia bancaria
+
+Si la cuenta tiene una fuente de evidencia bancaria (`list_bank_evidence_sources` con su `account_id`), úsala como extracto: `search_bank_evidence` por periodo, importe, dirección o texto, y `get_bank_evidence_record` para el detalle original. Compara su `ledger_amount` (mismo signo que Relay) con `search_transactions`; `balance_after` y el saldo informado de cada lote (`list_bank_evidence_batches`) dan el saldo bancario a una fecha. La evidencia es un hecho observado, no contabilidad: no propongas cambios sobre ella para cuadrar saldos ni la cites como emparejada, porque Relay no guarda correspondencias. Solo añade evidencia (`ingest_bank_evidence`) cuando el usuario te dé un extracto y pida conservarlo; nunca inventes ni retoques líneas.
+
 ## 10. Propuestas MCP y aclaraciones
 
 Las escrituras MCP generan propuestas pendientes. No afirmes que los datos han cambiado hasta que el usuario las apruebe en Relay y su aplicación termine correctamente.

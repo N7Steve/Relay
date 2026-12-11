@@ -119,6 +119,12 @@ export const routes: Routes = [
         title: 'Préstamo · Relay',
         loadComponent: () => import('./pages/loans/loan-detail').then((m) => m.LoanDetailPage),
       },
+      {
+        path: 'bank-evidence/:id',
+        title: 'Evidencia bancaria · Relay',
+        loadComponent: () => import('./pages/bank-evidence').then((m) => m.BankEvidencePage),
+      },
+      { path: 'bank-evidence', redirectTo: '/settings?section=bank_evidence', pathMatch: 'full' },
       // Rules and imports live inside settings, like in classic Relay.
       { path: 'rules', redirectTo: '/settings?section=rules', pathMatch: 'full' },
       { path: 'imports', redirectTo: '/settings?section=imports', pathMatch: 'full' },

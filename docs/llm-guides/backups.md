@@ -27,7 +27,9 @@ attributes, provider metadata, reconciliation and import history; balances,
 holdings, securities, prices and relevant exchange rates; taxonomy and merchant
 customizations; budgets and budget sharing; rules, runs and notification delivery
 deduplication; Agenda series, tags and occurrences; goals, account allocations
-and pledges; documents and statements; supported family and member preferences
+and pledges; documents and statements; bank evidence sources, batches and
+records (raw payloads kept verbatim, digests verifiable after restoring);
+supported family and member preferences
 and insights; Enable Banking connections and account payloads; and Google Drive
 export configurations. Previously connected accounts retain local financial
 observations, authoritative holdings and managed portfolio performance.
