@@ -180,7 +180,7 @@ class BankEvidence::Item
       @errors << "#{@label}.#{field} is too large" if number.abs >= BigDecimal(10)**integer_digits
       @errors << "#{@label}.#{field} must not be negative (use direction)" if absolute && number.negative?
       @errors << "#{@label}.#{field} must be positive" if positive && !number.positive?
-      number
+      number.zero? ? BigDecimal("0") : number
     end
 
     def currency(value, field)

@@ -659,9 +659,10 @@ class Api::DailyOperations
       { id: transfer.id, status: transfer.status, outflow: entry_json(transfer.outflow_transaction.entry), inflow: entry_json(transfer.inflow_transaction.entry) }
     end
 
-    def paginate(scope, args)
+    def paginate(scope, args, columns: nil)
       page, limit = args.fetch("page", 1), args.fetch("per_page", 25)
       count = scope.count
+      scope = scope.select(*columns) if columns
       { data: scope.offset((page - 1) * limit).limit(limit).map { |record| yield record },
         pagination: { page: page, per_page: limit, total_count: count, next_page: page * limit < count ? page + 1 : nil } }
     end

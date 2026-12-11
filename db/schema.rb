@@ -10,9 +10,10 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+  enable_extension "pg_trgm"
   enable_extension "pgcrypto"
 
   # Custom types defined in this database.
@@ -305,10 +306,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
     t.uuid "source_id", null: false
     t.datetime "updated_at", null: false
     t.date "value_date"
+    t.index "(((((COALESCE((description || ' '::text), ''::text) || COALESCE(((counterparty_name)::text || ' '::text), ''::text)) || COALESCE((remittance_information || ' '::text), ''::text)) || COALESCE(((bank_reference)::text || ' '::text), ''::text)) || (COALESCE(counterparty_account, ''::character varying))::text)) gin_trgm_ops", name: "index_bank_evidence_records_on_search_text", using: :gin
     t.index ["batch_id"], name: "index_bank_evidence_records_on_batch_id"
-    t.index ["family_id", "booked_on"], name: "index_bank_evidence_records_on_family_id_and_booked_on"
+    t.index ["family_id", "booked_on", "created_at", "id"], name: "index_bank_evidence_records_on_family_id_chronology"
     t.index ["source_id", "amount"], name: "index_bank_evidence_records_on_source_id_and_amount"
-    t.index ["source_id", "booked_on"], name: "index_bank_evidence_records_on_source_id_and_booked_on"
+    t.index ["source_id", "booked_on", "created_at", "id"], name: "index_bank_evidence_records_on_source_id_chronology"
+    t.index ["source_id", "content_digest"], name: "index_bank_evidence_records_on_source_id_and_content_digest"
     t.index ["source_id", "identity_key"], name: "index_bank_evidence_records_on_source_id_and_identity_key", unique: true
     t.check_constraint "amount >= 0::numeric", name: "bank_evidence_records_amount_absolute"
     t.check_constraint "direction::text = ANY (ARRAY['credit'::character varying::text, 'debit'::character varying::text])", name: "bank_evidence_records_direction"

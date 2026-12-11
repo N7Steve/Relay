@@ -12,12 +12,15 @@ class BankEvidence::Record < ApplicationRecord
   scope :chronological, -> { order(:booked_on, :created_at, :id) }
   scope :reverse_chronological, -> { order(booked_on: :desc, created_at: :desc, id: :desc) }
 
-  # Text search over what the bank wrote about the movement.
-  SEARCHABLE_SQL = "CONCAT_WS(' ', bank_evidence_records.description, bank_evidence_records.counterparty_name, " \
-    "bank_evidence_records.remittance_information, bank_evidence_records.bank_reference, bank_evidence_records.counterparty_account) ILIKE ?".freeze
+  # Must match the trigram expression index, including spaces between present fields.
+  SEARCH_TEXT_SQL = <<~SQL.squish.freeze
+    COALESCE(description || ' ', '') || COALESCE(counterparty_name || ' ', '') ||
+    COALESCE(remittance_information || ' ', '') || COALESCE(bank_reference || ' ', '') ||
+    COALESCE(counterparty_account, '')
+  SQL
 
   def self.matching(text)
-    where(SEARCHABLE_SQL, "%#{sanitize_sql_like(text)}%")
+    where("(#{SEARCH_TEXT_SQL}) ILIKE ?", "%#{sanitize_sql_like(text)}%")
   end
 
   def credit?

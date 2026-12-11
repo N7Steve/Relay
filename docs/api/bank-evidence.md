@@ -37,8 +37,9 @@ observado, no un registro contable.
 | `bank_evidence_records` | Cada movimiento: fecha contable y valor, importe **absoluto**, `direction` (`credit` = entrada, `debit` = salida), moneda, concepto, contraparte y su cuenta, remesa, referencia y código bancario, MCC, saldo tras el movimiento, importe/moneda original y tipo de cambio, `raw_payload` (JSON canónico tal como se recibió), `identity_key` y `content_digest`. |
 
 Todas llevan `family_id` y entran en el backup familiar completo con sus
-vínculos; `raw_payload` se conserva sin reasignar IDs. Índices por fuente y
-fecha, fuente e importe, familia y fecha, y `(source_id, identity_key)` único.
+vínculos; `raw_payload` se conserva sin reasignar IDs. Los índices cubren el
+orden cronológico por fuente y por familia, el importe por fuente, la búsqueda
+de texto con `pg_trgm`, la huella de contenido y la identidad única por fuente.
 
 ## Deduplicación determinista e integridad
 
@@ -54,14 +55,17 @@ flotantes, espacios colapsados, moneda ISO conocida) y calcula:
   identidad: la misma línea enviada después con más detalle se reconoce.
 - **Huella de contenido**: SHA-256 de todos los campos y del payload original.
   `get_bank_evidence_record` la recalcula (`integrity.content_digest_verified`).
-  Un duplicado cuyo contenido difiere se cuenta en `differing_count`; el
-  original **no se sobrescribe**.
+  Entre repeticiones de la misma identidad, se reconocen primero las que
+  conservan la huella exacta, incluso si el extracto cambia el orden o solo
+  incluye algunas. Las coincidencias restantes con contenido distinto se
+  cuentan en `differing_count` y se conserva el original.
 
 Las líneas idénticas de un mismo día deben enviarse en el mismo lote, porque
 las repeticiones se cuentan por envío. Relay web divide los archivos grandes
 por día contable (lotes de hasta 500 líneas). La referencia bancaria forma
-parte de la identidad pero no es suficiente por sí sola: PSD2 no garantiza su
-unicidad.
+parte de la identidad. Si el banco cambia esa referencia u otro campo de
+identidad, se conserva la línea como evidencia adicional. La referencia por sí
+sola no permite deducir si es una rectificación o un movimiento distinto.
 
 ## Ingestión
 

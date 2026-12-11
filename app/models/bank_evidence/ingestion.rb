@@ -25,13 +25,11 @@ class BankEvidence::Ingestion
   def call
     raise BankEvidence::Invalid, "The source is archived and accepts no new evidence" if @source.archived?
     items = validated_items
-    keyed = with_identity_keys(items)
-
     @source.transaction do
       @source.lock!
-      existing = @source.records.where(identity_key: keyed.map(&:last)).pluck(:identity_key, :content_digest).to_h
-      fresh = keyed.reject { |_, key| existing.key?(key) }
-      differing = keyed.count { |item, key| existing.key?(key) && existing[key] != item.content_digest }
+      raise BankEvidence::Invalid, "The source is archived and accepts no new evidence" if @source.archived?
+
+      fresh, differing = classify_items(items)
       dates = items.map(&:booked_on)
       batch = @source.batches.create!(@provenance.merge(
         family_id: @source.family_id, received_count: items.size, inserted_count: fresh.size,
@@ -75,8 +73,31 @@ class BankEvidence::Ingestion
       errors
     end
 
-    def with_identity_keys(items)
-      occurrences = Hash.new(0)
-      items.map { |item| [ item, item.identity_key(occurrences[item.identity_base] += 1) ] }
+    def classify_items(items)
+      groups = items.group_by(&:identity_base)
+      keys = groups.transform_values { |group| group.each_index.map { |index| group.first.identity_key(index + 1) } }
+      stored = @source.records.where(identity_key: keys.values.flatten).pluck(:identity_key).to_set
+      # Look beyond the candidate slots. A partial overlap may contain only
+      # the second of two previously stored variants with the same identity.
+      exact_counts = Hash.new(0).merge(@source.records.where(content_digest: items.map(&:content_digest).uniq).group(:content_digest).count)
+
+      fresh = []
+      differing = 0
+      groups.each do |base, group|
+        available = keys.fetch(base).reject { |key| stored.include?(key) }
+        unmatched = group.reject do |item|
+          digest = item.content_digest
+          next false unless exact_counts[digest].positive?
+
+          exact_counts[digest] -= 1
+          true
+        end
+        # Match identical content first. The remaining known occurrences
+        # absorb changed content, and only the surplus receives new keys.
+        changed_count = unmatched.size - available.size
+        differing += changed_count
+        fresh.concat(unmatched.drop(changed_count).zip(available))
+      end
+      [ fresh, differing ]
     end
 end

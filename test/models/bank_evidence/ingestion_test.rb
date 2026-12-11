@@ -29,9 +29,41 @@ class BankEvidence::IngestionTest < ActiveSupport::TestCase
     enriched = coffee.merge("value_date" => "2026-11-03", "description" => "CAFE CENTRAL")
     batch = ingest([ enriched, enriched, coffee ])
 
-    assert_equal [ 3, 1, 2, 2 ], batch.slice(:received_count, :inserted_count, :duplicate_count, :differing_count).values
+    assert_equal [ 3, 1, 2, 1 ], batch.slice(:received_count, :inserted_count, :duplicate_count, :differing_count).values
     assert_equal 3, @source.records.count, "a third identical coffee in a later export is a new movement"
     assert_equal original, @source.records.where(id: original.map(&:first)).order(:created_at).pluck(:id, :content_digest)
+  end
+
+  test "matches unchanged occurrences before counting corrections within a partial or reordered overlap" do
+    first = line("2026-11-02", "2.40", "debit", description: "Cafe", value_date: "2026-11-02")
+    second = first.merge("value_date" => "2026-11-03")
+    ingest([ first, second ])
+    original = @source.records.order(:id).pluck(:id, :content_digest)
+
+    assert_equal 0, ingest([ second ]).differing_count
+    assert_equal 0, ingest([ second, first ]).differing_count
+    batch = ingest([ second, first.merge("balance_after" => "11") ])
+    assert_equal [ 0, 2, 1 ], batch.slice(:inserted_count, :duplicate_count, :differing_count).values
+    assert_equal original, @source.records.order(:id).pluck(:id, :content_digest)
+  end
+
+  test "keeps changes to identity fields as separate evidence even when the bank reference repeats" do
+    original = line("2026-11-02", "2.40", "debit", description: "Cafe", bank_reference: "R-1")
+    ingest([ original ])
+    amended = original.merge("description" => "Cafe (corrected)")
+
+    assert_equal 1, ingest([ amended ]).inserted_count
+    assert_equal 0, ingest([ amended ]).inserted_count
+    assert_equal [ "Cafe", "Cafe (corrected)" ], @source.records.order(:description).pluck(:description)
+  end
+
+  test "canonicalizes signed zero before deduplication and integrity verification" do
+    original = line("2026-11-02", "-0.00", "debit", balance_after: "-0.00")
+    record = ingest([ original ]).records.sole
+
+    assert record.intact?
+    batch = ingest([ original.merge("amount" => "0", "balance_after" => "0.0") ])
+    assert_equal [ 0, 1, 0 ], batch.slice(:inserted_count, :duplicate_count, :differing_count).values
   end
 
   test "a single invalid line refuses the whole submission" do

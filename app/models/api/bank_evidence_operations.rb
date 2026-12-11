@@ -20,10 +20,8 @@ module Api::BankEvidenceOperations
   end
 
   def search_bank_evidence(args)
-    sources = readable_bank_evidence_sources
-    sources = sources.where(id: bank_evidence_source(args["source_id"]).id) if args["source_id"]
-    sources = sources.where(account_id: args["account_id"]) if args["account_id"]
-    scope = BankEvidence::Record.where(source_id: sources.select(:id))
+    scope = BankEvidence::Record.where(source_id: bank_evidence_search_source_ids(args))
+    scope = scope.where(family_id: family.id) unless args["source_id"] || args["account_id"]
     scope = scope.where(batch_id: args["batch_id"]) if args["batch_id"]
     scope = scope.where("bank_evidence_records.booked_on >= ?", date(args["start_date"])) if args["start_date"]
     scope = scope.where("bank_evidence_records.booked_on <= ?", date(args["end_date"])) if args["end_date"]
@@ -33,7 +31,8 @@ module Api::BankEvidenceOperations
     scope = scope.where(currency: args["currency"]) if args["currency"]
     scope = scope.matching(args["search"].strip) if args["search"].present?
     scope = args["order"] == "asc" ? scope.chronological : scope.reverse_chronological
-    paginate(scope.includes(:source), args) { |record| bank_evidence_record_json(record) }
+    columns = BankEvidence::Record.column_names - [ "raw_payload" ]
+    paginate(scope.includes(:source), args, columns: columns) { |record| bank_evidence_record_json(record) }
   end
 
   def get_bank_evidence_record(args)
@@ -82,6 +81,19 @@ module Api::BankEvidenceOperations
   end
 
   private
+    def bank_evidence_search_source_ids(args)
+      if args["source_id"]
+        source = bank_evidence_source(args["source_id"])
+        return [] if args["account_id"] && !source.account_id&.casecmp?(args["account_id"])
+
+        return source.id
+      end
+
+      sources = readable_bank_evidence_sources
+      sources = sources.where(account_id: args["account_id"]) if args["account_id"]
+      sources.select(:id)
+    end
+
     def readable_bank_evidence_sources
       sources = family.bank_evidence_sources
       return sources.none unless access.readable?
