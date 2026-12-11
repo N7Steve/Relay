@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { FormsModule } from '@angular/forms';
 import {
   AgendaApi,
+  PAYMENT_TYPE_GROUP_LABELS,
   PAYMENT_TYPE_LABELS,
   type Schedule,
   calendarDays,
@@ -23,6 +24,7 @@ import {
   OCCURRENCE_LABELS,
   type PaymentType,
   isOpen,
+  isTransferBased,
   monthLabel,
   monthStart,
   toCents,
@@ -54,12 +56,6 @@ const VIEWS: { value: View; label: string; icon: string }[] = [
 ];
 
 const VIEW_KEY = 'relay-web:agenda-view';
-const SECTION_LABELS: Record<PaymentType, string> = {
-  income: 'Ingresos',
-  expense: 'Gastos',
-  transfer: 'Transferencias',
-};
-
 interface Row {
   occurrence: AgendaOccurrence;
   schedule: Schedule | undefined;
@@ -246,7 +242,7 @@ function readView(): View {
                 (click)="statusFilter.set(option.value)">{{ option.label }} <span class="muted">{{ countFor(option.value) }}</span></button>
             }
           </div>
-          <div class="segmented segmented--small" role="radiogroup" aria-label="Tipo" relayTabIndicator>
+          <div class="segmented segmented--small ag-type-filters" role="radiogroup" aria-label="Tipo" relayTabIndicator>
             @for (option of typeFilters; track option.value) {
               <button type="button" role="radio" [class.active]="typeFilter() === option.value" [attr.aria-checked]="typeFilter() === option.value"
                 (click)="typeFilter.set(option.value)">{{ option.label }}</button>
@@ -575,6 +571,7 @@ function readView(): View {
     .ag-metric-icon { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; color: var(--tone); background-color: color-mix(in oklab, var(--tone) 12%, transparent); }
     .ag-metric-icon .icon { width: 17px; height: 17px; }
     .ag-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+    .ag-type-filters { flex-wrap: wrap; }
     .ag-search { flex: 1; min-width: 200px; }
     .ag-table-card { padding: 0; overflow: hidden; }
     .ag-table-card .ag-section-header { padding-top: 14px; }
@@ -632,9 +629,10 @@ export class AgendaPage {
   ];
   protected readonly typeFilters: { value: TypeFilter; label: string }[] = [
     { value: 'all', label: 'Todos' },
-    { value: 'expense', label: 'Gastos' },
-    { value: 'income', label: 'Ingresos' },
-    { value: 'transfer', label: 'Transferencias' },
+    { value: 'expense', label: PAYMENT_TYPE_GROUP_LABELS.expense },
+    { value: 'income', label: PAYMENT_TYPE_GROUP_LABELS.income },
+    { value: 'transfer', label: PAYMENT_TYPE_GROUP_LABELS.transfer },
+    { value: 'household_contribution', label: PAYMENT_TYPE_GROUP_LABELS.household_contribution },
   ];
   protected readonly movementFilters: { value: MovementFilter; label: string }[] = [
     { value: 'all', label: 'Todos' },
@@ -813,7 +811,7 @@ export class AgendaPage {
   }
 
   protected sectionLabel(value: PaymentType): string {
-    return SECTION_LABELS[value];
+    return PAYMENT_TYPE_GROUP_LABELS[value];
   }
 
   /** Signed like the rows (expenses negative), skipped and rejected occurrences left out. */
@@ -824,7 +822,7 @@ export class AgendaPage {
     );
     if (!totals.length) return formatMoney(0, rows[0]?.occurrence.currency ?? 'EUR');
     return totals
-      .map((total) => this.decimalMoney(type === 'expense' ? -total.total : total.total, total.currency, type !== 'transfer'))
+      .map((total) => this.decimalMoney(type === 'expense' ? -total.total : total.total, total.currency, !isTransferBased(type)))
       .join(' + ');
   }
 
@@ -873,7 +871,7 @@ export class AgendaPage {
 
   protected routeText(schedule: Schedule): string {
     const parts = [this.typeLabel(schedule.payment_type), this.accountName(schedule.account_id)];
-    if (schedule.payment_type === 'transfer' && schedule.target_account_id) parts[1] += ` → ${this.accountName(schedule.target_account_id)}`;
+    if (isTransferBased(schedule.payment_type) && schedule.target_account_id) parts[1] += ` → ${this.accountName(schedule.target_account_id)}`;
     else if (schedule.category_id) parts.push(this.categoryName(schedule.category_id));
     return parts.filter(Boolean).join(' · ');
   }
@@ -881,7 +879,9 @@ export class AgendaPage {
   protected lookFor(schedule: Schedule | undefined): Look {
     if (!schedule) return { tone: 'var(--text-subdued)', icon: 'calendar', logo: null };
     if (isLoanManaged(schedule)) return { tone: 'var(--color-indigo-500)', icon: 'landmark', logo: null };
-    if (schedule.payment_type === 'transfer') return { tone: TYPE_TONES.transfer, icon: 'arrow-right-left', logo: null };
+    if (isTransferBased(schedule.payment_type)) {
+      return { tone: TYPE_TONES[schedule.payment_type], icon: TYPE_ICONS[schedule.payment_type], logo: null };
+    }
     const merchant = this.tx.merchants().find((item) => item.id === schedule.merchant_id);
     const category = this.tx.categories().find((item) => item.id === schedule.category_id);
     return {
@@ -895,14 +895,14 @@ export class AgendaPage {
     const { amount, currency } = row.occurrence;
     const cents = Math.abs(toCents(amount, minorUnits(currency)));
     const signed = row.type === 'expense' ? -cents : cents;
-    const text = formatMoney(signed, currency, { sign: row.type !== 'transfer' && !compact });
+    const text = formatMoney(signed, currency, { sign: !isTransferBased(row.type) && !compact });
     return row.estimated ? `≈${text}` : text;
   }
 
   protected scheduleAmount(schedule: Schedule): string {
     const cents = Math.abs(toCents(schedule.amount, minorUnits(schedule.currency)));
     const signed = schedule.payment_type === 'expense' ? -cents : cents;
-    const text = formatMoney(signed, schedule.currency, { sign: schedule.payment_type !== 'transfer' });
+    const text = formatMoney(signed, schedule.currency, { sign: !isTransferBased(schedule.payment_type) });
     return schedule.amount_estimated ? `≈${text}` : text;
   }
 
@@ -967,7 +967,14 @@ export class AgendaPage {
 
   protected async act(row: Row, action: 'skip' | 'restore' | 'retract'): Promise<void> {
     const { scheduled_payment_id: id, scheduled_date: date, occurrence_id: occurrenceId } = row.occurrence;
-    if (action === 'retract' && !confirm('Se eliminará la transacción creada al confirmar. ¿Deshacer la confirmación?')) return;
+    if (action === 'retract') {
+      const effect = row.type === 'household_contribution'
+        ? 'Se eliminarán la aportación al hogar y los dos movimientos de la transferencia.'
+        : isTransferBased(row.type)
+          ? 'Se eliminarán los dos movimientos de la transferencia.'
+          : 'Se eliminará la transacción creada al confirmar.';
+      if (!confirm(`${effect} ¿Deshacer la confirmación?`)) return;
+    }
     const ok = await this.run(row.key, () => {
       if (action === 'skip') return this.agendaApi.skip(id, date);
       if (action === 'restore') return this.agendaApi.restore(id, occurrenceId!);

@@ -90,7 +90,9 @@ describe('agenda planning', () => {
       amount,
       currency,
     });
-    const types: Record<string, Schedule['payment_type']> = { rent: 'expense', pay: 'income', save: 'transfer' };
+    const types: Record<string, Schedule['payment_type']> = {
+      rent: 'expense', pay: 'income', save: 'transfer', household: 'household_contribution',
+    };
     const flow = monthFlow(
       [
         occurrence('rent', 'confirmed', '800.0'),
@@ -98,6 +100,8 @@ describe('agenda planning', () => {
         occurrence('rent', 'skipped', '999.0'),
         occurrence('pay', 'pending', '2000.0'),
         occurrence('save', 'scheduled', '100.0', 'USD'),
+        occurrence('household', 'confirmed', '450.53'),
+        occurrence('household', 'pending', '49.47'),
         occurrence('gone', 'scheduled', '1.0'),
       ],
       (item) => types[item.scheduled_payment_id],
@@ -106,20 +110,23 @@ describe('agenda planning', () => {
       { type: 'income', currency: 'EUR', total: 2000, done: 0, count: 1, open: 1 },
       { type: 'expense', currency: 'EUR', total: 850.5, done: 800, count: 2, open: 1 },
       { type: 'transfer', currency: 'USD', total: 100, done: 0, count: 1, open: 1 },
+      { type: 'household_contribution', currency: 'EUR', total: 500, done: 450.53, count: 2, open: 1 },
     ]);
   });
 
-  it('splits movements into income, expense and transfer sections, skipping empty types', () => {
+  it('groups household contributions separately from ordinary transfers and skips empty types', () => {
     const rows = [
       { key: 'a', type: 'expense' as const },
       { key: 'b', type: 'transfer' as const },
       { key: 'c', type: 'income' as const },
       { key: 'd', type: 'expense' as const },
+      { key: 'e', type: 'household_contribution' as const },
     ];
     expect(groupByType(rows)).toEqual([
       { type: 'income', rows: [rows[2]] },
       { type: 'expense', rows: [rows[0], rows[3]] },
       { type: 'transfer', rows: [rows[1]] },
+      { type: 'household_contribution', rows: [rows[4]] },
     ]);
     expect(groupByType(rows.filter((row) => row.type === 'expense')).map((group) => group.type)).toEqual(['expense']);
     expect(groupByType([])).toEqual([]);

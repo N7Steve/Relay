@@ -37,7 +37,9 @@ class ScheduledPayment < ApplicationRecord
     quarterly: "quarterly",
     yearly: "yearly"
   }, validate: true
-  enum :payment_type, { expense: "expense", income: "income", transfer: "transfer" }, validate: true
+  enum :payment_type, {
+    expense: "expense", income: "income", transfer: "transfer", household_contribution: "household_contribution"
+  }, validate: true
 
   validates :title, :amount, :currency, :frequency, :start_date, :next_run_date, presence: true
   validates :amount, numericality: { greater_than_or_equal_to: 0, less_than: Float::INFINITY }
@@ -47,8 +49,9 @@ class ScheduledPayment < ApplicationRecord
   before_validation :sync_next_run_date_with_start_date, if: :reset_next_run_date?
   before_validation :clear_end_date_for_once, if: :once?
   before_validation :clear_shared_expense_for_non_expense
-  validates :target_account, presence: true, if: :transfer?
-  validate :target_account_different_from_source, if: :transfer?
+  validates :target_account, presence: true, if: :transfer_based?
+  validate :target_account_different_from_source, if: :transfer_based?
+  validate :household_contribution_accounts, if: :household_contribution?
   validate :frequency_day_within_range
   validate :associations_belong_to_family
   validate :loan_series_shape
@@ -72,6 +75,10 @@ class ScheduledPayment < ApplicationRecord
 
   def loan_managed?
     loan_id.present?
+  end
+
+  def transfer_based?
+    transfer? || household_contribution?
   end
 
   # What an occurrence on `date` pays: the loan's instalment for that month
@@ -157,6 +164,15 @@ class ScheduledPayment < ApplicationRecord
     end
   end
 
+  def update_series!(attributes)
+    with_lock do
+      previous_tag_ids = visible_tag_ids.sort if attributes.key?(:tag_ids) || attributes.key?("tag_ids")
+      update!(attributes)
+      annotations_changed = %w[title category_id merchant_id shared_expense].any? { |attribute| saved_change_to_attribute?(attribute) }
+      sync_confirmed_entries! if annotations_changed || (previous_tag_ids && previous_tag_ids != visible_tag_ids.sort)
+    end
+  end
+
   def sync_confirmed_entries!
     confirmed_spes = scheduled_payment_entries
       .confirmed
@@ -164,9 +180,16 @@ class ScheduledPayment < ApplicationRecord
 
     return if confirmed_spes.empty?
 
+    inflow_ids = confirmed_spes.filter_map { |spe| (spe.transfer_entry || spe.entry)&.entryable_id }
+    contribution_ids = HouseholdContribution.where(inflow_transaction_id: inflow_ids).pluck(:inflow_transaction_id).to_set
     sync_shared_expense = expense? && saved_change_to_shared_expense?
     ActiveRecord::Base.transaction do
       confirmed_spes.each do |spe|
+        if contribution_ids.include?((spe.transfer_entry || spe.entry)&.entryable_id)
+          [ spe.entry, spe.transfer_entry ].compact.each { |leg| leg.transaction.tag_ids = visible_tag_ids }
+          next
+        end
+
         if spe.entry.present? && !spe.entry.loan_contract_locked?
           # Solo sincronizar nombre (no importe, no currency, no fecha)
           spe.entry.update_columns(name: title, updated_at: Time.current)
@@ -206,10 +229,6 @@ class ScheduledPayment < ApplicationRecord
           entry.save!
         end
       end
-
-      # Relay names household contributions after their contributor, not the series.
-      inflow_ids = confirmed_spes.filter_map { |spe| (spe.transfer_entry || spe.entry)&.entryable_id }
-      HouseholdContribution.where(inflow_transaction_id: inflow_ids).find_each(&:normalize_legs!)
     end
   end
 
@@ -380,11 +399,12 @@ class ScheduledPayment < ApplicationRecord
       return :tags if entry.entryable.visible_tag_ids.map(&:to_s).sort != expected_tag_ids
 
       transfer = entry.entryable.paired_transfer
-      if transfer?
+      if transfer_based?
         correct_accounts = transfer &&
           transfer.from_account.id == account_id &&
           transfer.to_account.id == target_account_id
         return :transfer_accounts unless correct_accounts
+        return :household_contribution if household_contribution? && !HouseholdContribution.common_from_transfer?(transfer)
         return :already_linked if transfer.inflow_transaction.entry.from_scheduled_payment?
       elsif transfer
         return :unexpected_transfer
@@ -412,6 +432,12 @@ class ScheduledPayment < ApplicationRecord
       return :already_linked if entry.from_scheduled_payment?
 
       transfer = entry.entryable.paired_transfer
+      if household_contribution? && !(HouseholdContribution.common_from_transfer?(transfer) &&
+          transfer.outflow_transaction.entry.id == entry.id &&
+          transfer.from_account.id == account_id && transfer.to_account.id == target_account_id)
+        errors.add(:base, :invalid_household_contribution_source)
+        raise ActiveRecord::RecordInvalid, self
+      end
       transfer_entry = transfer&.inflow_transaction&.entry
       return :already_linked if transfer_entry&.from_scheduled_payment?
 
@@ -554,6 +580,13 @@ class ScheduledPayment < ApplicationRecord
       errors.add(:target_account, "must be different from source account") if target_account_id == account_id
     end
 
+    def household_contribution_accounts
+      return unless account && target_account
+      return if HouseholdContribution.contributor_for_accounts(account, target_account)
+
+      errors.add(:target_account, :invalid_household_contribution_route)
+    end
+
     def estimated_amount_requires_manual_confirmation
       errors.add(:auto_confirm, :invalid) if amount_estimated? && auto_confirm?
     end
@@ -594,7 +627,7 @@ class ScheduledPayment < ApplicationRecord
     # A contract-managed loan account only takes instalments from the series
     # the loan owns.
     def contract_managed_target_is_owned
-      return if loan_managed? || !transfer? || target_account.nil?
+      return if loan_managed? || !transfer_based? || target_account.nil?
       return unless target_account.accountable_type == "Loan" && target_account.accountable&.contract_managed?
 
       errors.add(:target_account, :loan_contract_closed)

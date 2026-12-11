@@ -4,6 +4,9 @@ es:
     errors:
       messages:
         scheduled_payment_locked: Este movimiento se confirmó desde Agenda; cámbialo o deshazlo desde su programación
+        invalid_household_contribution_route: debe ser una cuenta del hogar del que es miembro el titular de la cuenta de origen
+        invalid_household_contribution_source: Elige una transferencia confirmada desde la cuenta de origen que financie este hogar
+        household_contribution_not_recorded: No se pudo registrar la aportación para este hogar
   scheduled_payments:
     movement_locked: "Este movimiento se confirmó desde Agenda: su programación fija el nombre, la fecha y el importe. Cámbialo o deshazlo desde ahí."
     agenda:
@@ -108,6 +111,7 @@ es:
         expense: Gastos
         income: Ingresos
         transfer: Transferencias
+        household_contribution: Aportaciones al hogar
       older_pending:
         one: "Tienes %{count} confirmación pendiente de meses anteriores."
         other: "Tienes %{count} confirmaciones pendientes de meses anteriores."
@@ -199,6 +203,7 @@ es:
         expense: Gasto
         income: Ingreso
         transfer: Transferencia
+        household_contribution: Aportación al hogar
       target_account_label: Cuenta destino
       select_target_account: Seleccionar cuenta destino
       frequency_label: Frecuencia

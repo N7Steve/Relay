@@ -22,7 +22,7 @@
             <%= render "scheduled_payments/merchant_icon", payment: payment %>
             <div class="min-w-0">
               <p class="font-medium text-primary break-words"><%= payment.title %></p>
-              <p class="text-sm text-secondary"><%= payment.account.name %><% if payment.transfer? %> → <%= payment.target_account.name %><% end %> · <%= t("scheduled_payments.form.frequencies.#{payment.frequency}") %><% if payment.amount_estimated? %> · <%= t("scheduled_payments.estimated") %><% end %></p>
+              <p class="text-sm text-secondary"><%= payment.account.name %><% if payment.transfer_based? %> → <%= payment.target_account.name %><% end %> · <%= t("scheduled_payments.form.frequencies.#{payment.frequency}") %><% if payment.amount_estimated? %> · <%= t("scheduled_payments.estimated") %><% end %></p>
               <% if payment.next_run_date && !payment.completed? %>
                 <p class="text-xs text-secondary"><%= t("scheduled_payments.agenda.next_run", date: l(payment.next_run_date, format: :long)) %></p>
               <% end %>

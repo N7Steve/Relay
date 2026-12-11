@@ -93,6 +93,14 @@ Las series de gastos aceptan `shared_expense`. Al cambiarlo se actualiza la
 marca de los cargos vinculados y se aplica el valor a los cargos nuevos.
 La activación solicita un estado deseado y no reactiva series completadas.
 
+El tipo `household_contribution` programa aportaciones al fondo común. Requiere
+una cuenta personal de origen cuyo titular pertenezca a la cuenta del hogar de
+destino. Al confirmar se registran ambos movimientos, el enlace de transferencia
+y la aportación en una sola operación. Al deshacer se eliminan juntos.
+Una serie existente puede cambiar a este tipo mediante `update_scheduled_payment`
+enviando su identificador y `payment_type`. El cambio de tipo conserva las
+ocurrencias, los movimientos y los saldos existentes.
+
 Confirmar fecha/ocurrencia usa los bloqueos y la unicidad del modelo y no crea
 dos movimientos al reintentarse. Las transferencias requieren escritura en
 ambos extremos. Modificar una serie comprueba también las cuentas de sus

@@ -28,7 +28,7 @@ class HouseholdContribution < ApplicationRecord
   class << self
     # Records an unambiguous contribution: a confirmed transfer from an account
     # owned by a household member into the household account.
-    def record_from_transfer(transfer)
+    def record_from_transfer(transfer, strict: false)
       return unless transfer.confirmed?
       account = transfer.to_account
       return unless account&.household?
@@ -49,6 +49,8 @@ class HouseholdContribution < ApplicationRecord
         create!(account: account, inflow_transaction: transfer.inflow_transaction, contributor: contributor, purpose: "common")
       end
     rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => error
+      raise if strict
+
       DebugLogEntry.capture(category: "household", level: "warn", source: "household_contribution",
         message: "Household contribution not recorded: #{error.message}", account: account, metadata: { transfer_id: transfer.id })
       nil
@@ -98,11 +100,19 @@ class HouseholdContribution < ApplicationRecord
 
     def suggested_contributor(entry, transfer: entry.transaction.paired_transfer)
       return unless transfer&.confirmed?
-      source = transfer.from_account
-      return if source.nil? || source.household?
+
+      contributor_for_accounts(transfer.from_account, entry.account)
+    end
+
+    def common_from_transfer?(transfer)
+      transfer&.confirmed? && transfer.inflow_transaction.recorded_household_contribution&.purpose == "common"
+    end
+
+    def contributor_for_accounts(source, destination)
+      return if source.nil? || source.household? || !destination&.household?
 
       owner = source.owner
-      owner if owner && entry.account.household_member?(owner)
+      owner if destination.household_member?(owner)
     end
   end
 

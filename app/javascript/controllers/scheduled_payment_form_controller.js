@@ -25,7 +25,7 @@ export default class extends Controller {
     if (this.hasTransferFieldsTarget) {
       this.transferFieldsTarget.classList.toggle(
         "hidden",
-        paymentType !== "transfer",
+        !["transfer", "household_contribution"].includes(paymentType),
       );
     }
     if (this.hasSharedExpenseFieldsTarget) {

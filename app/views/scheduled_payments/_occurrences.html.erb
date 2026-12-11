@@ -6,7 +6,7 @@
       <%= render DS::EmptyState.new(icon: "calendar-check", title: t("scheduled_payments.empty_month")) %>
     <% end %>
   <% else %>
-    <% %w[expense income transfer].each do |payment_type| %>
+    <% ScheduledPayment.payment_types.each_key do |payment_type| %>
       <% grouped_occurrences = occurrences.select { |occurrence| occurrence.scheduled_payment.payment_type == payment_type } %>
       <% next if grouped_occurrences.empty? %>
 

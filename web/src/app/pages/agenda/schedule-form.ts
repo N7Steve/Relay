@@ -4,7 +4,7 @@ import { AgendaApi, FREQUENCIES, type Frequency, PAYMENT_TYPE_LABELS, type Sched
 import { errorMessage } from '../../core/api';
 import { Finance } from '../../core/finance';
 import { isoDate, normalizeAmount } from '../../core/format';
-import { FREQUENCY_LABELS, type PaymentType } from '../../core/planning';
+import { FREQUENCY_LABELS, type PaymentType, isTransferBased } from '../../core/planning';
 import { Transactions } from '../../core/transactions';
 import { CategoryPicker, MerchantMark, MerchantPicker } from '../../shared/category-picker';
 import { Icon } from '../../shared/icon';
@@ -12,18 +12,7 @@ import { CategoryPill, TagPill } from '../../shared/pills';
 import { CatalogDialog } from '../settings/catalog-dialog';
 import { Session } from '../../core/session';
 
-const TYPE_ICONS: Record<PaymentType, string> = {
-  expense: 'arrow-up-right',
-  income: 'arrow-down-left',
-  transfer: 'arrow-left-right',
-};
-
-/** Accent of the dialog for each kind, as in the new-transaction drawer. */
-const TYPE_TONES: Record<PaymentType, string> = {
-  expense: 'var(--amount-out)',
-  income: 'var(--amount-in)',
-  transfer: 'var(--color-indigo-500)',
-};
+import { TYPE_ICONS, TYPE_TONES } from './presentation';
 
 /**
  * Creates or edits a scheduled payment (classic scheduled_payments/_form),
@@ -39,6 +28,11 @@ const TYPE_TONES: Record<PaymentType, string> = {
     .schedule-options .txd-option { padding: 10px 0; }
     .schedule-options .txd-option:first-of-type { padding-top: 0; border-top: 0; }
     .schedule-options .txd-option:last-of-type { padding-bottom: 0; }
+    .schedule-types { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .schedule-types .txd-nature-option--household_contribution.active {
+      color: var(--color-violet-500);
+      background-color: color-mix(in oklab, var(--color-violet-500) 12%, transparent);
+    }
   `,
   template: `
     <relay-catalog-dialog [eyebrow]="schedule() ? 'Editar programación' : 'Nuevo pago programado'" icon="calendar-clock"
@@ -50,7 +44,7 @@ const TYPE_TONES: Record<PaymentType, string> = {
 
         <section class="txd-card">
           <h3 class="txd-card-title"><relay-icon name="receipt" />Movimiento</h3>
-          <div class="txd-nature txd-nature--three" role="radiogroup" aria-label="Tipo de movimiento">
+          <div class="txd-nature schedule-types" role="radiogroup" aria-label="Tipo de movimiento">
             @for (type of paymentTypes; track type) {
               <button type="button" role="radio" [class]="'txd-nature-option txd-nature-option--' + type"
                 [class.active]="form.payment_type === type" [attr.aria-checked]="form.payment_type === type" (click)="setType(type)">
@@ -61,23 +55,26 @@ const TYPE_TONES: Record<PaymentType, string> = {
           <label class="form-field">
             <span class="form-field__label">Título</span>
             <input class="form-field__input" name="title" required [(ngModel)]="form.title"
-              [placeholder]="form.payment_type === 'transfer' ? 'Ej. Ahorro mensual' : 'Ej. Alquiler'" />
+              [placeholder]="form.payment_type === 'household_contribution' ? 'Ej. Aportación mensual' : form.payment_type === 'transfer' ? 'Ej. Ahorro mensual' : 'Ej. Alquiler'" />
           </label>
-          @if (form.payment_type === 'transfer') {
-            <div class="txd-route-form">
+          @if (isTransferBased(form.payment_type)) {
+            <div [class]="form.payment_type === 'transfer' ? 'txd-route-form' : 'form-grid'">
               <label class="form-field">
-                <span class="form-field__label">Desde</span>
-                <select class="form-field__input" name="account" [(ngModel)]="form.account_id">
-                  @for (account of accounts(); track account.id) {
+                <span class="form-field__label">{{ form.payment_type === 'transfer' ? 'Desde' : 'Cuenta personal de origen' }}</span>
+                <select class="form-field__input" name="account" [ngModel]="form.account_id" (ngModelChange)="setSource($event)">
+                  <option value="" disabled>Elige una cuenta</option>
+                  @for (account of sourceAccounts(); track account.id) {
                     <option [value]="account.id">{{ account.name }}</option>
                   }
                 </select>
               </label>
-              <button type="button" class="txd-swap" aria-label="Intercambiar origen y destino" title="Intercambiar" (click)="swapAccounts()">
-                <relay-icon name="arrow-left-right" />
-              </button>
+              @if (form.payment_type === 'transfer') {
+                <button type="button" class="txd-swap" aria-label="Intercambiar origen y destino" title="Intercambiar" (click)="swapAccounts()">
+                  <relay-icon name="arrow-left-right" />
+                </button>
+              }
               <label class="form-field">
-                <span class="form-field__label">Hacia</span>
+                <span class="form-field__label">{{ form.payment_type === 'transfer' ? 'Hacia' : 'Cuenta del hogar' }}</span>
                 <select class="form-field__input" name="target" [(ngModel)]="form.target_account_id">
                   <option [ngValue]="null" disabled>Elige una cuenta</option>
                   @for (account of targetAccounts(); track account.id) {
@@ -131,7 +128,7 @@ const TYPE_TONES: Record<PaymentType, string> = {
 
         <section class="txd-card">
           <h3 class="txd-card-title"><relay-icon name="shapes" />Clasificación</h3>
-          @if (form.payment_type !== 'transfer') {
+          @if (!isTransferBased(form.payment_type)) {
             <div class="txd-field">
               <span class="txd-label">Categoría</span>
               <button #categoryTrigger type="button" class="txd-select" [attr.aria-expanded]="pickingCategory()"
@@ -243,7 +240,8 @@ export class AgendaScheduleForm implements OnInit {
   readonly closed = output<void>();
 
   protected readonly frequencies = FREQUENCIES;
-  protected readonly paymentTypes: PaymentType[] = ['expense', 'income', 'transfer'];
+  protected readonly paymentTypes: PaymentType[] = ['expense', 'income', 'transfer', 'household_contribution'];
+  protected readonly isTransferBased = isTransferBased;
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly pickingCategory = signal(false);
@@ -281,7 +279,16 @@ export class AgendaScheduleForm implements OnInit {
 
   protected setType(type: PaymentType): void {
     this.form.payment_type = type;
-    if (type === 'transfer' && this.form.target_account_id === this.form.account_id) this.form.target_account_id = null;
+    const sources = this.sourceAccounts();
+    const source = sources.find((account) => account.id === this.form.account_id) ?? sources[0];
+    this.setSource(source?.id ?? '');
+  }
+
+  protected setSource(id: string): void {
+    this.form.account_id = id;
+    if (!this.targetAccounts().some((account) => account.id === this.form.target_account_id)) {
+      this.form.target_account_id = null;
+    }
   }
 
   protected currency(): string {
@@ -289,7 +296,13 @@ export class AgendaScheduleForm implements OnInit {
   }
 
   protected targetAccounts() {
-    return this.accounts().filter((account) => account.id !== this.form.account_id);
+    const household = this.form.payment_type === 'household_contribution';
+    return this.accounts().filter((account) => account.id !== this.form.account_id && (!household || account.household));
+  }
+
+  protected sourceAccounts() {
+    if (this.form.payment_type !== 'household_contribution') return this.accounts();
+    return this.accounts().filter((account) => !account.household && !!account.owner);
   }
 
   protected swapAccounts(): void {
@@ -327,19 +340,20 @@ export class AgendaScheduleForm implements OnInit {
     try {
       if (!form.title.trim()) throw new Error('Escribe un título');
       if (!account) throw new Error('Elige una cuenta');
-      if (form.payment_type === 'transfer' && !form.target_account_id) throw new Error('Elige la cuenta de destino');
-      if (form.payment_type === 'transfer' && form.target_account_id === form.account_id) throw new Error('Las cuentas deben ser distintas');
+      const transfer = isTransferBased(form.payment_type);
+      if (transfer && !form.target_account_id) throw new Error('Elige la cuenta de destino');
+      if (transfer && form.target_account_id === form.account_id) throw new Error('Las cuentas deben ser distintas');
       if (!form.start_date) throw new Error('Elige la fecha');
-      const transfer = form.payment_type === 'transfer';
+      const previousTransfer = editing && isTransferBased(editing.payment_type) ? editing : null;
       input = {
         ...form,
         title: form.title.trim(),
         amount: normalizeAmount(form.amount),
-        currency: account.currency,
+        currency: editing?.account_id === account.id ? editing.currency : account.currency,
         end_date: form.frequency === 'once' ? null : form.end_date || null,
         target_account_id: transfer ? form.target_account_id : null,
-        category_id: transfer ? null : form.category_id,
-        merchant_id: transfer ? null : form.merchant_id,
+        category_id: transfer ? previousTransfer?.category_id ?? null : form.category_id,
+        merchant_id: transfer ? previousTransfer?.merchant_id ?? null : form.merchant_id,
         // Like classic: an estimated amount needs the real figure, so it is never confirmed automatically.
         auto_confirm: form.amount_estimated ? false : form.auto_confirm,
         shared_expense: form.payment_type === 'expense' && form.shared_expense,

@@ -7,7 +7,7 @@
       <p class="font-medium text-sm text-primary truncate"><%= payment.title %></p>
       <p class="text-xs text-secondary truncate">
         <%= t("scheduled_payments.form.payment_types.#{payment.payment_type}") %> · <%= payment.account.name %>
-        <% if payment.transfer? %> → <%= payment.target_account.name %><% end %>
+        <% if payment.transfer_based? %> → <%= payment.target_account.name %><% end %>
         <% if occurrence.amount_estimated? %> · <%= t("scheduled_payments.estimated") %><% end %>
       </p>
     </div>

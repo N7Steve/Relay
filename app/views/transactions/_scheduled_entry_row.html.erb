@@ -25,7 +25,7 @@
       </div>
       <div class="text-secondary text-xs font-normal">
         <%= sp.account.name %>
-        <% if sp.transfer? && sp.target_account.present? %> → <%= sp.target_account.name %><% end %>
+        <% if sp.transfer_based? && sp.target_account.present? %> → <%= sp.target_account.name %><% end %>
       </div>
     </div>
   </div>

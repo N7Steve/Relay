@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { AgendaApi, type Schedule } from '../../core/agenda';
 import { errorMessage } from '../../core/api';
 import { normalizeAmount, shortDate } from '../../core/format';
-import { FREQUENCY_LABELS, type PaymentType } from '../../core/planning';
+import { FREQUENCY_LABELS, type PaymentType, isTransferBased } from '../../core/planning';
 import { Icon } from '../../shared/icon';
 
 /** Shared look of Agenda's modal dialogs. */
@@ -47,8 +47,12 @@ export interface ConfirmTarget {
           <button type="button" class="icon-button" aria-label="Cerrar" (click)="dialog.close()"><relay-icon name="x" /></button>
         </header>
         <p class="muted small">
-          Se creará {{ item().type === 'transfer' ? 'la transferencia desde' : 'la transacción en' }} {{ item().account }}
-          @if (item().type === 'transfer' && item().target) {
+          @if (item().type === 'household_contribution') {
+            Se registrará la aportación al hogar desde {{ item().account }}
+          } @else {
+            Se creará {{ isTransferBased(item().type) ? 'la transferencia desde' : 'la transacción en' }} {{ item().account }}
+          }
+          @if (isTransferBased(item().type) && item().target) {
             hacia {{ item().target }}
           }
           · programado el {{ short(item().scheduledDate) }}.
@@ -104,6 +108,7 @@ export class AgendaConfirmDialog implements OnInit {
   readonly today = input.required<string>();
   readonly confirmed = output<void>();
   readonly closed = output<void>();
+  protected readonly isTransferBased = isTransferBased;
   protected amount = '';
   protected date = '';
   protected readonly busy = signal(false);

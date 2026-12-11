@@ -416,14 +416,14 @@ class ScheduledPayment::WealthForecast
         return Event.new(date: entries.map(&:date).max, delta:, estimated: false, uncertainty: 0.to_d, investment_delta:)
       end
 
-      delta = if payment.transfer?
+      delta = if payment.transfer_based?
         transfer_delta(payment, date)
       elsif current_asset_ids.include?(payment.account_id)
         payment.income? ? converted_amount(payment, date) : -converted_amount(payment, date)
       else
         0.to_d
       end
-      investment_delta = if payment.transfer?
+      investment_delta = if payment.transfer_based?
         scheduled_investment_delta(payment, date)
       elsif current_investment_ids.include?(payment.account_id)
         delta
@@ -448,7 +448,7 @@ class ScheduledPayment::WealthForecast
     end
 
     def scheduled_investment_delta(payment, date)
-      return 0.to_d unless payment.transfer?
+      return 0.to_d unless payment.transfer_based?
       source = current_investment_ids.include?(payment.account_id)
       target = current_investment_ids.include?(payment.target_account_id)
       return 0.to_d if source == target

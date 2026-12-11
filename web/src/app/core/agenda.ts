@@ -43,6 +43,14 @@ export const PAYMENT_TYPE_LABELS: Record<PaymentType, string> = {
   expense: 'Gasto',
   income: 'Ingreso',
   transfer: 'Transferencia',
+  household_contribution: 'Aportación al hogar',
+};
+
+export const PAYMENT_TYPE_GROUP_LABELS: Record<PaymentType, string> = {
+  income: 'Ingresos',
+  expense: 'Gastos',
+  transfer: 'Transferencias',
+  household_contribution: 'Aportaciones al hogar',
 };
 
 export interface ScheduleInput {
@@ -185,7 +193,7 @@ export function monthFlow(
 }
 
 /** Order of the Agenda's movement types: what comes in, what goes out, what moves between accounts. */
-export const FLOW_ORDER: readonly PaymentType[] = ['income', 'expense', 'transfer'];
+export const FLOW_ORDER: readonly PaymentType[] = ['income', 'expense', 'transfer', 'household_contribution'];
 
 /** Rows split by payment type in FLOW_ORDER, empty types left out (classic's scheduled_payments/_occurrences). */
 export function groupByType<T extends { type: PaymentType }>(rows: readonly T[]): { type: PaymentType; rows: T[] }[] {
@@ -283,7 +291,7 @@ export class AgendaApi {
     return this.api.write('skip_scheduled_date', { scheduled_payment_id: paymentId, scheduled_date: scheduledDate });
   }
 
-  /** Undo a confirmation (removes the created transaction). */
+  /** Undo a confirmation and remove its associated movements. */
   retract(paymentId: string, occurrenceId: string): Promise<unknown> {
     return this.api.write('retract_scheduled_entry', { scheduled_payment_id: paymentId, occurrence_id: occurrenceId });
   }

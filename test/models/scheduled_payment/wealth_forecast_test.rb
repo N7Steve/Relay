@@ -58,6 +58,22 @@ class ScheduledPayment::WealthForecastTest < ActiveSupport::TestCase
     assert_equal 0, forecast.scheduled_monthly_change.amount
   end
 
+  test "pending household contributions are internal transfers in the wealth forecast" do
+    target = @family.accounts.create!(name: "Household", balance: 0, currency: @family.currency, owner: @user, accountable: Depository.new)
+    member = users(:family_member)
+    target.share_with!(member, permission: "full_control")
+    target.replace_household_members!([ { user_id: @user.id }, { user_id: member.id } ])
+    ScheduledPayment.create!(
+      family: @family, account: accounts(:depository), target_account: target,
+      title: "Mortgage contribution", amount: "450.53", currency: @family.currency, frequency: "monthly",
+      start_date: Date.current + 4.days, payment_type: "household_contribution"
+    )
+
+    forecast = build_forecast(horizon: 1)
+    assert_equal 0, forecast.scheduled_event_count
+    assert_equal 0, forecast.scheduled_monthly_change.amount
+  end
+
   test "one-time transactions do not affect the historical trend" do
     original_savings = build_forecast.historical_monthly_savings.amount
     transaction = Transaction.create!(kind: "one_time")

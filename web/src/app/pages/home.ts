@@ -12,6 +12,7 @@ import {
   Planning,
   type ScheduledPayment,
   isOpen,
+  isTransferBased,
   monthStart,
   toCents,
 } from '../core/planning';
@@ -31,6 +32,7 @@ import { SettingsApi } from '../core/settings';
 import { type ArrangeItem, type ArrangeResult, SectionArranger } from '../shared/section-arranger';
 import { SectionLayout } from '../shared/section-order';
 import { DEFAULT_HOME_ORDER, HOME_WIDGETS, type HomeWidgetKey, fullRowWidgets } from './home-layout';
+import { TYPE_ICONS, TYPE_TONES } from './agenda/presentation';
 
 type Range = '1m' | '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y' | 'all';
 
@@ -76,14 +78,14 @@ export function upcomingItems(
       const payment = payments.get(occurrence.scheduled_payment_id);
       const type = payment?.payment_type ?? 'expense';
       const cents = Math.abs(toCents(occurrence.amount, minorUnits(occurrence.currency)));
-      const signed = type === 'income' ? cents : type === 'transfer' ? cents : -cents;
+      const signed = type === 'expense' ? -cents : cents;
       return {
         key: `${occurrence.scheduled_payment_id}:${occurrence.scheduled_date}`,
         date: occurrence.scheduled_date,
         title: payment?.title ?? 'Programación',
         type,
         frequency: FREQUENCY_LABELS[payment?.frequency ?? ''] ?? '',
-        amount: formatMoney(signed, occurrence.currency, { sign: type !== 'transfer' }),
+        amount: formatMoney(signed, occurrence.currency, { sign: !isTransferBased(type) }),
         overdue: occurrence.scheduled_date < today,
         merchantId: payment?.merchant_id ?? null,
         categoryId: payment?.category_id ?? null,
@@ -741,6 +743,7 @@ export class HomePage {
 
   /** Avatar of an upcoming item, as transaction rows: transfer, merchant logo, then category. */
   protected upcomingLook(item: Upcoming): { logo: string | null; icon: string; color: string } {
+    if (item.type === 'household_contribution') return { logo: null, icon: TYPE_ICONS[item.type], color: TYPE_TONES[item.type] };
     if (item.type === 'transfer') return { logo: null, icon: 'arrow-right-left', color: '#444CE7' };
     const merchant = item.merchantId ? this.tx.merchants().find((row) => row.id === item.merchantId) : undefined;
     if (merchant?.logo_url) return { logo: merchant.logo_url, icon: 'store', color: '#737373' };

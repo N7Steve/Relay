@@ -26,7 +26,7 @@ class ScheduledPayment::HistoryExplanation
           # Scope each linked leg to its declared account; do not allow a malformed
           # historical link to suppress unrelated financial evidence.
           ids << entry_id if entry_id && accounts_by_entry[entry_id] == payment.account_id
-          ids << transfer_entry_id if transfer_entry_id && payment.transfer? && accounts_by_entry[transfer_entry_id] == payment.target_account_id
+          ids << transfer_entry_id if transfer_entry_id && payment.transfer_based? && accounts_by_entry[transfer_entry_id] == payment.target_account_id
         end
       end
     end

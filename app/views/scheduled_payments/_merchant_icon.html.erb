@@ -1,7 +1,8 @@
 <%# locals: (payment:, size: "lg") %>
-<% if payment.transfer? %>
-  <%= render DS::FilledIcon.new(icon: "arrow-right-left", hex_color: Category::TRANSFER_COLOR, size: size, rounded: true,
-        description: t("scheduled_payments.form.payment_types.transfer")) %>
+<% if payment.transfer_based? %>
+  <%= render DS::FilledIcon.new(icon: payment.household_contribution? ? "house" : "arrow-right-left",
+        hex_color: Category::TRANSFER_COLOR, size: size, rounded: true,
+        description: t("scheduled_payments.form.payment_types.#{payment.payment_type}")) %>
 <% elsif (merchant_logo_url = payment.merchant&.display_logo_url(family: Current.family)).present? %>
   <%= image_tag merchant_logo_url,
         class: class_names("rounded-full shrink-0 object-cover", size.to_s == "sm" ? "w-6 h-6" : "w-9 h-9"),

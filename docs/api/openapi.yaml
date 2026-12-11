@@ -7533,6 +7533,7 @@ components:
           - expense
           - income
           - transfer
+          - household_contribution
         auto_confirm:
           type: boolean
         amount_estimated:
@@ -7614,6 +7615,7 @@ components:
           - expense
           - income
           - transfer
+          - household_contribution
         auto_confirm:
           type: boolean
         amount_estimated:

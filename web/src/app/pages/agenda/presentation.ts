@@ -7,12 +7,14 @@ export const TYPE_TONES: Record<PaymentType, string> = {
   expense: 'var(--amount-out)',
   income: 'var(--amount-in)',
   transfer: 'var(--color-blue-500)',
+  household_contribution: 'var(--color-violet-500)',
 };
 
 export const TYPE_ICONS: Record<PaymentType, string> = {
   expense: 'arrow-up-right',
   income: 'arrow-down-left',
   transfer: 'arrow-right-left',
+  household_contribution: 'house',
 };
 
 export function totalsText(values: { amount: string; currency: string }[] | undefined): string {

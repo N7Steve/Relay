@@ -18,10 +18,11 @@ class ScheduledPaymentsController < ApplicationController
         .find(params[:from_entry_id])
 
       transaction = source_entry.entryable
-      is_transfer = transaction.transfer.present?
+      transfer = transaction.transfer
+      is_transfer = transfer.present?
       if is_transfer
-        source_entry = transaction.transfer.outflow_transaction.entry
-        [ source_entry.account, transaction.transfer.to_account ].each do |account|
+        source_entry = transfer.outflow_transaction.entry
+        [ source_entry.account, transfer.to_account ].each do |account|
           Current.family.accounts.writable_by(Current.user).find(account.id)
         end
         transaction = source_entry.entryable
@@ -36,9 +37,9 @@ class ScheduledPaymentsController < ApplicationController
         merchant_id: transaction.respond_to?(:merchant_id) ? transaction.merchant_id : nil,
         start_date: source_entry.date,
         frequency: "monthly",
-        payment_type: is_transfer ? "transfer" : (source_entry.amount.positive? ? "expense" : "income"),
+        payment_type: source_payment_type(source_entry, transfer),
         shared_expense: !is_transfer && source_entry.amount.positive? && transaction.shared_expense?,
-        target_account_id: is_transfer ? transaction.transfer.to_account&.id : nil
+        target_account_id: transfer&.to_account&.id
       )
 
       # Pre-select tags
@@ -98,13 +99,13 @@ class ScheduledPaymentsController < ApplicationController
     @scheduled_payment = find_scheduled_payment
     return reject_loan_managed_change if @scheduled_payment.loan_managed?
 
-    attributes = scheduled_payment_params
-    updated = @scheduled_payment.with_lock do
-      # Association writers (tags) can write before model validation fails.
-      raise ActiveRecord::Rollback unless @scheduled_payment.update(attributes)
-
-      @scheduled_payment.sync_confirmed_entries!
+    updated = begin
+      @scheduled_payment.update_series!(scheduled_payment_params)
       true
+    rescue ActiveRecord::RecordInvalid => error
+      raise unless error.record == @scheduled_payment
+
+      false
     end
     if updated
       flash[:notice] = t("scheduled_payments.updated")
@@ -242,6 +243,12 @@ class ScheduledPaymentsController < ApplicationController
   end
 
   private
+    def source_payment_type(entry, transfer)
+      return entry.amount.positive? ? "expense" : "income" unless transfer
+      return "household_contribution" if HouseholdContribution.common_from_transfer?(transfer)
+
+      "transfer"
+    end
 
     def set_agenda_breadcrumbs
       @breadcrumbs = [

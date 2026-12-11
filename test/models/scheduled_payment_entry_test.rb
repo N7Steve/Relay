@@ -84,6 +84,21 @@ class ScheduledPaymentEntryTest < ActiveSupport::TestCase
     assert_raises(ActiveRecord::RecordInvalid) { transfer.reschedule!(Date.current - 1.day) }
   end
 
+  test "household contribution confirmation rolls back when the household record cannot be saved" do
+    target = @family.accounts.create!(name: "Household", owner: @account.owner, balance: 0, currency: "USD", accountable: Depository.new)
+    member = users(:family_member)
+    target.share_with!(member, permission: "full_control")
+    target.replace_household_members!([ { user_id: @account.owner_id }, { user_id: member.id } ])
+    @sp.update!(payment_type: "household_contribution", target_account: target)
+    occurrence = @sp.scheduled_payment_entries.create!(scheduled_date: Date.current)
+    HouseholdContribution.expects(:create!).raises(ActiveRecord::RecordInvalid.new(HouseholdContribution.new))
+
+    assert_no_difference [ "Entry.count", "Transaction.count", "Transfer.count", "HouseholdContribution.count" ] do
+      assert_raises(ActiveRecord::RecordInvalid) { occurrence.confirm! }
+    end
+    assert_equal [ "pending", nil, nil ], occurrence.reload.values_at(:status, :entry_id, :transfer_entry_id)
+  end
+
   test "cannot destroy an entry linked to a confirmed scheduled payment entry" do
     pending_spe = @sp.scheduled_payment_entries.create!(scheduled_date: Date.current, status: "pending")
     pending_spe.confirm!

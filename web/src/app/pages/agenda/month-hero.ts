@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { type FlowTotal, type Schedule, monthFlow } from '../../core/agenda';
+import { FLOW_ORDER, PAYMENT_TYPE_GROUP_LABELS, type FlowTotal, type Schedule, monthFlow } from '../../core/agenda';
 import { type Agenda, type PaymentType, monthLabel } from '../../core/planning';
 import { Icon } from '../../shared/icon';
 import { TYPE_ICONS, TYPE_TONES, decimalMoney, totalsText } from './presentation';
@@ -7,7 +7,8 @@ import { TYPE_ICONS, TYPE_TONES, decimalMoney, totalsText } from './presentation
 const FLOW_LABELS: Record<PaymentType, string> = {
   income: 'Ingresos previstos',
   expense: 'Gastos previstos',
-  transfer: 'Transferencias',
+  transfer: PAYMENT_TYPE_GROUP_LABELS.transfer,
+  household_contribution: PAYMENT_TYPE_GROUP_LABELS.household_contribution,
 };
 
 /** The month at a glance: what is left to pay, what is open or overdue and the expected flows. */
@@ -80,7 +81,7 @@ const FLOW_LABELS: Record<PaymentType, string> = {
     .ag-counter .icon { width: 14px; height: 14px; }
     .ag-counter--overdue { color: var(--amount-out); background-color: color-mix(in oklab, var(--amount-out) 10%, transparent); }
     .ag-counter--overdue strong { color: var(--amount-out); }
-    .ag-flows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-left: 24px; border-left: 1px solid var(--border-primary); }
+    .ag-flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; padding-left: 24px; border-left: 1px solid var(--border-primary); }
     .ag-flow { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: 10px; background-color: color-mix(in oklab, var(--tone) 6%, transparent); }
     .ag-flow-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: var(--tone); background-color: color-mix(in oklab, var(--tone) 14%, transparent); }
     .ag-flow-icon .icon { width: 16px; height: 16px; }
@@ -104,7 +105,7 @@ export class AgendaMonthHero {
   /** Series by id, to know each occurrence's type. */
   readonly schedules = input.required<ReadonlyMap<string, Schedule>>();
   readonly overdueCount = input.required<number>();
-  protected readonly flowTypes: PaymentType[] = ['income', 'expense', 'transfer'];
+  protected readonly flowTypes = FLOW_ORDER;
   protected readonly tones = TYPE_TONES;
   protected readonly icons = TYPE_ICONS;
   protected readonly totalsText = totalsText;

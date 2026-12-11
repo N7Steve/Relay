@@ -17,7 +17,7 @@ class ScheduledPaymentEntry < ApplicationRecord
       amount_override = nil if scheduled_payment.loan_managed?
       scheduled_payment.validate!
 
-      if scheduled_payment.transfer?
+      if scheduled_payment.transfer_based?
         create_transfer_entries!(date_override: date_override, amount_override: amount_override)
       else
         create_transaction_entry!(date_override: date_override, amount_override: amount_override)
@@ -59,6 +59,7 @@ class ScheduledPaymentEntry < ApplicationRecord
         transfer.destroy!
       end
       entry_to_destroy&.destroy!
+      # Removing the inflow transaction also removes its HouseholdContribution via the foreign key.
       transfer_entry_to_destroy&.destroy!
       sync_entries_after_commit([ entry_to_destroy, transfer_entry_to_destroy ].compact)
     end
@@ -168,9 +169,10 @@ class ScheduledPaymentEntry < ApplicationRecord
       sp = scheduled_payment
       effective_amount = (amount_override || sp.amount_for(scheduled_date)).abs
       effective_date = date_override || scheduled_date
+      category = sp.category unless sp.household_contribution?
 
       outflow_txn = Transaction.create!(
-        category: sp.category,
+        category: category,
         kind: Transfer.outflow_kind_for(sp.account, sp.target_account)
       )
       outflow_entry = sp.account.entries.create!(
@@ -182,7 +184,7 @@ class ScheduledPaymentEntry < ApplicationRecord
       )
 
       inflow_txn = Transaction.create!(
-        category: sp.category,
+        category: category,
         kind: Transfer.inflow_kind_for(sp.account, sp.target_account)
       )
       inflow_currency = sp.target_account.currency
@@ -197,7 +199,7 @@ class ScheduledPaymentEntry < ApplicationRecord
         entryable: inflow_txn
       )
 
-      Transfer.create!(
+      transfer = Transfer.create!(
         inflow_transaction: inflow_txn,
         outflow_transaction: outflow_txn,
         status: "confirmed"
@@ -206,5 +208,10 @@ class ScheduledPaymentEntry < ApplicationRecord
       update!(entry: outflow_entry, transfer_entry: inflow_entry)
 
       [ outflow_txn, inflow_txn ].each { |transaction| transaction.tags = sp.tags } if sp.tags.any?
+
+      if sp.household_contribution? && !HouseholdContribution.record_from_transfer(transfer, strict: true)
+        errors.add(:base, :household_contribution_not_recorded)
+        raise ActiveRecord::RecordInvalid, self
+      end
     end
 end

@@ -14,7 +14,11 @@ export interface MoneyAmount {
 
 // ── Agenda ─────────────────────────────────────────────────────
 
-export type PaymentType = 'expense' | 'income' | 'transfer';
+export type PaymentType = 'expense' | 'income' | 'transfer' | 'household_contribution';
+
+export function isTransferBased(type: PaymentType): boolean {
+  return type === 'transfer' || type === 'household_contribution';
+}
 export type OccurrenceStatus = 'scheduled' | 'pending' | 'confirmed' | 'rejected' | 'skipped';
 
 export interface ScheduledPayment {

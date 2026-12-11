@@ -106,6 +106,9 @@ module Api::PlanningOperations
     record.save!
     if args["from_transaction_id"]
       source = transaction_entry(args["from_transaction_id"], :write)
+      if record.household_contribution? && (transfer = source.transaction.paired_transfer)
+        source = transfer.outflow_transaction.entry
+      end
       invalid!("Historical source belongs to a different account") unless source.account_id == record.account_id
       record.link_matching_entries!(user, source_entry_id: source.id)
     end
@@ -115,7 +118,7 @@ module Api::PlanningOperations
   def update_scheduled_payment(args)
     record = planning_payment(args.fetch("scheduled_payment_id"), write: true)
     reject_loan_managed!(record)
-    record.with_lock { record.update!(schedule_attributes(args)); record.sync_confirmed_entries! }
+    record.update_series!(schedule_attributes(args))
     schedule_json(record)
   end
 

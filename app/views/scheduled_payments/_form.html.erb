@@ -107,7 +107,7 @@
 
       <%# Target account (only visible for transfers) %>
       <div data-scheduled-payment-form-target="transferFields"
-           class="<%= "hidden" unless scheduled_payment.transfer? %>">
+           class="<%= "hidden" unless scheduled_payment.transfer_based? %>">
         <%= f.collection_select :target_account_id,
             Current.family.accounts.writable_by(Current.user).navigation_visible.alphabetically,
             :id, :name,
