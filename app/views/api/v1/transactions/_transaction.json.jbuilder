@@ -42,6 +42,7 @@ edit_policy = Transaction::EditPolicy.new(transaction, access: api_access,
 json.editable_fields edit_policy.editable_fields
 json.deletable edit_policy.deletable?
 json.locked_by edit_policy.locked_by
+json.household_contribution edit_policy.locked?("household_contribution")
 
 # Account information
 json.account do

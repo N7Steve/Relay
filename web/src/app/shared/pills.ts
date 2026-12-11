@@ -20,10 +20,10 @@ const OPERATIONS: Record<string, { name: string; color: string; icon: string }> 
 };
 
 /** The fixed classification a movement shows instead of a category, if any. */
-export function operationOf(transaction: Pick<Transaction, 'native_operation' | 'kind' | 'locked_by'>): string | null {
+export function operationOf(transaction: Pick<Transaction, 'native_operation' | 'kind' | 'locked_by' | 'household_contribution'>): string | null {
   if (transaction.native_operation) return transaction.native_operation;
   if (transaction.kind === 'loan_interest') return 'loan_interest';
-  if (transaction.locked_by === 'household_contribution') return 'household_contribution';
+  if (transaction.household_contribution ?? (transaction.locked_by === 'household_contribution')) return 'household_contribution';
   return null;
 }
 

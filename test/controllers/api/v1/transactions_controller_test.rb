@@ -1167,6 +1167,27 @@ end
     assert_equal true, response.parsed_body["counterparty_household"]
   end
 
+  test "identifies both legs of a confirmed Agenda contribution while preserving the scheduled lock" do
+    member = users(:family_member)
+    household = @family.accounts.create!(name: "Household", balance: 0, currency: "USD", accountable: Depository.new, owner: @user)
+    household.share_with!(member, permission: "full_control")
+    household.replace_household_members!([ { user_id: @user.id }, { user_id: member.id } ])
+    checking = @family.accounts.create!(name: "Checking", balance: 1000, currency: "USD", accountable: Depository.new, owner: @user)
+    series = @family.scheduled_payments.create!(account: checking, target_account: household, title: "Common fund",
+      payment_type: "household_contribution", amount: 50, currency: "USD", frequency: "monthly",
+      start_date: Date.current, next_run_date: Date.current)
+    occurrence = series.scheduled_payment_entries.create!(scheduled_date: Date.current)
+    occurrence.confirm!
+
+    [ occurrence.entry, occurrence.transfer_entry ].each do |entry|
+      get api_v1_transactions_url, params: { account_id: entry.account_id }, headers: api_headers(@api_key)
+      assert_response :success
+      row = response.parsed_body.fetch("transactions").find { |transaction| transaction["id"] == entry.entryable_id }
+      assert_equal [ "scheduled", true, false ], row.values_at("locked_by", "household_contribution", "deletable")
+      assert_not_includes row.fetch("editable_fields"), "category_id"
+    end
+  end
+
   test "index renders transfer rows without per-transfer transaction lookups" do
     transfer = create_transfer_between_accounts
 

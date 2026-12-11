@@ -375,6 +375,7 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
      * interest and prepayments), "scheduled" (confirmed from Agenda) or "household_contribution" (named by Relay).
      */
     @SerialName("locked_by") val lockedBy: String? = null,
+    @SerialName("household_contribution") val householdContribution: Boolean? = null,
     val kind: String? = null,
     @SerialName("native_operation") val nativeOperation: String? = null,
     @SerialName("shared_expense") val sharedExpense: Boolean = false,
@@ -410,7 +411,7 @@ data class FlowCategory(val node: CashFlowNode, val children: List<CashFlowNode>
     val countsInCategoryTotals: Boolean get() = !excluded && nativeOperation == null && kind !in UNCOUNTED_KINDS
 
     /** A contribution to a household account (either leg), which Relay names and leaves without a category. */
-    val isHouseholdContribution: Boolean get() = lockedBy == "household_contribution"
+    val isHouseholdContribution: Boolean get() = householdContribution ?: (lockedBy == "household_contribution")
 
     /**
      * The fields the editor offers. As in Relay web, a transfer or a portfolio operation is described by its route,

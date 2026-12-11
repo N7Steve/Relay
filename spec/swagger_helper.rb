@@ -1562,6 +1562,7 @@ RSpec.configure do |config|
               deletable: { type: :boolean, description: "Whether the caller may delete it; a loan's or Agenda's movement is undone where it was made" },
               locked_by: { type: :string, nullable: true, enum: [ 'loan_contract', 'scheduled', 'household_contribution', nil ],
                            description: "Who keeps the rest closed: a contract-managed loan (its instalment, interest and prepayments, both legs), Agenda (a confirmed occurrence keeps its name, date and amount) or Relay's naming of a household contribution" },
+              household_contribution: { type: :boolean, description: 'Whether the movement is part of a recorded household contribution, including either leg of an Agenda transfer' },
               classification: { type: :string },
               account: { '$ref' => '#/components/schemas/Account' },
               category: { '$ref' => '#/components/schemas/Category', nullable: true },

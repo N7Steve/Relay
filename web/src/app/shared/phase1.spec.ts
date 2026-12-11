@@ -113,6 +113,7 @@ describe('operationOf', () => {
   it('shows loan interest and household contributions instead of a category', () => {
     expect(operationOf(tx('i', '2026-12-12', -12000, { kind: 'loan_interest', locked_by: 'loan_contract' }))).toBe('loan_interest');
     expect(operationOf(tx('c', '2026-12-02', 30000, { locked_by: 'household_contribution' }))).toBe('household_contribution');
+    expect(operationOf(tx('s', '2026-12-02', 30000, { locked_by: 'scheduled', household_contribution: true }))).toBe('household_contribution');
     expect(operationOf(tx('v', '2026-12-02', 100, { native_operation: 'valuation' }))).toBe('valuation');
     expect(operationOf(tx('e', '2026-12-02', -100))).toBeNull();
   });

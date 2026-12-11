@@ -67,6 +67,7 @@ export interface Transaction {
   /** Whether the caller may delete it; a loan's or Agenda's movement is undone where it was made. */
   deletable?: boolean;
   locked_by?: LockedBy | null;
+  household_contribution?: boolean;
   account: { id: string; name: string; account_type: string };
   category: CategoryRef | null;
   merchant: { id: string; name: string; logo_url: string | null } | null;
