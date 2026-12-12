@@ -41,7 +41,7 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       "PERIOD_BOUNDARY_TYPES must cover both spellings for OPBD/PRCD, mirroring FRESHNESS_BALANCE_TYPES, or the freshness guard silently skips ASPSPs that send the descriptive spelling"
   end
 
-  test "fetch_and_update_balance prefers booked balance before available balance" do
+  test "fetch_balance_observation prefers booked balance before available balance" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -57,12 +57,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("-50.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance prefers opening/previously-closed booked balance over expected and available" do
+  test "fetch_balance_observation prefers opening/previously-closed booked balance over expected and available" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -83,12 +83,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("-50.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance prefers opening booked balance over previously-closed booked balance" do
+  test "fetch_balance_observation prefers opening booked balance over previously-closed booked balance" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -104,12 +104,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("75.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance prefers a materially newer expected balance over a stale opening booked balance" do
+  test "fetch_balance_observation prefers a materially newer expected balance over a stale opening booked balance" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -127,12 +127,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("75.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance keeps the period-boundary balance when reference_date is missing" do
+  test "fetch_balance_observation keeps the period-boundary balance when reference_date is missing" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -149,12 +149,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("50.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance prefers a materially newer descriptive-spelling balance over a stale opening booked balance" do
+  test "fetch_balance_observation prefers a materially newer descriptive-spelling balance over a stale opening booked balance" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -172,12 +172,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("75.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance prefers a materially newer balance over a stale descriptive-spelling opening booked balance" do
+  test "fetch_balance_observation prefers a materially newer balance over a stale descriptive-spelling opening booked balance" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -195,12 +195,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("75.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance ignores a newer reference_date on a non-accounting balance type" do
+  test "fetch_balance_observation ignores a newer reference_date on a non-accounting balance type" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -218,12 +218,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("50.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance keeps the period-boundary balance when it is not older than other balances" do
+  test "fetch_balance_observation keeps the period-boundary balance when it is not older than other balances" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -241,12 +241,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("50.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance falls back to the first balance when only unprioritized types are present" do
+  test "fetch_balance_observation falls back to the first balance when only unprioritized types are present" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -262,12 +262,12 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("10.00"), @enable_banking_account.reload.current_balance
   end
 
-  test "fetch_and_update_balance handles descriptive booked balance types" do
+  test "fetch_balance_observation handles descriptive booked balance types" do
     @mock_provider.stubs(:get_account_balances).returns(
       balances: [
         {
@@ -283,7 +283,7 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert @importer.send(:fetch_balance_observation, @enable_banking_account)
 
     assert_equal BigDecimal("321.09"), @enable_banking_account.reload.current_balance
   end
@@ -301,7 +301,7 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
     @mock_provider.stubs(:get_account_balances).raises(error)
 
     assert_difference "DebugLogEntry.count", 1 do
-      assert_not @importer.send(:fetch_and_update_balance, @enable_banking_account)
+      assert_nil @importer.send(:fetch_balance_observation, @enable_banking_account)
     end
 
     assert_nil @enable_banking_account.reload.current_balance
@@ -319,7 +319,7 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
   test "empty balance response marks provider balance unavailable" do
     @mock_provider.stubs(:get_account_balances).returns(balances: [])
 
-    assert_not @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert_nil @importer.send(:fetch_balance_observation, @enable_banking_account)
     assert_nil @enable_banking_account.reload.current_balance
   end
 
@@ -334,7 +334,7 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       ]
     )
 
-    assert_not @importer.send(:fetch_and_update_balance, @enable_banking_account)
+    assert_nil @importer.send(:fetch_balance_observation, @enable_banking_account)
     assert_nil @enable_banking_account.reload.current_balance
   end
 
@@ -348,14 +348,18 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
       currency: "EUR",
       accountable: depository
     )
-    AccountProvider.create!(account: linked_account, provider: @enable_banking_account)
+    source = @enable_banking_account.attach_to_account!(linked_account)
 
     @enable_banking_item.stubs(:upsert_enable_banking_snapshot!)
     @importer.stubs(:fetch_session_data).returns(accounts: [])
-    @importer.expects(:fetch_and_update_balance).with(@enable_banking_account).returns(false)
-    @importer.expects(:fetch_and_store_transactions).with(@enable_banking_account).returns(
+    @importer.expects(:fetch_balance_observation).with(@enable_banking_account).returns(nil)
+    @importer.expects(:fetch_and_ingest_evidence).with(@enable_banking_account, source, balance_info: nil).returns(
       success: true,
-      transactions_count: 2
+      received_count: 2,
+      inserted_count: 2,
+      duplicate_count: 0,
+      differing_count: 0,
+      batches_created: 1
     )
 
     result = @importer.import
@@ -385,7 +389,7 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
     @mock_provider.stubs(:get_account_balances).raises(error)
 
     assert_nothing_raised do
-      assert_not @importer.send(:fetch_and_update_balance, unsaved_account)
+      assert_nil @importer.send(:fetch_balance_observation, unsaved_account)
     end
 
     assert_nil unsaved_account.current_balance

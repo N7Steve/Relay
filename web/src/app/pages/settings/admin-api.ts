@@ -52,15 +52,44 @@ export interface BankConnection {
   sync_start_date: string | null;
   credentials_configured: boolean;
   session_valid: boolean;
+  session_expired?: boolean;
+  needs_authorization?: boolean;
   linked_account_count: number;
+  total_accounts_count?: number;
+  last_synced_at?: string | null;
+  syncing?: boolean;
+  external_access_enabled?: boolean;
+  latest_sync?: {
+    id: string;
+    status: string;
+    completed_at: string | null;
+    failed: boolean;
+    error: string | null;
+    stats: Record<string, unknown> | null;
+  } | null;
 }
 
 export interface BankAccount {
   id: string;
   name: string | null;
+  iban?: string | null;
   currency: string | null;
-  account_id: string | null;
+  account_type?: string | null;
+  product?: string | null;
   linked: boolean;
+  source_id?: string | null;
+  source_name?: string | null;
+  account_id: string | null;
+  account_name?: string | null;
+}
+
+export interface EnableBankingAspsp {
+  name: string;
+  country: string;
+  logo: string | null;
+  beta: boolean;
+  psu_types: string[];
+  maximum_consent_validity: number | null;
 }
 
 export interface SyncRecord {
@@ -259,7 +288,7 @@ export class SettingsAdminApi {
     return this.accessChange('update_budget_share', { user_id: userId, permission });
   }
 
-  // Bank connections and syncs
+  // Bank connections and syncs (Enable Banking -> Bank Evidence)
   bankConnections(): Promise<BankConnection[]> {
     return this.all<BankConnection>('list_bank_connections');
   }
@@ -268,7 +297,44 @@ export class SettingsAdminApi {
     return this.all<BankAccount>('list_bank_accounts', { bank_item_id: bankItemId });
   }
 
-  updateBankConnection(bankItemId: string, changes: { name?: string; sync_start_date?: string }): Promise<BankConnection> {
+  createBankConnection(payload: {
+    name?: string;
+    country_code: string;
+    application_id: string;
+    client_certificate: string;
+    sync_start_date?: string;
+  }): Promise<BankConnection> {
+    return this.api.post('/enable_banking/connections', payload);
+  }
+
+  bankAspsps(bankItemId: string, country?: string): Promise<{ country: string; aspsps: EnableBankingAspsp[] }> {
+    const query = country ? `?country=${encodeURIComponent(country)}` : '';
+    return this.api.get(`/enable_banking/connections/${encodeURIComponent(bankItemId)}/aspsps${query}`);
+  }
+
+  authorizeBank(
+    bankItemId: string,
+    payload: {
+      aspsp_name: string;
+      psu_type?: string;
+      country_code?: string;
+      new_connection?: boolean;
+      sync_start_date?: string;
+      return_account_id?: string;
+      return_source_id?: string;
+    },
+  ): Promise<{ authorization_url: string; bank_item_id: string }> {
+    return this.api.post(`/enable_banking/connections/${encodeURIComponent(bankItemId)}/authorize`, payload);
+  }
+
+  reauthorizeBank(
+    bankItemId: string,
+    payload: { return_source_id?: string; return_account_id?: string } = {},
+  ): Promise<{ authorization_url: string; bank_item_id: string }> {
+    return this.api.post(`/enable_banking/connections/${encodeURIComponent(bankItemId)}/reauthorize`, payload);
+  }
+
+  updateBankConnection(bankItemId: string, changes: { name?: string; sync_start_date?: string | null }): Promise<BankConnection> {
     return this.api.write('update_bank_connection', { bank_item_id: bankItemId, ...changes });
   }
 
@@ -280,12 +346,12 @@ export class SettingsAdminApi {
     return this.api.write('sync_family');
   }
 
-  setupBankAccount(bankItemId: string, bankAccountId: string, accountableType: string): Promise<unknown> {
-    return this.api.write('setup_bank_account', { bank_item_id: bankItemId, bank_account_id: bankAccountId, accountable_type: accountableType });
+  linkBankAccount(bankItemId: string, bankAccountId: string, accountId: string): Promise<{ id: string }> {
+    return this.api.write('link_bank_account', { bank_item_id: bankItemId, bank_account_id: bankAccountId, account_id: accountId });
   }
 
-  linkBankAccount(bankItemId: string, bankAccountId: string, accountId: string): Promise<unknown> {
-    return this.api.write('link_bank_account', { bank_item_id: bankItemId, bank_account_id: bankAccountId, account_id: accountId });
+  unlinkBankAccount(bankItemId: string, bankAccountId: string): Promise<{ unlinked: boolean; source_id: string | null; evidence_preserved: boolean }> {
+    return this.api.write('unlink_bank_account', { bank_item_id: bankItemId, bank_account_id: bankAccountId });
   }
 
   disconnectBank(bankItemId: string): Promise<unknown> {

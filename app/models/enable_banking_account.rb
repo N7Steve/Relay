@@ -9,7 +9,14 @@ class EnableBankingAccount < ApplicationRecord
 
   belongs_to :enable_banking_item
 
-  # New association through account_providers
+  # Bank evidence association: Enable Banking acts solely as a reference evidence
+  # provider. Disconnecting or deleting the bank account nullifies this link and
+  # preserves all acquired bank evidence history.
+  has_one :bank_evidence_source, class_name: "BankEvidence::Source", dependent: :nullify
+  has_one :evidence_account, through: :bank_evidence_source, source: :account
+
+  # Legacy AccountProvider association retained solely for safe cleanup/migration
+  # of historical installations. New Enable Banking links never use AccountProvider.
   has_one :account_provider, as: :provider, dependent: :destroy
   has_one :account, through: :account_provider, source: :account
   has_one :linked_account, through: :account_provider, source: :account
@@ -17,6 +24,61 @@ class EnableBankingAccount < ApplicationRecord
   validates :name, :currency, presence: true
   validates :uid, presence: true, uniqueness: { scope: :enable_banking_item_id }
   # account_id is not uniquely scoped: uid already enforces one-account-per-identifier per item
+
+  def linked_to_evidence?
+    bank_evidence_source.present?
+  end
+
+  # Associates this Enable Banking account as the reference evidence source for
+  # an existing Relay account. Never creates a Relay account or touches its
+  # ledger (entries, balances, valuations, or AccountProvider links).
+  def attach_to_account!(target_account, owner: nil)
+    raise ArgumentError, "Account must belong to the same family" unless target_account.family_id == enable_banking_item.family_id
+
+    transaction do
+      lock!
+      existing_for_eba = bank_evidence_source
+      if existing_for_eba
+        return existing_for_eba if existing_for_eba.account_id == target_account.id
+        raise ActiveRecord::RecordInvalid.new(existing_for_eba), "This bank account is already linked to another bank evidence source"
+      end
+
+      source = BankEvidence::Source.lock.find_by(account_id: target_account.id)
+      if source
+        if source.enable_banking_account_id.present? && source.enable_banking_account_id != id
+          raise ActiveRecord::RecordInvalid.new(source), "This Relay account already has another connected bank account"
+        end
+        source.update!(
+          enable_banking_account: self,
+          institution_name: source.institution_name.presence || enable_banking_item.aspsp_name.presence || institution_metadata&.dig("name"),
+          account_identifier: source.account_identifier.presence || iban.presence
+        )
+        source
+      else
+        enable_banking_item.family.bank_evidence_sources.create!(
+          account: target_account,
+          owner: owner || target_account.owner,
+          enable_banking_account: self,
+          name: name.presence || target_account.name,
+          institution_name: enable_banking_item.aspsp_name.presence || institution_metadata&.dig("name") || target_account.institution_name,
+          account_identifier: iban.presence,
+          currency: currency.presence || target_account.currency || enable_banking_item.family.currency
+        )
+      end
+    end
+  end
+
+  # Detaches this Enable Banking account from its BankEvidence::Source while
+  # preserving all acquired bank evidence records and batches.
+  def detach_from_evidence!
+    transaction do
+      lock!
+      return false unless bank_evidence_source
+
+      bank_evidence_source.update!(enable_banking_account: nil)
+      true
+    end
+  end
 
   # Helper to get account using account_providers system
   def current_account

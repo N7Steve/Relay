@@ -83,12 +83,13 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
     assert_equal new_expiry.to_i, @enable_banking_item.reload.session_expires_at.to_i
   end
 
-  test "fetch_and_store_transactions does not flip whole connection on per-account unauthorized error" do
+  test "fetch_and_ingest_evidence does not flip whole connection on per-account unauthorized error" do
     enable_banking_account = EnableBankingAccount.new(uid: "test_uid")
+    source = BankEvidence::Source.new(family: @family, name: "Test", currency: "EUR")
     @importer.stubs(:determine_sync_start_date).returns(Date.today)
     @importer.expects(:fetch_paginated_transactions).raises(Provider::EnableBanking::EnableBankingError.new("Unauthorized", :unauthorized))
 
-    result = @importer.send(:fetch_and_store_transactions, enable_banking_account)
+    result = @importer.send(:fetch_and_ingest_evidence, enable_banking_account, source)
 
     assert_not result[:success]
     assert_not @enable_banking_item.reload.requires_update?
@@ -226,15 +227,15 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
     end
   end
 
-  test "fetch_and_update_balance does not flip whole connection on per-account unauthorized error" do
+  test "fetch_balance_observation does not flip whole connection on per-account unauthorized error" do
     enable_banking_account = EnableBankingAccount.new(uid: "test_uid")
     def @mock_provider.get_account_balances(**args)
       raise Provider::EnableBanking::EnableBankingError.new("Unauthorized", :unauthorized)
     end
 
-    result = @importer.send(:fetch_and_update_balance, enable_banking_account)
+    result = @importer.send(:fetch_balance_observation, enable_banking_account)
 
-    assert_not result
+    assert_nil result
     assert_not @enable_banking_item.reload.requires_update?
   end
 end

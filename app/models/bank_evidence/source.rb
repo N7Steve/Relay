@@ -6,6 +6,7 @@ class BankEvidence::Source < ApplicationRecord
   belongs_to :family
   belongs_to :account, optional: true
   belongs_to :owner, class_name: "User", optional: true
+  belongs_to :enable_banking_account, optional: true
 
   has_many :batches, class_name: "BankEvidence::Batch", inverse_of: :source, dependent: :delete_all
   has_many :records, class_name: "BankEvidence::Record", inverse_of: :source, dependent: :delete_all
@@ -17,9 +18,11 @@ class BankEvidence::Source < ApplicationRecord
   validates :institution_name, length: { maximum: 120 }
   validates :account_identifier, length: { maximum: 64 }
   validates :account_id, uniqueness: { message: :taken }, allow_nil: true
+  validates :enable_banking_account_id, uniqueness: { message: :taken }, allow_nil: true
   validate :currency_is_known
   validate :account_belongs_to_family, if: :account_id_changed?
   validate :owner_belongs_to_family, if: :owner_id_changed?
+  validate :enable_banking_account_belongs_to_family, if: :enable_banking_account_id_changed?
 
   scope :active, -> { where(archived: false) }
   scope :alphabetically, -> { order(Arel.sql("LOWER(name)"), :id) }
@@ -29,6 +32,14 @@ class BankEvidence::Source < ApplicationRecord
     BankEvidence::Record.where(source_id: ids).group(:source_id)
       .pluck(:source_id, Arel.sql("COUNT(*)"), Arel.sql("MIN(booked_on)"), Arel.sql("MAX(booked_on)"))
       .to_h { |id, count, first, last| [ id, { records: count, first_booked_on: first, last_booked_on: last } ] }
+  end
+
+  def enable_banking_item
+    enable_banking_account&.enable_banking_item
+  end
+
+  def connected_to_enable_banking?
+    enable_banking_account_id.present?
   end
 
   # Records the items as one batch, all or nothing. Lines already kept are
@@ -48,5 +59,11 @@ class BankEvidence::Source < ApplicationRecord
 
     def owner_belongs_to_family
       errors.add(:owner, :invalid) if owner && owner.family_id != family_id
+    end
+
+    def enable_banking_account_belongs_to_family
+      return unless enable_banking_account
+
+      errors.add(:enable_banking_account, :invalid) if enable_banking_account.enable_banking_item&.family_id != family_id
     end
 end

@@ -333,43 +333,6 @@ class Account < ApplicationRecord
     end
 
 
-
-    def create_from_enable_banking_account(enable_banking_account, account_type, subtype = nil, owner: nil)
-      # Get the balance from Enable Banking
-      balance = enable_banking_account.current_balance || 0
-
-      # Enable Banking may return negative balances for liabilities
-      # Sure expects positive balances for liabilities
-      if account_type == "CreditCard" || account_type == "Loan"
-        balance = balance.abs
-      end
-
-      cash_balance = balance
-
-      family = enable_banking_account.enable_banking_item.family
-      attributes = {
-        family: family,
-        name: enable_banking_account.name,
-        balance: balance,
-        cash_balance: cash_balance,
-        currency: enable_banking_account.currency || "EUR"
-      }
-      attributes[:owner] = owner if owner
-
-      accountable_attributes = {}
-      accountable_attributes[:subtype] = subtype if subtype.present?
-
-      # Skip initial sync - provider sync will handle balance creation with correct currency
-      create_and_sync(
-        attributes.merge(
-          accountable_type: account_type,
-          accountable_attributes: accountable_attributes
-        ),
-        skip_initial_sync: true
-      )
-    end
-
-
     TRADE_REPUBLIC_ACCOUNT_TYPES = {
       "portfolio" => [ "Investment", "brokerage", "Trade Republic Portfolio" ],
       "cash" => [ "Depository", "checking", "Trade Republic Cash" ],

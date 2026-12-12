@@ -44,7 +44,9 @@ class Family::BackupTest < ActiveSupport::TestCase
 
   test "round trips bank evidence with its provenance, link and verifiable digests" do
     owner = @source.users.create!(email: "evidence-owner@example.com", password: "Password123!", role: "admin")
-    linked = @source.bank_evidence_sources.create!(name: "Checking statements", currency: "EUR", account: @account, owner: owner)
+    eb_item = @source.enable_banking_items.create!(name: "BBVA", aspsp_name: "BBVA", country_code: "ES", application_id: "app-1", client_certificate: "cert-1")
+    eb_account = eb_item.enable_banking_accounts.create!(uid: "eb-uid-1", name: "Cuenta BBVA", currency: "EUR", iban: "ES1201820001000000000001")
+    linked = @source.bank_evidence_sources.create!(name: "Checking statements", currency: "EUR", account: @account, owner: owner, enable_banking_account: eb_account)
     linked.ingest!([ { "booked_on" => "2026-10-01", "amount" => "12.50", "direction" => "debit", "description" => "Café",
       "raw" => { "id" => @account.id, "amount" => "12.50" } } ], submitted_by: owner, channel: "web", origin: "october.csv")
     @source.bank_evidence_sources.create!(name: "Closed card", currency: "EUR", owner: owner)
@@ -56,6 +58,7 @@ class Family::BackupTest < ActiveSupport::TestCase
     assert_equal "matched", result[:verification]["status"]
     restored = @target.bank_evidence_sources.find_by!(name: "Checking statements")
     assert_equal @target.accounts.find_by!(name: "Checking"), restored.account
+    assert_equal @target.enable_banking_items.find_by!(name: "BBVA").enable_banking_accounts.sole, restored.enable_banking_account
     assert_nil @target.bank_evidence_sources.find_by!(name: "Closed card").account_id
     record = restored.records.sole
     assert record.intact?, "the restored record keeps its content digest"

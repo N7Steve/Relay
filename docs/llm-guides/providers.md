@@ -30,14 +30,17 @@ in `Account::Syncer` or convert linked accounts to manual when disabling access.
 Keep cached financial data and explicit missing-data failures. The configuration
 and deployment transition is documented in [phase 2](../migration/pruning-phase-2.md).
 
-## Bank evidence is not a provider sync
+## Enable Banking feeds bank evidence only
 
-`BankEvidence::EnableBankingFormat` only translates an Enable Banking
-transaction into the canonical [bank evidence](../api/bank-evidence.md)
-contract. It opens no connection and is not called by the Enable Banking sync,
-which keeps importing movements into accounts as before. A future evidence
-connector must respect `ExternalAccess`, write only evidence batches (channel
-`system`) and never touch entries or balances.
+Enable Banking is exclusively a provider for the independent [bank evidence](../api/bank-evidence.md)
+layer. `EnableBankingItem::Importer` translates booked (`BOOK`) PSD2
+transactions through `BankEvidence::EnableBankingFormat` and ingests them via
+`BankEvidence::Source#ingest!` (channel `system`), respecting `ExternalAccess`
+at the transport boundary. Enable Banking never creates Relay accounts, never
+links `AccountProvider` records, and never writes entries, balances or
+valuations. Disconnecting or detaching an Enable Banking account nullifies
+`bank_evidence_sources.enable_banking_account_id` and preserves all acquired
+history.
 
 ## Provider logos
 

@@ -20,6 +20,7 @@ class EnableBankingItem < ApplicationRecord
   has_one_attached :logo, dependent: :purge_later
 
   has_many :enable_banking_accounts, dependent: :destroy
+  has_many :bank_evidence_sources, through: :enable_banking_accounts
   has_many :accounts, through: :enable_banking_accounts
 
   scope :active, -> { where(scheduled_for_deletion: false) }
@@ -200,7 +201,7 @@ class EnableBankingItem < ApplicationRecord
     Rails.logger.warn "EnableBankingItem #{id} - Failed to reconcile session expiry: #{e.message}"
   end
 
-  def import_latest_enable_banking_data
+  def import_latest_enable_banking_data(window_start_date: nil)
     provider = enable_banking_provider
     unless provider
       Rails.logger.error "EnableBankingItem #{id} - Cannot import: Enable Banking provider is not configured"
@@ -213,48 +214,10 @@ class EnableBankingItem < ApplicationRecord
       raise StandardError.new("Enable Banking session is not valid or has expired")
     end
 
-    EnableBankingItem::Importer.new(self, enable_banking_provider: provider).import
+    EnableBankingItem::Importer.new(self, enable_banking_provider: provider, window_start_date: window_start_date).import
   rescue => e
     Rails.logger.error "EnableBankingItem #{id} - Failed to import data: #{e.message}"
     raise
-  end
-
-  def process_accounts
-    return [] if enable_banking_accounts.empty?
-
-    results = []
-    enable_banking_accounts.joins(:account).merge(Account.sync_enabled).each do |enable_banking_account|
-      begin
-        result = EnableBankingAccount::Processor.new(enable_banking_account).process
-        results << { enable_banking_account_id: enable_banking_account.id, success: true, result: result }
-      rescue => e
-        Rails.logger.error "EnableBankingItem #{id} - Failed to process account #{enable_banking_account.id}: #{e.message}"
-        results << { enable_banking_account_id: enable_banking_account.id, success: false, error: e.message }
-      end
-    end
-
-    results
-  end
-
-  def schedule_account_syncs(parent_sync: nil, window_start_date: nil, window_end_date: nil)
-    return [] if accounts.empty?
-
-    results = []
-    accounts.sync_enabled.each do |account|
-      begin
-        account.sync_later(
-          parent_sync: parent_sync,
-          window_start_date: window_start_date,
-          window_end_date: window_end_date
-        )
-        results << { account_id: account.id, success: true }
-      rescue => e
-        Rails.logger.error "EnableBankingItem #{id} - Failed to schedule sync for account #{account.id}: #{e.message}"
-        results << { account_id: account.id, success: false, error: e.message }
-      end
-    end
-
-    results
   end
 
   def upsert_enable_banking_snapshot!(accounts_snapshot)
@@ -266,15 +229,15 @@ class EnableBankingItem < ApplicationRecord
   end
 
   def has_completed_initial_setup?
-    accounts.any?
+    bank_evidence_sources.any?
   end
 
   def linked_accounts_count
-    enable_banking_accounts.joins(:account_provider).count
+    enable_banking_accounts.joins(:bank_evidence_source).count
   end
 
   def unlinked_accounts_count
-    enable_banking_accounts.left_joins(:account_provider).where(account_providers: { id: nil }).count
+    enable_banking_accounts.left_joins(:bank_evidence_source).where(bank_evidence_sources: { id: nil }).count
   end
 
   def total_accounts_count
@@ -293,22 +256,22 @@ class EnableBankingItem < ApplicationRecord
 
       if total == 0
         "No accounts found"
-      elsif unlinked == 0
+      elsif linked > 0
         "#{linked} #{'account'.pluralize(linked)} synced"
       else
-        "#{linked} synced, #{unlinked} need setup"
+        "#{unlinked} need setup"
       end
     else
       total_accounts = enable_banking_accounts.count
-      linked_count = accounts.count
+      linked_count = linked_accounts_count
       unlinked_count = total_accounts - linked_count
 
       if total_accounts == 0
         "No accounts found"
-      elsif unlinked_count == 0
+      elsif linked_count > 0
         "#{linked_count} #{'account'.pluralize(linked_count)} synced"
       else
-        "#{linked_count} synced, #{unlinked_count} need setup"
+        "#{unlinked_count} need setup"
       end
     end
   end

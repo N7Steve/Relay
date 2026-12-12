@@ -51,7 +51,11 @@ class Mcp::BankEvidenceCatalog
         description: "Add booked bank movements to a source as one batch (all or nothing). amount is absolute; direction credit = money in, debit = money out; " \
           "currency defaults to the source's. Lines already kept (same date, direction, amount, currency, reference, counterparty and texts, counting repeats " \
           "within the submission) are reported as duplicates and never overwritten, so overlapping statements can be sent safely. Evidence is never edited. " \
-          "Optional origin (file or export name), declared period (every line must fall inside) and bank-reported balance at a date. #{LAYER}")
+          "Optional origin (file or export name), declared period (every line must fall inside) and bank-reported balance at a date. #{LAYER}"),
+      c.definition("sync_bank_evidence_source", { source_id: c::ID }, required: %w[source_id],
+        description: "Request an incremental or historical Enable Banking sync for a bank evidence source connected to Enable Banking. " \
+          "Requires bank_sync external access, family admin authority, write access to the source and an unexpired human bank consent. " \
+          "Ingests booked movements into bank evidence only and never touches Relay ledger movements or balances.")
     ]
   end
 end

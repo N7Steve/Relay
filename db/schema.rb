@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_12_190000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -323,6 +323,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_120000) do
     t.boolean "archived", default: false, null: false
     t.datetime "created_at", null: false
     t.string "currency", null: false
+    t.uuid "enable_banking_account_id"
     t.uuid "family_id", null: false
     t.string "institution_name"
     t.datetime "last_ingested_at"
@@ -330,6 +331,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_120000) do
     t.uuid "owner_id"
     t.datetime "updated_at", null: false
     t.index ["account_id"], name: "index_bank_evidence_sources_on_account_id", unique: true
+    t.index ["enable_banking_account_id"], name: "index_bank_evidence_sources_on_enable_banking_account_id", unique: true
     t.index ["family_id"], name: "index_bank_evidence_sources_on_family_id"
     t.index ["owner_id"], name: "index_bank_evidence_sources_on_owner_id"
   end
@@ -1759,6 +1761,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_120000) do
   add_foreign_key "bank_evidence_records", "bank_evidence_sources", column: "source_id", on_delete: :cascade
   add_foreign_key "bank_evidence_records", "families", on_delete: :cascade
   add_foreign_key "bank_evidence_sources", "accounts", on_delete: :nullify
+  add_foreign_key "bank_evidence_sources", "enable_banking_accounts", on_delete: :nullify
   add_foreign_key "bank_evidence_sources", "families", on_delete: :cascade
   add_foreign_key "bank_evidence_sources", "users", column: "owner_id", on_delete: :nullify
   add_foreign_key "budget_categories", "budgets", on_delete: :cascade

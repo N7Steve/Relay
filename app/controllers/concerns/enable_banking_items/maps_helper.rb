@@ -29,8 +29,8 @@ module EnableBankingItems
       # Batch-fetch unlinked counts for all items in one query
       unlinked_counts = EnableBankingAccount
         .where(enable_banking_item_id: items.map(&:id))
-        .left_joins(:account, :account_provider)
-        .where(accounts: { id: nil }, account_providers: { id: nil })
+        .left_joins(:bank_evidence_source)
+        .where(bank_evidence_sources: { id: nil })
         .group(:enable_banking_item_id)
         .count
 

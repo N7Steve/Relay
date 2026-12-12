@@ -21,7 +21,7 @@ class ProviderConnectionStatus
     private
 
       def association_includes_for(relation, provider)
-        includes = [ { provider[:accounts] => :account_provider } ]
+        includes = [ { provider[:accounts] => [ :account_provider, :bank_evidence_source ] } ]
         includes << provider[:linked_accounts] if provider[:linked_accounts]
         includes << :accounts if relation.klass.reflect_on_association(:accounts)
         includes
@@ -157,6 +157,10 @@ class ProviderConnectionStatus
     end
 
     def linked_provider_account?(provider_account)
+      if provider_account.respond_to?(:bank_evidence_source)
+        association = provider_account.association(:bank_evidence_source)
+        return true if association.loaded? ? association.target.present? : provider_account.bank_evidence_source.present?
+      end
       return false unless provider_account.respond_to?(:account_provider)
 
       association = provider_account.association(:account_provider)

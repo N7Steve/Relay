@@ -18,9 +18,9 @@ class EnableBankingItem::Syncer
       return
     end
 
-    # Phase 1: Import data from Enable Banking API
-    sync.update!(status_text: "Importing accounts from Enable Banking...") if sync.respond_to?(:status_text)
-    import_result = enable_banking_item.import_latest_enable_banking_data
+    # Phase 1: Fetch data from Enable Banking API and ingest into BankEvidence
+    sync.update!(status_text: "Syncing bank evidence from Enable Banking...") if sync.respond_to?(:status_text)
+    import_result = enable_banking_item.import_latest_enable_banking_data(window_start_date: sync.window_start_date)
 
     unless import_result[:success]
       # A session-level auth failure detected mid-import flips the item to
@@ -43,46 +43,24 @@ class EnableBankingItem::Syncer
       raise StandardError.new(error_msg.presence || "Import failed")
     end
 
-    # Phase 2: Check account setup status and collect sync statistics
-    sync.update!(status_text: "Checking account configuration...") if sync.respond_to?(:status_text)
-    collect_setup_stats(sync, provider_accounts: enable_banking_item.enable_banking_accounts.includes(:account_provider, :account))
+    # Phase 2: Record evidence connection & ingestion stats (never touches Relay ledger accounts)
+    total_accounts = enable_banking_item.total_accounts_count
+    linked_accounts = enable_banking_item.linked_accounts_count
+    unlinked_accounts = total_accounts - linked_accounts
 
-    linked_accounts = enable_banking_item.enable_banking_accounts
-      .joins(:account_provider)
-      .includes(:account_provider, :account)
-      .joins(:account)
-      .merge(Account.sync_enabled)
-    unlinked_accounts = enable_banking_item.enable_banking_accounts.left_joins(:account_provider).where(account_providers: { id: nil })
+    enable_banking_item.update!(pending_account_setup: total_accounts.positive? && linked_accounts.zero?)
 
-    if unlinked_accounts.any?
-      enable_banking_item.update!(pending_account_setup: true)
-      sync.update!(status_text: "#{unlinked_accounts.count} accounts need setup...") if sync.respond_to?(:status_text)
-    else
-      enable_banking_item.update!(pending_account_setup: false)
-    end
-
-    # Phase 3: Process transactions for linked and visible accounts only
-    linked_account_ids = enable_banking_item.enable_banking_accounts
-      .joins(:account_provider)
-      .joins(:account)
-      .merge(Account.sync_enabled)
-      .pluck("accounts.id")
-
-    if linked_account_ids.any?
-      sync.update!(status_text: "Processing transactions...") if sync.respond_to?(:status_text)
-      enable_banking_item.process_accounts
-
-      # Collect transaction statistics
-      collect_transaction_stats(sync, account_ids: linked_account_ids, source: "enable_banking")
-
-      # Phase 4: Schedule balance calculations for linked accounts
-      sync.update!(status_text: "Calculating balances...") if sync.respond_to?(:status_text)
-      enable_banking_item.schedule_account_syncs(
-        parent_sync: sync,
-        window_start_date: sync.window_start_date,
-        window_end_date: sync.window_end_date
-      )
-    end
+    sync.sync_stats = (sync.sync_stats || {}).merge(
+      "total_accounts" => total_accounts,
+      "linked_accounts" => linked_accounts,
+      "unlinked_accounts" => unlinked_accounts,
+      "received_count" => import_result[:received_count].to_i,
+      "inserted_count" => import_result[:inserted_count].to_i,
+      "duplicate_count" => import_result[:duplicate_count].to_i,
+      "differing_count" => import_result[:differing_count].to_i,
+      "batches_created" => import_result[:batches_created].to_i
+    )
+    sync.save!
 
     collect_health_stats(sync, errors: nil)
   rescue => e
@@ -91,6 +69,6 @@ class EnableBankingItem::Syncer
   end
 
   def perform_post_sync
-    # no-op
+    # no-op: Enable Banking only feeds bank evidence and never triggers ledger recalculations
   end
 end

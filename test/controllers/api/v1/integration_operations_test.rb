@@ -28,20 +28,41 @@ class Api::V1::IntegrationOperationsTest < ActionDispatch::IntegrationTest
     assert Sync.find(id).stale?
   end
 
-  test "bank status excludes credentials and binding preserves cached account values" do
+  test "bank status excludes credentials and binding creates bank evidence without touching ledger" do
     item = enable_banking_items(:one)
-    source = item.enable_banking_accounts.create!(uid: SecureRandom.uuid, name: "Selected savings", currency: "EUR", current_balance: "42")
+    source = item.enable_banking_accounts.create!(uid: SecureRandom.uuid, name: "Selected savings", currency: "EUR", iban: "ES1200010002000300040005", current_balance: "42")
+    target_account = accounts(:depository)
+    entries_before = target_account.entries.count
+    balance_before = target_account.balance
+
     invoke("get_bank_connection", bank_item_id: item.id)
     assert_response :success
     refute_match(/test-certificate|test-session|test-app/, response.body)
-    invoke("setup_bank_account", bank_item_id: item.id, bank_account_id: source.id, accountable_type: "Depository", subtype: "savings", idempotency_key: "setup")
-    assert_response :success, response.body
-    record = Account.find(response.parsed_body.fetch("id"))
-    assert_equal @user, record.owner
-    assert_equal 42.to_d, record.balance
-    assert_equal source, record.account_providers.first.provider
+
+    assert_no_difference [ "Account.count", "AccountProvider.count" ] do
+      invoke("link_bank_account", bank_item_id: item.id, bank_account_id: source.id, account_id: target_account.id, idempotency_key: "link-evidence")
+      assert_response :success, response.body
+    end
+
+    evidence_source = BankEvidence::Source.find(response.parsed_body.fetch("id"))
+    assert_equal target_account.id, evidence_source.account_id
+    assert_equal source.id, evidence_source.enable_banking_account_id
+    assert_equal entries_before, target_account.reload.entries.count
+    assert_equal balance_before, target_account.balance
+
     invoke("list_bank_accounts", bank_item_id: item.id)
     assert_response :success
+    listed = response.parsed_body["data"].find { |row| row["id"] == source.id }
+    assert listed["linked"]
+    assert_equal evidence_source.id, listed["source_id"]
+    assert_equal target_account.id, listed["account_id"]
+
+    # Detaching preserves the evidence source and its records
+    invoke("unlink_bank_account", bank_item_id: item.id, bank_account_id: source.id, idempotency_key: "unlink-evidence")
+    assert_response :success, response.body
+    assert response.parsed_body.fetch("evidence_preserved")
+    assert_nil evidence_source.reload.enable_banking_account_id
+
     invoke("get_human_flow", flow: "bank_authorization", bank_item_id: item.id)
     assert_response :success
     assert response.parsed_body.fetch("human_required")

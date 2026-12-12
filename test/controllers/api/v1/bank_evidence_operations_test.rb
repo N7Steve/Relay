@@ -148,6 +148,42 @@ class Api::V1::BankEvidenceOperationsTest < ActionDispatch::IntegrationTest
     %w[RELAY_MCP_ENABLED RELAY_MCP_URL RELAY_MCP_API_KEYS_ENABLED].each { |name| ENV[name] = saved[name] } if saved
   end
 
+  test "bank_connection metadata and sync_bank_evidence_source respect permissions, consent and external access" do
+    previous = ENV["RELAY_EXTERNAL_BANK_SYNC_ENABLED"]
+    ENV["RELAY_EXTERNAL_BANK_SYNC_ENABLED"] = "true"
+
+    item = enable_banking_items(:one)
+    item.update!(aspsp_name: "BBVA", session_id: "sess-1", session_expires_at: 30.days.from_now, status: :good)
+    eb_account = item.enable_banking_accounts.create!(uid: SecureRandom.uuid, name: "Cuenta BBVA", iban: "ES1201820001000000000001", currency: "EUR")
+    source = eb_account.attach_to_account!(@account, owner: @admin)
+
+    invoke("get_bank_evidence_source", source_id: source.id)
+    assert_response :success, response.body
+    conn = response.parsed_body.fetch("bank_connection")
+    assert_equal item.id, conn["bank_item_id"]
+    assert_equal "BBVA", conn["aspsp_name"]
+    assert_equal true, conn["session_valid"]
+    refute_match(/test-certificate|sess-1/, response.body)
+
+    assert_enqueued_with(job: ApiIntegrationJob) do
+      invoke("sync_bank_evidence_source", source_id: source.id, idempotency_key: "sync-source-1")
+      assert_response :success, response.body
+    end
+
+    # Expired consent is rejected cleanly without queuing
+    item.update!(session_expires_at: 1.day.ago)
+    invoke("sync_bank_evidence_source", source_id: source.id, idempotency_key: "sync-source-expired")
+    assert_response :unprocessable_entity
+
+    # External access suspension blocks sync
+    item.update!(session_expires_at: 30.days.from_now)
+    ENV["RELAY_EXTERNAL_BANK_SYNC_ENABLED"] = "false"
+    invoke("sync_bank_evidence_source", source_id: source.id, idempotency_key: "sync-source-disabled")
+    assert_response :unprocessable_entity
+  ensure
+    ENV["RELAY_EXTERNAL_BANK_SYNC_ENABLED"] = previous
+  end
+
   private
     def api_key(user, scopes, name: "Bank evidence")
       ApiKey.create!(user: user, name: name, scopes: scopes, source: "web", display_key: "evidence_#{SecureRandom.hex(12)}")

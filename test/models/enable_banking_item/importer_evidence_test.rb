@@ -1,0 +1,172 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ostruct"
+
+class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
+  setup do
+    @family = families(:dylan_family)
+    @user = users(:family_admin)
+    @account = @family.accounts.create!(
+      name: "Cuenta corriente",
+      owner: @user,
+      balance: 1000,
+      currency: "EUR",
+      accountable: Depository.new
+    )
+    @item = EnableBankingItem.create!(
+      family: @family,
+      name: "BBVA",
+      aspsp_name: "BBVA",
+      country_code: "ES",
+      application_id: "test_app_id",
+      client_certificate: "test_cert",
+      session_id: "test_session",
+      session_expires_at: 30.days.from_now,
+      sync_start_date: Date.new(2026, 10, 1),
+      status: :good
+    )
+    @eb_account = @item.enable_banking_accounts.create!(
+      name: "Cuenta BBVA",
+      uid: "hash-bbva-1",
+      account_id: "11111111-1111-1111-1111-111111111111",
+      iban: "ES1201820001000000000001",
+      currency: "EUR",
+      account_status: "active",
+      provider: "enable_banking"
+    )
+    @source = @eb_account.attach_to_account!(@account, owner: @user)
+    @mock_provider = OpenStruct.new
+  end
+
+  test "ingests BOOK transactions into BankEvidence, discards PDNG, deduplicates overlaps, and never touches the Relay ledger" do
+    entries_before = Entry.count
+    accounts_before = Account.count
+    balances_before = Balance.count
+    account_balance_before = @account.balance
+
+    tx_book_1 = {
+      transaction_id: "tx-1",
+      status: "BOOK",
+      booking_date: "2026-11-05",
+      value_date: "2026-11-05",
+      credit_debit_indicator: "DBIT",
+      transaction_amount: { amount: "12.50", currency: "EUR" },
+      creditor: { name: "CAFE CENTRAL" },
+      remittance_information: [ "Cafe y tostada" ]
+    }
+    tx_book_2 = {
+      transaction_id: "tx-2",
+      status: "BOOK",
+      booking_date: "2026-11-06",
+      credit_debit_indicator: "CRDT",
+      transaction_amount: { amount: "1500.00", currency: "EUR" },
+      debtor: { name: "ACME SL" },
+      remittance_information: [ "NOMINA" ]
+    }
+    tx_pdng = {
+      transaction_id: "tx-pdng",
+      status: "PDNG",
+      booking_date: "2026-11-07",
+      credit_debit_indicator: "DBIT",
+      transaction_amount: { amount: "99.00", currency: "EUR" },
+      creditor: { name: "PENDING AUTH" }
+    }
+
+    @mock_provider.stubs(:get_session).returns(
+      session_id: "test_session",
+      access: { valid_until: 60.days.from_now.iso8601 },
+      accounts: [ @eb_account.api_account_id ]
+    )
+    @mock_provider.stubs(:get_account_balances).returns(
+      balances: [
+        {
+          balance_type: "CLBD",
+          balance_amount: { amount: "2487.50", currency: "EUR" },
+          credit_debit_indicator: "CRDT",
+          reference_date: "2026-11-06"
+        }
+      ]
+    )
+    @mock_provider.stubs(:get_account_transactions).returns(
+      transactions: [ tx_book_1, tx_book_2, tx_pdng ],
+      continuation_key: nil
+    )
+
+    importer = EnableBankingItem::Importer.new(@item, enable_banking_provider: @mock_provider)
+    first = importer.import
+
+    assert first[:success], first[:error]
+    assert_equal 2, first[:received_count]
+    assert_equal 2, first[:inserted_count]
+    assert_equal 0, first[:duplicate_count]
+    assert_equal 1, first[:batches_created]
+    assert_equal 2, @source.records.count
+    assert_equal "system", @source.batches.last.channel
+    assert_equal BigDecimal("2487.50"), @source.batches.last.balance_amount
+    assert_equal Date.new(2026, 11, 6), @source.batches.last.balance_date
+
+    # Zero ledger side effects
+    assert_equal entries_before, Entry.count
+    assert_equal accounts_before, Account.count
+    assert_equal balances_before, Balance.count
+    assert_equal account_balance_before, @account.reload.balance
+    assert_not @account.linked?
+
+    # Second overlapping sync: same 2 movements + 1 new movement -> deterministic deduplication
+    tx_book_3 = {
+      transaction_id: "tx-3",
+      status: "BOOK",
+      booking_date: "2026-11-08",
+      credit_debit_indicator: "DBIT",
+      transaction_amount: { amount: "45.00", currency: "EUR" },
+      creditor: { name: "MERCADONA" }
+    }
+    @mock_provider.stubs(:get_account_transactions).returns(
+      transactions: [ tx_book_1, tx_book_2, tx_book_3 ],
+      continuation_key: nil
+    )
+
+    second = importer.import
+    assert second[:success], second[:error]
+    assert_equal 3, second[:received_count]
+    assert_equal 1, second[:inserted_count]
+    assert_equal 2, second[:duplicate_count]
+    assert_equal 3, @source.records.count
+
+    # Still zero ledger side effects
+    assert_equal entries_before, Entry.count
+    assert_equal account_balance_before, @account.reload.balance
+  end
+
+  test "backfills older history when sync_start_date is moved earlier than stored coverage" do
+    @source.ingest!(
+      [ { booked_on: "2026-11-10", amount: "10.00", direction: "debit", description: "Existing" } ],
+      submitted_by: @user, channel: "system", origin: "seed"
+    )
+
+    # Incremental sync starts 7 days before last_booked_on (2026-11-03) when sync_start_date is 2026-11-10
+    @item.update!(sync_start_date: Date.new(2026, 11, 10))
+    importer = EnableBankingItem::Importer.new(@item, enable_banking_provider: @mock_provider)
+    assert_equal Date.new(2026, 11, 10), importer.send(:determine_sync_start_date, @source)
+
+    # Moving sync_start_date earlier than first_booked_on triggers historical backfill
+    @item.update!(sync_start_date: Date.new(2026, 1, 1))
+    assert_equal Date.new(2026, 1, 1), importer.send(:determine_sync_start_date, @source)
+  end
+
+  test "disconnecting or detaching Enable Banking preserves all acquired bank evidence" do
+    @source.ingest!(
+      [ { booked_on: "2026-11-05", amount: "12.50", direction: "debit", description: "CAFE CENTRAL" } ],
+      submitted_by: nil, channel: "system", origin: "enable_banking:#{@item.id}"
+    )
+
+    @item.unlink_all!(dry_run: false)
+    @source.reload
+
+    assert_nil @source.enable_banking_account_id
+    assert_equal @account.id, @source.account_id
+    assert_equal 1, @source.records.count
+    assert_equal 1, @source.batches.count
+  end
+end

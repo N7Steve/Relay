@@ -122,4 +122,71 @@ describe('BankEvidencePage', () => {
     expect(element.textContent).toContain('Contenido verificado');
     expect(element.textContent).toContain('"concepto": "CAFE CENTRAL"');
   });
+
+  it('shows Enable Banking connection status, expiry, sync action and expired reauthorization CTA', async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
+    TestBed.inject(Finance).accounts.set([]);
+    const backend = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(BankEvidencePage);
+    fixture.componentRef.setInput('id', 'source-1');
+    fixture.autoDetectChanges();
+    await settle(fixture);
+
+    const connectedSource: EvidenceSource = {
+      ...SOURCE,
+      bank_connection: {
+        bank_item_id: 'item-1',
+        bank_account_id: 'eba-1',
+        bank_account_name: 'Cuenta BBVA',
+        iban: 'ES1201820001000000000001',
+        aspsp_name: 'BBVA',
+        country_code: 'ES',
+        status: 'good',
+        session_valid: true,
+        session_expired: false,
+        needs_authorization: false,
+        session_expires_at: '2027-03-15T10:00:00Z',
+        sync_start_date: '2026-01-01',
+        last_synced_at: '2026-12-10T08:30:00Z',
+        syncing: false,
+        external_access_enabled: true,
+        can_manage_connection: true,
+        latest_sync: { id: 'sync-1', status: 'completed', completed_at: '2026-12-10T08:30:00Z', failed: false, error: null, stats: null },
+      },
+    };
+
+    action(backend, 'get_bank_evidence_source').flush(connectedSource);
+    action(backend, 'list_bank_evidence_batches').flush({ data: [BATCH], pagination: { page: 1, per_page: 25, total_count: 1, next_page: null } });
+    await settle(fixture);
+    action(backend, 'search_bank_evidence').flush({ data: [RECORD], pagination: { page: 1, per_page: 50, total_count: 1, next_page: null } });
+    await settle(fixture);
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Conexión bancaria · BBVA');
+    expect(element.textContent).toContain('Conectado');
+    expect(element.textContent).toContain('ES1201820001000000000001');
+    expect(element.textContent).toContain('Sincronizar ahora');
+    expect(element.textContent).toContain('Desvincular banco');
+
+    const syncButton = Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes('Sincronizar ahora')) as HTMLButtonElement;
+    syncButton.click();
+    await settle(fixture);
+    const syncReq = action(backend, 'sync_bank_evidence_source');
+    expect(syncReq.request.body.arguments).toMatchObject({ source_id: 'source-1' });
+    syncReq.flush({ id: 'sync-2', status: 'pending' });
+    await settle(fixture);
+
+    // Reload after sync with expired consent to verify Reautorizar CTA
+    action(backend, 'get_bank_evidence_source').flush({
+      ...connectedSource,
+      bank_connection: { ...connectedSource.bank_connection!, session_valid: false, session_expired: true, needs_authorization: true },
+    });
+    action(backend, 'list_bank_evidence_batches').flush({ data: [BATCH], pagination: { page: 1, per_page: 25, total_count: 1, next_page: null } });
+    await settle(fixture);
+    action(backend, 'search_bank_evidence').flush({ data: [RECORD], pagination: { page: 1, per_page: 50, total_count: 1, next_page: null } });
+    await settle(fixture);
+
+    expect(element.textContent).toContain('Reautorización necesaria');
+    expect(element.textContent).toContain('Reautorizar acceso');
+  });
 });

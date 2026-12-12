@@ -37,8 +37,9 @@ class Family::Syncer
         family.public_send(association).syncable
       end
 
-      accounts = ExternalAccess.enabled?(:bank_sync) ? family.accounts.manual : family.accounts
-      provider_items + accounts
+      # Enable Banking feeds only the independent bank evidence layer, never
+      # Relay ledger accounts, so every account keeps its local recalculation.
+      provider_items + family.accounts
     end
 
     def syncable_item_associations

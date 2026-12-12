@@ -21,18 +21,22 @@ observado, no un registro contable.
   se borran eliminando la fuente completa (acción explícita, con confirmación).
   Borrar o desvincular la cuenta conserva la evidencia (`account_id` pasa a
   `NULL`).
-- **Sin conexiones.** No hay conector bancario activo: la ingestión llega por
-  API, MCP (con aprobación web) o archivo desde Relay web.
-  `BankEvidence::EnableBankingFormat` traduce una transacción PSD2 de Enable
-  Banking al contrato canónico para un futuro conector, sin abrir conexiones ni
-  depender del sync de Enable Banking, que sigue importando movimientos como
-  antes.
+- **Enable Banking como proveedor de evidencia.** Enable Banking actúa
+  exclusivamente como conector de esta capa de evidencia bancaria: nunca crea
+  cuentas financieras nuevas ni modifica movimientos, saldos, valoraciones o
+  cálculos de Relay. Las transacciones contabilizadas (`BOOK`) se traducen con
+  `BankEvidence::EnableBankingFormat` y se ingieren mediante el mismo contrato
+  canónico (`channel: "system"`), preservando procedencia, inmutabilidad y
+  deduplicación determinista. Desconectar o desvincular el banco conserva todo
+  el histórico adquirido (`enable_banking_account_id` pasa a `NULL`). La
+  ingestión manual por CSV/JSON, API y MCP (con aprobación web) sigue plenamente
+  disponible, y Relay funciona por completo sin conexión bancaria.
 
 ## Modelo
 
 | Tabla | Contenido |
 | --- | --- |
-| `bank_evidence_sources` | Una cuenta tal como la ve el banco: nombre, entidad, identificador, moneda, `account_id` opcional (único, `on_delete: nullify`), propietario, archivada, última ingestión. |
+| `bank_evidence_sources` | Una cuenta tal como la ve el banco: nombre, entidad, identificador, moneda, `account_id` opcional (único, `on_delete: nullify`), `enable_banking_account_id` opcional (único, `on_delete: nullify`), propietario, archivada, última ingestión. |
 | `bank_evidence_batches` | Procedencia de cada ingestión: canal (`web`, `api`, `mcp`, `system`), credencial, usuario, origen (archivo/exportación), periodo declarado, saldo informado por el banco y fecha, recibidos, nuevos, duplicados, duplicados con datos distintos y SHA-256 del lote canónico. |
 | `bank_evidence_records` | Cada movimiento: fecha contable y valor, importe **absoluto**, `direction` (`credit` = entrada, `debit` = salida), moneda, concepto, contraparte y su cuenta, remesa, referencia y código bancario, MCC, saldo tras el movimiento, importe/moneda original y tipo de cambio, `raw_payload` (JSON canónico tal como se recibió), `identity_key` y `content_digest`. |
 
@@ -118,6 +122,7 @@ Cada fila conserva sus celdas originales como `raw`.
 | `list_bank_evidence_batches` | Ingestiones de una fuente, de la más reciente a la más antigua. |
 | `create_/update_/delete_bank_evidence_source` | Alta, renombrado, vínculo/desvinculación (`account_id: null`), archivo y eliminación. |
 | `ingest_bank_evidence` | Ingestión descrita arriba. |
+| `sync_bank_evidence_source` | Solicita una sincronización incremental o histórica desde Enable Banking para una fuente conectada (exige `bank_sync`, administración familiar, escritura en la fuente y consentimiento vigente). |
 
 Cada registro devuelve `amount` (absoluto), `direction` y `ledger_amount` con
 el signo contable de Relay (positivo = salida, negativo = entrada) para
@@ -141,11 +146,17 @@ compararlo directamente con `search_transactions`. Las rutas REST son
 
 ## Interfaz
 
-Relay web: **Ajustes → Evidencia bancaria** lista y crea fuentes; cada fuente
-abre `/bank-evidence/:id` con filtros, paginación, detalle (payload original,
-huella e integridad), procedencia de los lotes, importación de archivos y
-gestión. El menú de una cuenta ofrece «Evidencia bancaria», que abre su fuente
-o prepara una nueva para ella. Relay clásico no tiene interfaz para esta capa.
+Relay web: **Ajustes → Evidencia bancaria** gestiona las conexiones de Enable
+Banking (credenciales, selección de banco, autorización SCA, asociación de una
+cuenta bancaria a una cuenta existente de Relay, fecha inicial de descarga,
+reautorización y desconexión) y las fuentes manuales CSV/JSON. Cada fuente abre
+`/bank-evidence/:id` con el estado de conexión, última sincronización,
+cobertura temporal, próxima caducidad del consentimiento, acciones de
+sincronización/reautorización/desvinculación, filtros, paginación, detalle
+(payload original, huella e integridad), procedencia de los lotes, importación
+de archivos y gestión. El menú de una cuenta ofrece «Evidencia bancaria», que
+abre su fuente o prepara la conexión para ella. Relay clásico no tiene interfaz
+para esta capa.
 
 ## Código y pruebas
 

@@ -2,13 +2,11 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
-import { classicUrl } from '../../core/classic';
 import type { Account } from '../../core/finance';
 import type { Paged } from '../../core/planning';
 import { Session } from '../../core/session';
 import { Icon } from '../../shared/icon';
 import {
-  ACCOUNTABLE_TYPES,
   type AndroidUpdate,
   type BankAccount,
   type BankConnection,
@@ -154,11 +152,11 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
       <relay-callout kind="success" toast>{{ message }}</relay-callout>
     }
 
-    <p class="group-label">Bancos</p>
+    <p class="group-label">Bancos (evidencia bancaria)</p>
     <section class="card">
       <relay-card-head icon="landmark" tone="blue" title="Conexiones bancarias" [count]="connections().length"
-        subtitle="Autorizar un banco nuevo o renovar el acceso se hace en Relay clásico, que redirige al banco." [divided]="true">
-        <a class="button button--primary button--small" [href]="classic('/settings/providers')"><relay-icon name="plus" />Conectar banco</a>
+        subtitle="Enable Banking alimenta exclusivamente la capa de evidencia bancaria, sin crear cuentas ni alterar saldos de Relay." [divided]="true">
+        <a class="button button--primary button--small" routerLink="/settings" [queryParams]="{ section: 'bank_evidence' }"><relay-icon name="plus" />Conectar banco</a>
       </relay-card-head>
       <div class="set-list">
         @for (bank of connections(); track bank.id) {
@@ -167,20 +165,27 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
               <span class="bank-logo" [class]="'bank-logo ' + bankTone(bank)" aria-hidden="true"><relay-icon name="landmark" /></span>
               <span class="set-text">
                 <strong>{{ bank.name || bank.aspsp_name || 'Conexión' }}</strong>
-                <small>{{ bank.aspsp_name || 'Banco' }}{{ bank.country_code ? ' · ' + bank.country_code : '' }} · {{ bank.linked_account_count }} cuentas
+                <small>{{ bank.aspsp_name || 'Banco' }}{{ bank.country_code ? ' · ' + bank.country_code : '' }} · {{ bank.linked_account_count }} fuentes de evidencia
+                  @if (bank.last_synced_at) { · última sincronización {{ dateTime(bank.last_synced_at) }} }
                   @if (bank.session_expires_at) { · acceso hasta {{ day(bank.session_expires_at) }} }</small>
               </span>
               <span class="set-control">
-                @if (!bank.session_valid) {
+                @if (bank.needs_authorization || !bank.session_valid) {
                   <span class="tag-soft tone-red"><relay-icon name="circle-alert" />Renovar acceso</span>
                 } @else if (bank.pending_account_setup) {
-                  <span class="tag-soft tone-orange"><relay-icon name="hourglass" />Cuentas por configurar</span>
+                  <span class="tag-soft tone-orange"><relay-icon name="hourglass" />Cuentas por asociar</span>
                 } @else {
                   <span class="tag-soft tone-green"><relay-icon name="circle-check" />Conectado</span>
                 }
-                <button type="button" class="button button--outline button--small" [disabled]="feedback.busy() || !bank.session_valid" (click)="syncBank(bank)">
-                  <relay-icon name="refresh-cw" />Sincronizar
-                </button>
+                @if (bank.needs_authorization || !bank.session_valid) {
+                  <button type="button" class="button button--primary button--small" [disabled]="feedback.busy()" (click)="reauthorizeBank(bank)">
+                    <relay-icon name="refresh-cw" />Reautorizar
+                  </button>
+                } @else {
+                  <button type="button" class="button button--outline button--small" [disabled]="feedback.busy() || bank.syncing" (click)="syncBank(bank)">
+                    <relay-icon name="refresh-cw" />Sincronizar
+                  </button>
+                }
                 <button type="button" class="icon-button" [attr.aria-expanded]="expanded() === bank.id" [attr.aria-label]="'Opciones de ' + (bank.name || 'la conexión')"
                   (click)="toggle(bank)"><relay-icon name="chevron-down" class="expand" [attr.data-open]="expanded() === bank.id" /></button>
               </span>
@@ -193,7 +198,7 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
                     <input class="form-field__input" name="bank_name" [(ngModel)]="bankName" />
                   </label>
                   <label class="form-field">
-                    <span class="form-field__label">Importar desde</span>
+                    <span class="form-field__label">Fecha inicial de descarga</span>
                     <input class="form-field__input" type="date" name="bank_start" [(ngModel)]="bankStart" />
                   </label>
                   <button type="submit" class="button button--secondary" [disabled]="feedback.busy()">Guardar</button>
@@ -201,29 +206,27 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
                 <span class="mini-label"><relay-icon name="wallet" />Cuentas del banco</span>
                 @for (item of bankAccounts(); track item.id) {
                   <div class="bank-account">
-                    <span class="set-icon" [class.tone-green]="item.linked" [class.tone-orange]="!item.linked"><relay-icon [name]="item.linked ? 'link-2' : 'circle-plus'" /></span>
+                    <span class="set-icon" [class.tone-green]="item.linked" [class.tone-orange]="!item.linked"><relay-icon [name]="item.linked ? 'link-2' : 'landmark'" /></span>
                     <span class="set-text">
                       <strong>{{ item.name || 'Cuenta' }}</strong>
-                      <small>{{ item.currency }}{{ item.linked ? ' · vinculada a ' + accountName(item.account_id) : ' · sin vincular' }}</small>
+                      <small>{{ item.currency }}{{ item.iban ? ' · ' + item.iban : '' }}{{ item.linked ? ' · evidencia de ' + (item.account_name || accountName(item.account_id)) : ' · sin asociar' }}</small>
                     </span>
-                    @if (item.linked && item.account_id) {
-                      <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="unlink(item)">Desvincular</button>
+                    @if (item.linked) {
+                      <span class="set-control">
+                        @if (item.source_id) {
+                          <a class="button button--outline button--small" [routerLink]="['/bank-evidence', item.source_id]">Evidencia</a>
+                        }
+                        <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="unlink(bank, item)">Desvincular</button>
+                      </span>
                     } @else {
                       <span class="set-control">
-                        <select class="select inline-select" [attr.aria-label]="'Destino de ' + (item.name || 'la cuenta')" [(ngModel)]="targets[item.id]" [name]="'target-' + item.id">
-                          <option value="">Crear cuenta nueva…</option>
+                        <select class="select inline-select" [attr.aria-label]="'Cuenta de Relay para ' + (item.name || 'la cuenta')" [(ngModel)]="targets[item.id]" [name]="'target-' + item.id">
+                          <option value="">Elige cuenta existente…</option>
                           @for (account of linkable(); track account.id) {
-                            <option [value]="account.id">Vincular a {{ account.name }}</option>
+                            <option [value]="account.id">Evidencia de {{ account.name }}</option>
                           }
                         </select>
-                        @if (!targets[item.id]) {
-                          <select class="select inline-select" aria-label="Tipo de cuenta nueva" [(ngModel)]="types[item.id]" [name]="'type-' + item.id">
-                            @for (option of accountTypes; track option.value) {
-                              <option [value]="option.value">{{ option.label }}</option>
-                            }
-                          </select>
-                        }
-                        <button type="button" class="button button--primary button--small" [disabled]="feedback.busy()" (click)="setup(bank, item)">Configurar</button>
+                        <button type="button" class="button button--primary button--small" [disabled]="feedback.busy() || !targets[item.id]" (click)="setup(bank, item)">Asociar</button>
                       </span>
                     }
                   </div>
@@ -232,7 +235,7 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
                 }
                 <div class="bank-account bank-account--danger">
                   <span class="set-icon tone-red"><relay-icon name="circle-x" /></span>
-                  <span class="set-text"><strong>Desconectar banco</strong><small>Deja de sincronizar. Las cuentas y sus movimientos se conservan.</small></span>
+                  <span class="set-text"><strong>Desconectar banco</strong><small>Deja de descargar evidencia. El histórico adquirido y tus cuentas de Relay se conservan.</small></span>
                   <button type="button" class="button button--outline-danger button--small" [disabled]="feedback.busy()" (click)="disconnecting.set(bank)">Desconectar</button>
                 </div>
               </div>
@@ -244,7 +247,7 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
             <span class="set-text">
               <strong>{{ loaded() ? 'No hay bancos conectados' : 'Cargando…' }}</strong>
               @if (loaded()) {
-                <small>Conecta tu banco para importar movimientos automáticamente, o importa extractos desde Importaciones.</small>
+                <small>Conecta tu banco desde Evidencia bancaria para consultar su histórico de referencia, sin modificar tus cuentas de Relay.</small>
               }
             </span>
           </div>
@@ -440,7 +443,7 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
 
     @if (disconnecting(); as bank) {
       <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Desconectar el banco?" action="Desconectar" [busy]="feedback.busy()" [phrase]="bank.name || bank.aspsp_name || 'DESCONECTAR'"
-        body="Relay dejará de importar movimientos de este banco. Las cuentas y su historial se conservan."
+        body="Relay dejará de descargar evidencia bancaria de este banco. Todo el histórico adquirido y tus cuentas de Relay se conservan."
         (confirmed)="disconnect(bank)" (cancelled)="disconnecting.set(null)" />
     }
   `,
@@ -450,11 +453,9 @@ export class SystemSection {
   private readonly api = inject(SettingsAdminApi);
   private readonly session = inject(Session);
   protected readonly feedback = new Feedback();
-  protected readonly classic = classicUrl;
   protected readonly dateTime = formatDateTime;
   protected readonly day = formatDay;
   protected readonly services = SERVICES;
-  protected readonly accountTypes = ACCOUNTABLE_TYPES;
   protected readonly connections = signal<BankConnection[]>([]);
   protected readonly accounts = signal<ManagedAccount[]>([]);
   protected readonly syncs = signal<SyncRecord[]>([]);
@@ -481,7 +482,6 @@ export class SystemSection {
   protected readonly isSuperAdmin = computed(() => this.session.user()?.role === 'super_admin');
   protected readonly linkable = computed(() => this.accounts().filter((account) => account.capabilities.write && !account.family_managed));
   protected targets: Record<string, string> = {};
-  protected types: Record<string, string> = {};
   protected bankName = '';
   protected bankStart = '';
   protected syncTime = '';
@@ -573,28 +573,34 @@ export class SystemSection {
     await this.feedback.run('Conexión guardada', async () => {
       await this.api.updateBankConnection(bank.id, {
         ...(this.bankName.trim() ? { name: this.bankName.trim() } : {}),
-        ...(this.bankStart ? { sync_start_date: this.bankStart } : {}),
+        sync_start_date: this.bankStart || null,
       });
       this.connections.set(await this.api.bankConnections());
     });
   }
 
+  protected async reauthorizeBank(bank: BankConnection): Promise<void> {
+    await this.feedback.run(null, async () => {
+      const result = await this.api.reauthorizeBank(bank.id);
+      window.location.assign(result.authorization_url);
+    });
+  }
+
   protected async setup(bank: BankConnection, item: BankAccount): Promise<void> {
     const target = this.targets[item.id];
-    await this.feedback.run(target ? 'Cuenta vinculada' : 'Cuenta creada y vinculada', async () => {
-      if (target) await this.api.linkBankAccount(bank.id, item.id, target);
-      else await this.api.setupBankAccount(bank.id, item.id, this.types[item.id] || 'Depository');
-      await Promise.all([this.loadBankAccounts(bank), this.reloadAccounts()]);
+    if (!target) return;
+    await this.feedback.run('Cuenta asociada como evidencia bancaria', async () => {
+      await this.api.linkBankAccount(bank.id, item.id, target);
+      await this.loadBankAccounts(bank);
       this.connections.set(await this.api.bankConnections());
     });
   }
 
-  protected async unlink(item: BankAccount): Promise<void> {
-    if (!item.account_id) return;
-    const bank = this.connections().find((row) => row.id === this.expanded());
-    await this.feedback.run('Cuenta desvinculada', async () => {
-      await this.api.unlinkAccount(item.account_id!);
-      if (bank) await this.loadBankAccounts(bank);
+  protected async unlink(bank: BankConnection, item: BankAccount): Promise<void> {
+    await this.feedback.run('Cuenta bancaria desvinculada. El histórico adquirido se conserva.', async () => {
+      await this.api.unlinkBankAccount(bank.id, item.id);
+      await this.loadBankAccounts(bank);
+      this.connections.set(await this.api.bankConnections());
     });
   }
 

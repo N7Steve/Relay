@@ -9,7 +9,7 @@ module Api::BankEvidenceOperations
     scope = readable_bank_evidence_sources
     scope = scope.where(account_id: args["account_id"]) if args["account_id"]
     scope = scope.active unless args["include_archived"]
-    result = paginate(scope.alphabetically.includes(:account), args) { |record| record }
+    result = paginate(scope.alphabetically.includes(:account, enable_banking_account: :enable_banking_item), args) { |record| record }
     stats = BankEvidence::Source.record_stats(result[:data].map(&:id))
     result.merge(data: result[:data].map { |record| bank_evidence_source_json(record, stats[record.id]) })
   end
@@ -80,6 +80,18 @@ module Api::BankEvidenceOperations
     bank_evidence_batch_json(batch)
   end
 
+  def sync_bank_evidence_source(args)
+    record = bank_evidence_source(args.fetch("source_id"), :manage)
+    require_process_admin!
+    ExternalAccess.require!(:bank_sync)
+    invalid!("The bank evidence source is archived and cannot be synced") if record.archived?
+    eba = record.enable_banking_account
+    invalid!("This bank evidence source is not connected to Enable Banking") unless eba
+    item = eba.enable_banking_item
+    invalid!("Enable Banking consent has expired; re-authorize in the browser first") unless item.session_valid?
+    delegated_sync(item, "bank")
+  end
+
   private
     def bank_evidence_search_source_ids(args)
       if args["source_id"]
@@ -130,7 +142,42 @@ module Api::BankEvidenceOperations
         owner_id: record.owner_id, last_ingested_at: record.last_ingested_at&.iso8601, created_at: record.created_at.iso8601,
         records_count: stats ? stats[:records] : 0, first_booked_on: stats&.dig(:first_booked_on)&.iso8601,
         last_booked_on: stats&.dig(:last_booked_on)&.iso8601,
+        bank_connection: bank_evidence_connection_json(record),
         capabilities: { read: true, manage: bank_evidence_manageable?(record) } }
+    end
+
+    def bank_evidence_connection_json(record)
+      eba = record.enable_banking_account
+      return nil unless eba
+
+      item = eba.enable_banking_item
+      latest = item.syncs.ordered.first
+      {
+        bank_item_id: item.id,
+        bank_account_id: eba.id,
+        bank_account_name: eba.name,
+        iban: eba.iban,
+        aspsp_name: item.aspsp_name,
+        country_code: item.country_code,
+        status: item.status,
+        session_valid: item.session_valid?,
+        session_expired: item.session_expired?,
+        needs_authorization: item.needs_authorization?,
+        session_expires_at: item.session_expires_at&.iso8601,
+        sync_start_date: item.sync_start_date&.iso8601,
+        last_synced_at: item.last_synced_at&.iso8601,
+        syncing: item.syncing?,
+        external_access_enabled: ExternalAccess.enabled?(:bank_sync),
+        can_manage_connection: access.writable? && access.family_admin? && access.complete_account_visibility?,
+        latest_sync: latest ? {
+          id: latest.id,
+          status: latest.status,
+          completed_at: latest.completed_at&.iso8601,
+          failed: latest.failed?,
+          error: latest.failed? ? latest.error : nil,
+          stats: latest.sync_stats
+        } : nil
+      }
     end
 
     def bank_evidence_record_json(record)

@@ -149,4 +149,32 @@ class EnableBankingAccountTest < ActiveSupport::TestCase
     })
     assert_equal [], @account.reload.identification_hashes
   end
+
+  test "attach_to_account! creates or reuses a BankEvidence::Source without touching the Relay ledger" do
+    relay_account = @family.accounts.create!(
+      name: "Checking",
+      owner: users(:family_admin),
+      balance: 500,
+      currency: "EUR",
+      accountable: Depository.new
+    )
+
+    source = @account.attach_to_account!(relay_account, owner: users(:family_admin))
+    assert_equal relay_account.id, source.account_id
+    assert_equal @account.id, source.enable_banking_account_id
+    assert_not relay_account.reload.linked?
+    assert_equal 0, AccountProvider.where(account: relay_account).count
+
+    # Detaching preserves the source and all acquired evidence
+    source.ingest!([ { booked_on: "2026-11-02", amount: "5.00", direction: "debit", description: "Coffee" } ],
+      submitted_by: nil, channel: "system", origin: "test")
+    assert @account.detach_from_evidence!
+    assert_nil source.reload.enable_banking_account_id
+    assert_equal 1, source.records.count
+
+    # Re-attaching to the same account reuses the existing source and preserves history
+    reattached = @account.attach_to_account!(relay_account, owner: users(:family_admin))
+    assert_equal source.id, reattached.id
+    assert_equal 1, reattached.records.count
+  end
 end

@@ -145,23 +145,26 @@ class EnableBankingItemsController < ApplicationController
     state = params[:state]
     error = params[:error]
     error_description = params[:error_description]
+    web_return = session.delete(:enable_banking_web_return)
 
     if error.present?
       Rails.logger.error "Enable Banking callback error: #{error} - #{error_description}"
-      redirect_to settings_providers_path, alert: t(".authorization_error", default: "Authorization failed: %{error}", error: error_description || error)
+      redirect_after_callback(
+        web_return: web_return,
+        error: t(".authorization_error", default: "Authorization failed: %{error}", error: error_description || error)
+      )
       return
     end
 
     unless code.present? && state.present?
-      redirect_to settings_providers_path, alert: t(".invalid_callback", default: "Invalid callback parameters.")
+      redirect_after_callback(web_return: web_return, error: t(".invalid_callback", default: "Invalid callback parameters."))
       return
     end
 
-    # Find the enable_banking_item by ID from state
     enable_banking_item = Current.family.enable_banking_items.find_by(id: state)
 
     unless enable_banking_item.present?
-      redirect_to settings_providers_path, alert: t(".item_not_found", default: "Connection not found.")
+      redirect_after_callback(web_return: web_return, error: t(".item_not_found", default: "Connection not found."))
       return
     end
 
@@ -171,16 +174,26 @@ class EnableBankingItemsController < ApplicationController
     begin
       enable_banking_item.complete_authorization(code: code)
 
-      # Trigger sync to process accounts
-      enable_banking_item.sync_later
+      # Only sync immediately if bank evidence sources are already attached
+      # (e.g. reauthorization); new connections let the user pick which bank
+      # account to associate with an existing Relay account first.
+      enable_banking_item.sync_later if enable_banking_item.bank_evidence_sources.exists?
 
-      redirect_to accounts_path, notice: t(".success", default: "Successfully connected to your bank. Your accounts are being synced.")
+      redirect_after_callback(web_return: web_return, item: enable_banking_item)
     rescue Provider::EnableBanking::EnableBankingError => e
       Rails.logger.error "Enable Banking session creation error: #{e.message}"
-      redirect_to settings_providers_path, alert: t(".session_failed", default: "Failed to complete authorization: %{message}", message: e.message)
+      redirect_after_callback(
+        web_return: web_return,
+        item: enable_banking_item,
+        error: t(".session_failed", default: "Failed to complete authorization: %{message}", message: e.message)
+      )
     rescue => e
       Rails.logger.error "Unexpected error in callback: #{e.class}: #{e.message}"
-      redirect_to settings_providers_path, alert: t(".unexpected_error", default: "An unexpected error occurred. Please try again.")
+      redirect_after_callback(
+        web_return: web_return,
+        item: enable_banking_item,
+        error: t(".unexpected_error", default: "An unexpected error occurred. Please try again.")
+      )
     end
   end
 
@@ -216,293 +229,44 @@ class EnableBankingItemsController < ApplicationController
     end
   end
 
-  # Link accounts from Enable Banking to internal accounts
+  # Legacy ledger-account creation routes now redirect to Relay web Bank Evidence,
+  # because Enable Banking acts exclusively as a bank evidence provider and never
+  # creates Relay accounts or modifies ledger entries/balances.
   def link_accounts
-    selected_uids = params[:account_uids] || []
-    accountable_type = params[:accountable_type] || "Depository"
-
-    if selected_uids.empty?
-      redirect_to accounts_path, alert: t(".no_accounts_selected", default: "No accounts selected.")
-      return
-    end
-
-    enable_banking_item = Current.family.enable_banking_items.where.not(session_id: nil).first
-
-    unless enable_banking_item.present?
-      redirect_to settings_providers_path, alert: t(".no_session", default: "No active Enable Banking connection. Please connect a bank first.")
-      return
-    end
-
-    created_accounts = []
-    already_linked_accounts = []
-
-    # Wrap in transaction so partial failures don't leave orphaned accounts without provider links
-    begin
-      ActiveRecord::Base.transaction do
-        selected_uids.each do |uid|
-          enable_banking_account = enable_banking_item.enable_banking_accounts.find_by(uid: uid)
-          next unless enable_banking_account
-
-          # Check if already linked
-          if enable_banking_account.account_provider.present?
-            already_linked_accounts << enable_banking_account.name
-            next
-          end
-
-          # Create the internal Account (uses save! internally, will raise on failure)
-          # Skip initial sync - provider sync will handle balance creation with correct currency
-          account = Account.create_and_sync(
-            {
-              family: Current.family,
-              name: enable_banking_account.name,
-              balance: enable_banking_account.current_balance || 0,
-              currency: enable_banking_account.currency || "EUR",
-              accountable_type: accountable_type,
-              accountable_attributes: {}
-            },
-            skip_initial_sync: true
-          )
-
-          # Link account to enable_banking_account via account_providers
-          # Uses create! so any failure will rollback the entire transaction
-          AccountProvider.create!(
-            account: account,
-            provider: enable_banking_account
-          )
-
-          created_accounts << account
-        end
-      end
-    rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved => e
-      Rails.logger.error "Enable Banking link_accounts failed: #{e.class} - #{e.message}"
-      redirect_to accounts_path, alert: t(".link_failed", default: "Failed to link accounts: %{error}", error: e.message)
-      return
-    end
-
-    # Trigger sync if accounts were created
-    enable_banking_item.sync_later if created_accounts.any?
-
-    if created_accounts.any?
-      redirect_to accounts_path, notice: t(".success", default: "%{count} account(s) linked successfully.", count: created_accounts.count)
-    elsif already_linked_accounts.any?
-      redirect_to accounts_path, alert: t(".already_linked", default: "Selected accounts are already linked.")
-    else
-      redirect_to accounts_path, alert: t(".link_failed", default: "Failed to link accounts.")
-    end
+    redirect_to "/settings?section=bank_evidence", notice: t(".evidence_only", default: "Enable Banking connects as bank evidence from Relay web without creating new accounts."), status: :see_other
   end
 
-  # Show setup accounts modal
   def setup_accounts
-    @enable_banking_accounts = @enable_banking_item.enable_banking_accounts
-      .left_joins(:account_provider)
-      .where(account_providers: { id: nil })
-
-    @account_type_options = [
-      [ "Skip this account", "skip" ],
-      [ "Checking or Savings Account", "Depository" ],
-      [ "Credit Card", "CreditCard" ],
-      [ "Investment Account", "Investment" ],
-      [ "Loan or Mortgage", "Loan" ],
-      [ "Other Asset", "OtherAsset" ]
-    ]
-
-    @subtype_options = {
-      "Depository" => {
-        label: "Account Subtype:",
-        options: Depository::SUBTYPES.map { |k, v| [ v[:long], k ] }
-      },
-      "CreditCard" => {
-        label: "",
-        options: [],
-        message: "Credit cards will be automatically set up as credit card accounts."
-      },
-      "Investment" => {
-        label: "Investment Type:",
-        options: Investment::SUBTYPES.map { |k, v| [ v[:long], k ] }
-      },
-      "Loan" => {
-        label: "Loan Type:",
-        options: Loan::SUBTYPES.map { |k, v| [ v[:long], k ] }
-      },
-      "OtherAsset" => {
-        label: nil,
-        options: [],
-        message: "Other assets will be set up as general assets."
-      }
-    }
-
-    render layout: false
+    redirect_to "/settings?section=bank_evidence&bank_item=#{@enable_banking_item.id}", status: :see_other
   end
 
-  # Complete account setup from modal
   def complete_account_setup
-    account_types = params[:account_types] || {}
-    account_subtypes = params[:account_subtypes] || {}
-
-    # Update sync start date from form if provided
     if params[:sync_start_date].present?
       @enable_banking_item.update!(sync_start_date: params[:sync_start_date])
     end
-
-    created_count = 0
-    skipped_count = 0
-
-    account_types.each do |enable_banking_account_id, selected_type|
-      # Skip accounts marked as "skip"
-      if selected_type == "skip" || selected_type.blank?
-        skipped_count += 1
-        next
-      end
-
-      enable_banking_account = @enable_banking_item.enable_banking_accounts.find(enable_banking_account_id)
-      selected_subtype = account_subtypes[enable_banking_account_id]
-
-      # Default subtype for CreditCard since it only has one option
-      selected_subtype = "credit_card" if selected_type == "CreditCard" && selected_subtype.blank?
-
-      # Create account with user-selected type and subtype
-      account = Account.create_from_enable_banking_account(
-        enable_banking_account,
-        selected_type,
-        selected_subtype
-      )
-
-      # Link account via AccountProvider
-      AccountProvider.create!(
-        account: account,
-        provider: enable_banking_account
-      )
-
-      created_count += 1
-    end
-
-    # Clear pending status and mark as complete
-    @enable_banking_item.update!(pending_account_setup: false)
-
-    # Trigger a sync to process the imported data if accounts were created
-    @enable_banking_item.sync_later if created_count > 0
-
-    if created_count > 0
-      flash[:notice] = t(".success", default: "%{count} account(s) created successfully!", count: created_count)
-    elsif skipped_count > 0
-      flash[:notice] = t(".all_skipped", default: "All accounts were skipped. You can set them up later from the accounts page.")
-    else
-      flash[:notice] = t(".no_accounts", default: "No accounts to set up.")
-    end
-
-    redirect_to accounts_path, status: :see_other
+    redirect_to "/settings?section=bank_evidence&bank_item=#{@enable_banking_item.id}", status: :see_other
   end
 
   def select_existing_account
     @account = Current.family.accounts.find(params[:account_id])
-
-    # Filter out Enable Banking accounts that are already linked to any account
-    # (either via account_provider or legacy account association)
-    @available_enable_banking_accounts = Current.family.enable_banking_items
-      .includes(:enable_banking_accounts)
-      .flat_map(&:enable_banking_accounts)
-      .reject { |sfa| sfa.account_provider.present? || sfa.account.present? }
-      .sort_by { |sfa| sfa.updated_at || sfa.created_at }
-      .reverse
-
-    # Always render a modal: either choices or a helpful empty-state
-    render :select_existing_account, layout: false
+    redirect_to "/settings?section=bank_evidence&account_id=#{@account.id}", status: :see_other
   end
 
   def link_existing_account
     @account = Current.family.accounts.find(params[:account_id])
     enable_banking_account = EnableBankingAccount.find(params[:enable_banking_account_id])
 
-    # Guard: only manual accounts can be linked (no existing provider links or legacy IDs)
-    if @account.account_providers.any?
-      flash[:alert] = t("enable_banking_items.link_existing_account.errors.only_manual")
-      if turbo_frame_request?
-        return render turbo_stream: Array(flash_notification_stream_items)
-      else
-        return redirect_to account_path(@account), alert: flash[:alert]
-      end
-    end
-
-    # Verify the Enable Banking account belongs to this family's Enable Banking items
     unless enable_banking_account.enable_banking_item.present? &&
            Current.family.enable_banking_items.include?(enable_banking_account.enable_banking_item)
-      flash[:alert] = t("enable_banking_items.link_existing_account.errors.invalid_enable_banking_account")
-      if turbo_frame_request?
-        render turbo_stream: Array(flash_notification_stream_items)
-      else
-        redirect_to account_path(@account), alert: flash[:alert]
-      end
+      redirect_to account_path(@account), alert: t("enable_banking_items.link_existing_account.errors.invalid_enable_banking_account")
       return
     end
 
-    # Relink behavior: detach any legacy link and point provider link at the chosen account
-    Account.transaction do
-      enable_banking_account.lock!
-
-      # Upsert the AccountProvider mapping deterministically
-      ap = AccountProvider.find_or_initialize_by(provider: enable_banking_account)
-      previous_account = ap.account
-      ap.account_id = @account.id
-      ap.save!
-
-      # If the provider was previously linked to a different account in this family,
-      # and that account is now orphaned, quietly disable it so it disappears from the
-      # visible manual list. This mirrors the unified flow expectation that the provider
-      # follows the chosen account.
-      if previous_account && previous_account.id != @account.id && previous_account.family_id == @account.family_id
-        begin
-          # Disabled accounts still appear (greyed-out) in the manual list after a full refresh.
-          # Use the app's standard deletion path (async) so the duplicate disappears and the
-          # "pending_deletion" state remains truthful in the UI.
-          previous_account.destroy_later if previous_account.may_mark_for_deletion?
-        rescue => e
-          Rails.logger.warn("Failed to cleanup orphaned account #{previous_account.id}: #{e.class} - #{e.message}")
-        end
-      end
-    end
-
-    if turbo_frame_request?
-      # Reload the item to ensure associations are fresh
-      enable_banking_account.reload
-      item = enable_banking_account.enable_banking_item
-      item.reload
-
-      # Recompute data needed by Accounts#index partials
-      @manual_accounts = Account.uncached {
-        Current.family.accounts
-          .visible_manual
-          .order(:name)
-          .to_a
-      }
-      @enable_banking_items = Current.family.enable_banking_items.ordered.includes(:syncs)
-      build_enable_banking_maps_for(@enable_banking_items)
-
-      flash[:notice] = t("enable_banking_items.link_existing_account.success")
-      @account.reload
-      manual_accounts_stream = if @manual_accounts.any?
-        turbo_stream.update(
-          "manual-accounts",
-          partial: "accounts/index/manual_accounts",
-          locals: { accounts: @manual_accounts }
-        )
-      else
-        turbo_stream.replace("manual-accounts", view_context.tag.div(id: "manual-accounts"))
-      end
-
-      render turbo_stream: [
-        # Optimistic removal of the specific account row if it exists in the DOM
-        turbo_stream.remove(ActionView::RecordIdentifier.dom_id(@account)),
-        manual_accounts_stream,
-        turbo_stream.replace(
-          ActionView::RecordIdentifier.dom_id(item),
-          partial: "enable_banking_items/enable_banking_item",
-          locals: { enable_banking_item: item }
-        ),
-        turbo_stream.replace("modal", view_context.turbo_frame_tag("modal"))
-      ] + Array(flash_notification_stream_items)
-    else
-      redirect_to accounts_path(cache_bust: SecureRandom.hex(6)), notice: t("enable_banking_items.link_existing_account.success"), status: :see_other
-    end
+    source = enable_banking_account.attach_to_account!(@account, owner: Current.user)
+    enable_banking_account.enable_banking_item.update!(pending_account_setup: false)
+    redirect_to "/bank-evidence/#{source.id}", notice: t("enable_banking_items.link_existing_account.success"), status: :see_other
+  rescue ActiveRecord::RecordInvalid => e
+    redirect_to account_path(@account), alert: e.message
   end
 
   private
@@ -523,6 +287,31 @@ class EnableBankingItemsController < ApplicationController
 
     def enable_banking_callback_url
       helpers.enable_banking_callback_url
+    end
+
+    def redirect_after_callback(web_return:, item: nil, error: nil)
+      if web_return.is_a?(Hash) || request.port == WebFrontend.port
+        source_id = web_return&.dig("source_id")
+        account_id = web_return&.dig("account_id")
+        if source_id.present?
+          query = error ? { bank_error: error } : { bank_reauthorized: "1" }
+          redirect_to "/bank-evidence/#{source_id}?#{query.to_query}", allow_other_host: false
+        else
+          query = { section: "bank_evidence" }
+          query[:bank_item] = item.id if item
+          query[:account_id] = account_id if account_id.present?
+          if error
+            query[:bank_error] = error
+          else
+            query[:bank_authorized] = "1"
+          end
+          redirect_to "/settings?#{query.to_query}", allow_other_host: false
+        end
+      elsif error
+        redirect_to settings_providers_path, alert: error
+      else
+        redirect_to "/settings?section=bank_evidence&bank_item=#{item&.id}&bank_authorized=1", notice: t(".success", default: "Successfully connected to your bank.")
+      end
     end
 
     # Validate redirect URLs from Enable Banking API to prevent open redirect attacks

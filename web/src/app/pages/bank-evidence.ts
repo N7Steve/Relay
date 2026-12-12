@@ -1,9 +1,10 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../core/api';
 import {
   BankEvidenceApi,
+  type BankEvidenceConnection,
   CANONICAL_COLUMNS,
   CHANNEL_LABELS,
   type EvidenceBatch,
@@ -19,6 +20,7 @@ import {
 import { Finance } from '../core/finance';
 import { formatMoney, minorUnits } from '../core/format';
 import { Icon } from '../shared/icon';
+import { SettingsAdminApi } from './settings/admin-api';
 import { ConfirmDialog } from './settings/confirm-dialog';
 import { formatDateTime, formatDay } from './settings/shared';
 
@@ -85,7 +87,15 @@ function money(value: string | null, currency: string, sign = false): string {
     .empty { color: var(--text-secondary); font-size: 14px; padding: 8px 0; }
     .ok { color: var(--color-success); }
     .warn { color: var(--color-warning); }
-    .ok relay-icon, .warn relay-icon { vertical-align: -2px; }
+    .danger { color: var(--color-destructive); }
+    .ok relay-icon, .warn relay-icon, .danger relay-icon { vertical-align: -2px; }
+    .conn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .conn-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: var(--font-weight-medium); }
+    .conn-badge--ok { color: var(--color-success); background-color: color-mix(in oklab, var(--color-success) 13%, transparent); }
+    .conn-badge--warn { color: var(--color-warning); background-color: color-mix(in oklab, var(--color-warning) 13%, transparent); }
+    .conn-badge--danger { color: var(--color-destructive); background-color: color-mix(in oklab, var(--color-destructive) 13%, transparent); }
+    .conn-badge--muted { color: var(--text-secondary); background-color: var(--color-surface-inset); }
+    .conn-controls { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--border-primary); }
     details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
   `,
   template: `
@@ -129,6 +139,75 @@ function money(value: string | null, currency: string, sign = false): string {
         <p class="muted small">Movimientos tal como los comunicó el banco. Relay sigue siendo la referencia contable: esta evidencia no
           modifica movimientos ni saldos, ni guarda emparejamientos con ellos.</p>
       </section>
+
+      @if (current.bank_connection; as conn) {
+        <section class="card">
+          <div class="conn-head">
+            <div>
+              <h2>Conexión bancaria · {{ conn.aspsp_name || 'Enable Banking' }}</h2>
+              <p class="muted small">{{ conn.bank_account_name || 'Cuenta bancaria' }}{{ conn.iban ? ' · ' + conn.iban : '' }}</p>
+            </div>
+            <span class="conn-badge" [class]="'conn-badge conn-badge--' + connectionStatus(conn).tone">
+              <relay-icon [name]="connectionStatus(conn).icon" />{{ connectionStatus(conn).label }}
+            </span>
+          </div>
+
+          <div class="stats">
+            <div class="stat"><span>Última sincronización</span><strong>{{ conn.last_synced_at ? dateTime(conn.last_synced_at) : 'Sin sincronizar' }}</strong></div>
+            <div class="stat"><span>Cobertura temporal</span><strong>{{ period(current) }}</strong></div>
+            <div class="stat"><span>Próxima caducidad</span><strong>{{ conn.session_expires_at ? day(conn.session_expires_at) : '—' }}</strong></div>
+            <div class="stat"><span>Fecha inicial</span><strong>{{ conn.sync_start_date ? day(conn.sync_start_date) : 'Últimos 3 meses' }}</strong></div>
+          </div>
+
+          @if (conn.latest_sync?.failed && conn.latest_sync?.error) {
+            <p class="alert alert--error" role="alert">Error en la última sincronización: {{ conn.latest_sync?.error }}</p>
+          }
+          @if (!conn.external_access_enabled) {
+            <p class="muted small">El acceso externo a <strong>Sincronización bancaria</strong> está desactivado. El histórico adquirido sigue disponible; activa el servicio en <a routerLink="/settings" [queryParams]="{ section: 'system' }">Conexiones y sistema</a> para descargar nuevos movimientos.</p>
+          } @else if (conn.needs_authorization || !conn.session_valid) {
+            <p class="muted small">El consentimiento bancario ha caducado o requiere renovación. Reautoriza el acceso para reanudar las descargas; todo el histórico adquirido se conserva.</p>
+          } @else if (isExpiringSoon(conn.session_expires_at)) {
+            <p class="muted small">El consentimiento caduca el {{ day(conn.session_expires_at) }}. Puedes renovarlo ahora para evitar interrupciones.</p>
+          }
+
+          @if (conn.can_manage_connection) {
+            <div class="conn-controls">
+              <form class="inline-form" (ngSubmit)="saveSyncStartDate(conn)">
+                <label class="form-field"><span class="form-field__label">Fecha inicial de descarga</span>
+                  <input class="form-field__input" type="date" name="sync_start_date" [(ngModel)]="syncStartDate" /></label>
+                <button type="submit" class="button button--secondary" [disabled]="busy()">Guardar fecha</button>
+              </form>
+              <div class="actions">
+                @if (conn.needs_authorization || !conn.session_valid || isExpiringSoon(conn.session_expires_at)) {
+                  <button type="button" class="button button--primary" [disabled]="busy() || !conn.external_access_enabled" (click)="reauthorizeBank(conn)">
+                    <relay-icon name="refresh-cw" />Reautorizar acceso
+                  </button>
+                }
+                @if (conn.session_valid && !conn.needs_authorization && !current.archived) {
+                  <button type="button" class="button button--primary" [disabled]="busy() || conn.syncing || !conn.external_access_enabled" (click)="syncNow()">
+                    <relay-icon name="refresh-cw" />{{ conn.latest_sync?.failed ? 'Reintentar sincronización' : 'Sincronizar ahora' }}
+                  </button>
+                }
+                <button type="button" class="button button--outline-danger" [disabled]="busy()" (click)="detaching.set(true)">
+                  <relay-icon name="unlink" />Desvincular banco
+                </button>
+              </div>
+            </div>
+          }
+        </section>
+      } @else if (current.capabilities.manage && !current.archived && current.account_id) {
+        <section class="card">
+          <div class="conn-head">
+            <div>
+              <h2>Conexión bancaria (Enable Banking)</h2>
+              <p class="muted small">Esta fuente todavía no está conectada a un banco por Open Banking. Conéctala para descargar movimientos históricos e incrementales como evidencia.</p>
+            </div>
+            <a class="button button--primary" routerLink="/settings" [queryParams]="{ section: 'bank_evidence', account_id: current.account_id }">
+              <relay-icon name="landmark" />Conectar banco
+            </a>
+          </div>
+        </section>
+      }
 
       <section class="card">
         <h2>Movimientos del banco</h2>
@@ -293,13 +372,20 @@ function money(value: string | null, currency: string, sign = false): string {
           [busy]="busy()" [body]="'Se borrarán ' + current.records_count + ' movimientos bancarios y su procedencia. Tus movimientos y saldos de Relay no cambian. Solo se puede recuperar desde una copia de seguridad.'"
           (confirmed)="remove()" (cancelled)="deleting.set(false)" />
       }
+      @if (detaching() && current.bank_connection; as conn) {
+        <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Desvincular de Enable Banking?" action="Desvincular" [phrase]="conn.aspsp_name || current.name"
+          [busy]="busy()" body="Esta fuente dejará de recibir descargas automáticas de Enable Banking. Todo el histórico de movimientos bancarios adquirido se conserva intacto."
+          (confirmed)="detachBank(conn)" (cancelled)="detaching.set(false)" />
+      }
     }
   `,
 })
 export class BankEvidencePage {
   readonly id = input.required<string>();
   private readonly evidence = inject(BankEvidenceApi);
+  private readonly admin = inject(SettingsAdminApi);
   private readonly finance = inject(Finance);
+  private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   protected readonly source = signal<EvidenceSource | null>(null);
   protected readonly records = signal<EvidenceRecord[]>([]);
@@ -314,6 +400,8 @@ export class BankEvidencePage {
   protected readonly warnings = signal<string[]>([]);
   protected readonly picked = signal(false);
   protected readonly deleting = signal(false);
+  protected readonly detaching = signal(false);
+  protected syncStartDate = '';
   protected readonly optionalColumns = CANONICAL_COLUMNS.filter((column) => !['booked_on', 'amount'].includes(column)).join(', ');
   protected readonly linkable = computed(() =>
     this.finance.allAccounts().filter((account) => account.capabilities.write || account.id === this.source()?.account_id),
@@ -332,6 +420,9 @@ export class BankEvidencePage {
 
   constructor() {
     if (!this.finance.accounts()) void this.finance.refresh();
+    const params = this.route.snapshot.queryParamMap;
+    if (params.get('bank_reauthorized')) this.notice.set('Consentimiento renovado. La sincronización de evidencia está en marcha.');
+    if (params.get('bank_error')) this.error.set(params.get('bank_error'));
     effect(() => {
       this.id();
       untracked(() => {
@@ -340,6 +431,57 @@ export class BankEvidencePage {
         this.open.set(null);
         void this.reload();
       });
+    });
+  }
+
+  protected isExpiringSoon(expiresAt: string | null): boolean {
+    if (!expiresAt) return false;
+    const ms = new Date(expiresAt).getTime() - Date.now();
+    return ms > 0 && ms <= 14 * 86_400_000;
+  }
+
+  protected connectionStatus(conn: BankEvidenceConnection): { label: string; icon: string; tone: 'ok' | 'warn' | 'danger' | 'muted' } {
+    if (!conn.external_access_enabled) return { label: 'Acceso externo desactivado', icon: 'circle-x', tone: 'muted' };
+    if (conn.needs_authorization || !conn.session_valid) return { label: 'Reautorización necesaria', icon: 'circle-alert', tone: 'danger' };
+    if (conn.syncing) return { label: 'Sincronizando', icon: 'refresh-cw', tone: 'warn' };
+    if (conn.latest_sync?.failed) return { label: 'Error en última sincronización', icon: 'circle-alert', tone: 'danger' };
+    if (this.isExpiringSoon(conn.session_expires_at)) return { label: 'Caduca pronto', icon: 'clock', tone: 'warn' };
+    return { label: 'Conectado', icon: 'circle-check', tone: 'ok' };
+  }
+
+  protected async syncNow(): Promise<void> {
+    const current = this.source();
+    if (!current) return;
+    await this.run(async () => {
+      await this.evidence.syncSource(current.id);
+      await this.reload();
+      return 'Sincronización de evidencia solicitada';
+    });
+  }
+
+  protected async saveSyncStartDate(conn: BankEvidenceConnection): Promise<void> {
+    await this.run(async () => {
+      await this.admin.updateBankConnection(conn.bank_item_id, { sync_start_date: this.syncStartDate || null });
+      await this.reload();
+      return 'Fecha inicial de descarga guardada. Se aplicará en la próxima sincronización.';
+    });
+  }
+
+  protected async reauthorizeBank(conn: BankEvidenceConnection): Promise<void> {
+    const current = this.source();
+    await this.run(async () => {
+      const result = await this.admin.reauthorizeBank(conn.bank_item_id, { ...(current ? { return_source_id: current.id } : {}) });
+      window.location.assign(result.authorization_url);
+      return null;
+    });
+  }
+
+  protected async detachBank(conn: BankEvidenceConnection): Promise<void> {
+    await this.run(async () => {
+      await this.admin.unlinkBankAccount(conn.bank_item_id, conn.bank_account_id);
+      this.detaching.set(false);
+      await this.reload();
+      return 'Banco desvinculado. Todo el histórico de evidencia adquirido se conserva.';
     });
   }
 
@@ -487,6 +629,7 @@ export class BankEvidencePage {
         institution_name: source.institution_name ?? '',
         account_identifier: source.account_identifier ?? '',
       };
+      this.syncStartDate = source.bank_connection?.sync_start_date ?? '';
       await this.page(1, true);
     } catch (err) {
       this.error.set(errorMessage(err));

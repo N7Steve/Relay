@@ -9,6 +9,35 @@ import { Api } from './api';
 
 export type EvidenceDirection = 'credit' | 'debit';
 
+export interface BankEvidenceSyncSummary {
+  id: string;
+  status: string;
+  completed_at: string | null;
+  failed: boolean;
+  error: string | null;
+  stats: Record<string, unknown> | null;
+}
+
+export interface BankEvidenceConnection {
+  bank_item_id: string;
+  bank_account_id: string;
+  bank_account_name: string | null;
+  iban: string | null;
+  aspsp_name: string | null;
+  country_code: string | null;
+  status: string | null;
+  session_valid: boolean;
+  session_expired: boolean;
+  needs_authorization: boolean;
+  session_expires_at: string | null;
+  sync_start_date: string | null;
+  last_synced_at: string | null;
+  syncing: boolean;
+  external_access_enabled: boolean;
+  can_manage_connection: boolean;
+  latest_sync: BankEvidenceSyncSummary | null;
+}
+
 export interface EvidenceSource {
   id: string;
   name: string;
@@ -25,6 +54,7 @@ export interface EvidenceSource {
   first_booked_on: string | null;
   last_booked_on: string | null;
   batches_count?: number;
+  bank_connection?: BankEvidenceConnection | null;
   capabilities: { read: boolean; manage: boolean };
 }
 
@@ -162,6 +192,10 @@ export class BankEvidenceApi {
 
   ingest(id: string, items: EvidenceItem[], origin: string | null): Promise<EvidenceBatch> {
     return this.api.write('ingest_bank_evidence', { source_id: id, items, ...(origin ? { origin: origin.slice(0, 255) } : {}) });
+  }
+
+  syncSource(id: string): Promise<{ id: string; status: string }> {
+    return this.api.write('sync_bank_evidence_source', { source_id: id });
   }
 }
 

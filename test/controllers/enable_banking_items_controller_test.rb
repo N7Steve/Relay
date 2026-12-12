@@ -119,4 +119,29 @@ class EnableBankingItemsControllerTest < ActionDispatch::IntegrationTest
     assert_nil flash[:alert]
     assert_equal "DECOUPLED", @item.reload.aspsp_auth_approach
   end
+
+  test "callback stores session and bank accounts without creating Relay accounts or AccountProviders" do
+    Provider::EnableBanking.any_instance.stubs(:create_session).returns(
+      session_id: "new-session-id",
+      access: { valid_until: 60.days.from_now.iso8601 },
+      accounts: [
+        {
+          uid: "11111111-1111-1111-1111-111111111111",
+          identification_hash: "hash-new-1",
+          name: "Cuenta BBVA",
+          currency: "EUR",
+          account_id: { iban: "ES1201820001000000000001" }
+        }
+      ]
+    )
+
+    assert_no_difference [ "Account.count", "AccountProvider.count" ] do
+      get callback_enable_banking_items_url, params: { code: "auth-code", state: @item.id }
+    end
+
+    assert_redirected_to "/settings?section=bank_evidence&bank_item=#{@item.id}&bank_authorized=1"
+    assert_equal "new-session-id", @item.reload.session_id
+    assert_equal 1, @item.enable_banking_accounts.count
+    assert_not @item.syncing?, "new connection waits for user to associate a bank account before syncing"
+  end
 end

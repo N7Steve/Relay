@@ -405,10 +405,16 @@ module Api::AdministrationOperations
       snapshots << record.entries.order(:id).map(&:attributes) if operation.in?(%w[delete_account unlink_account])
       snapshots << record.account_providers.order(:id).map(&:attributes) if record.is_a?(Account)
       snapshots << user.budget_shares_given.order(:id).map(&:attributes) if operation == "update_budget_share"
-      snapshots << record.enable_banking_accounts.order(:id).map { |row| [ row.id, row.account_provider&.attributes ] } if operation == "disconnect_bank"
+      snapshots << record.enable_banking_accounts.includes(:bank_evidence_source).order(:id).map { |row| [ row.id, row.bank_evidence_source&.id ] } if operation == "disconnect_bank"
+      impact_note = case operation
+      when "delete_account"
+        "Deletes account history, positions and goal links; native transfer and Agenda cleanup can affect other accounts. Complete family authority is required."
+      when "disconnect_bank"
+        "Disconnects Enable Banking and stops future downloads. All acquired bank evidence and Relay accounts remain intact."
+      end
       { record: record, target: target, id: record.id, fingerprint: process_digest([ operation, Api::Operation.canonical(values), snapshots ]),
         impact: { record_id: record.id, target_user_id: target&.id, permission: args["permission"], role: args["role"], entries: record.is_a?(Account) ? record.entries.count : nil,
-          note: operation == "delete_account" ? "Deletes account history, positions and goal links; native transfer and Agenda cleanup can affect other accounts. Complete family authority is required." : nil } }
+          note: impact_note } }
     end
 
     def instance_settings

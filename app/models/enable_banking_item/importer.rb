@@ -3,18 +3,9 @@ class EnableBankingItem::Importer
   # Enable Banking typically returns ~100 transactions per page, so 100 pages = ~10,000 transactions
   MAX_PAGINATION_PAGES = 100
 
-  # Prefer booked ledger balances for net worth/current_balance. Available balances
-  # can include an arranged overdraft facility for some ASPSPs (for example CGD PT),
-  # so they are only a last-resort fallback.
-  #
-  # OPBD/PRCD rank above XPCD despite being period-boundary snapshots (opening of
-  # the current period / closing of the previous one) rather than "instant" values:
-  # this mirrors CLBD outranking ITBD above, a reconciled booked figure is trusted
-  # over one that includes unconfirmed pending activity, even if it's up to a day
-  # older. That trade-off assumes the staleness is bounded to about a day, so
-  # select_current_balance below guards it with the optional `reference_date` field
-  # (see PERIOD_BOUNDARY_TYPES): if the same response also carries a materially
-  # newer XPCD/CLAV/ITAV, the fresher one wins instead.
+  # Prefer booked ledger balances for the bank-reported balance observation stored
+  # on BankEvidence::Batch. Available balances can include arranged overdraft
+  # facilities and are only a last-resort fallback.
   BALANCE_TYPE_PRIORITY = %w[
     CLBD closingBooked
     ITBD interimBooked
@@ -27,13 +18,6 @@ class EnableBankingItem::Importer
 
   PERIOD_BOUNDARY_TYPES = %w[opbd openingbooked prcd previouslyclosedbooked].freeze
 
-  # Only these types may outrank OPBD/PRCD on freshness (see fresher_balance) —
-  # the same accounting-semantics exclusion as BALANCE_TYPE_PRIORITY itself, so a
-  # forward-looking FWAV or an informational INFO/OTHR can't override a legitimate
-  # booked figure just by carrying a later reference_date. Compared against an
-  # already-normalized balance_type (see normalize_balance_type), so both ISO
-  # codes and Enable Banking's descriptive spellings are listed here pre-normalized,
-  # mirroring BALANCE_TYPE_PRIORITY's own XPCD/CLAV/ITAV entries above.
   FRESHNESS_BALANCE_TYPES = %w[xpcd expected clav closingavailable itav interimavailable].freeze
 
   NETWORK_ERRORS = [
@@ -44,26 +28,27 @@ class EnableBankingItem::Importer
     ::Net::OpenTimeout
   ].freeze
 
-  attr_reader :enable_banking_item, :enable_banking_provider
+  attr_reader :enable_banking_item, :enable_banking_provider, :window_start_date
 
-  def initialize(enable_banking_item, enable_banking_provider:)
+  def initialize(enable_banking_item, enable_banking_provider:, window_start_date: nil)
     @enable_banking_item = enable_banking_item
     @enable_banking_provider = enable_banking_provider
+    @window_start_date = window_start_date
   end
 
   def import
     unless enable_banking_item.session_valid?
       enable_banking_item.update!(status: :requires_update)
-      return { success: false, error: I18n.t("enable_banking_items.errors.session_invalid"), accounts_updated: 0, transactions_imported: 0 }
+      return empty_result(success: false, error: I18n.t("enable_banking_items.errors.session_invalid"))
     end
 
     session_data = fetch_session_data
     unless session_data
       error_msg = @session_error || I18n.t("enable_banking_items.errors.unexpected")
-      return { success: false, error: error_msg, accounts_updated: 0, transactions_imported: 0 }
+      return empty_result(success: false, error: error_msg)
     end
 
-    # Store raw payload
+    # Store raw session payload
     begin
       enable_banking_item.upsert_enable_banking_snapshot!(session_data)
     rescue => e
@@ -72,41 +57,27 @@ class EnableBankingItem::Importer
 
     sync_uids_from_accounts_data(session_data[:accounts])
 
-    # Update accounts from session
     accounts_updated = 0
     accounts_failed = 0
 
     if session_data[:accounts].present?
       existing_uids = enable_banking_item.enable_banking_accounts
-                                         .joins(:account_provider)
+                                         .joins(:bank_evidence_source)
                                          .pluck(:uid)
                                          .map(&:to_s)
 
-      # Enable Banking API returns accounts as an array of UIDs (strings) in the session response
-      # We need to handle both array of strings and array of hashes
       session_data[:accounts].each do |account_data|
-        # Handle both string UIDs and hash objects
-        # Use identification_hash as the stable identifier across sessions
         uid = if account_data.is_a?(String)
           account_data
         elsif account_data.is_a?(Hash)
           (account_data[:identification_hash] || account_data[:uid] || account_data["identification_hash"] || account_data["uid"])&.to_s
-        else
-          nil
         end
 
-        next unless uid.present?
-
-        # Only update if this account was previously linked
-        next unless existing_uids.include?(uid)
+        next unless uid.present? && existing_uids.include?(uid)
 
         begin
-          # For string UIDs, we don't have account data to update - skip the import_account call
-          # The account data will be fetched via balances/transactions endpoints
-          if account_data.is_a?(Hash)
-            if import_account(account_data)
-              accounts_updated += 1
-            end
+          if account_data.is_a?(Hash) && import_account(account_data)
+            accounts_updated += 1
           end
         rescue => e
           accounts_failed += 1
@@ -116,22 +87,32 @@ class EnableBankingItem::Importer
       end
     end
 
-    # Fetch balances and transactions for linked accounts. Balance refreshes are
-    # best-effort: a balance endpoint failure should keep the previous balance and
-    # must not prevent transaction sync for the same account.
-    transactions_imported = 0
+    received_count = 0
+    inserted_count = 0
+    duplicate_count = 0
+    differing_count = 0
+    batches_created = 0
     transactions_failed = 0
     balances_failed = 0
 
-    linked_accounts_query = enable_banking_item.enable_banking_accounts.joins(:account_provider).joins(:account).merge(Account.sync_enabled)
+    linked_accounts = enable_banking_item.enable_banking_accounts
+      .joins(:bank_evidence_source)
+      .where(bank_evidence_sources: { archived: false })
+      .includes(:bank_evidence_source)
 
-    linked_accounts_query.each do |enable_banking_account|
+    linked_accounts.each do |enable_banking_account|
+      source = enable_banking_account.bank_evidence_source
       begin
-        balances_failed += 1 unless fetch_and_update_balance(enable_banking_account)
+        balance_info = fetch_balance_observation(enable_banking_account)
+        balances_failed += 1 unless balance_info
 
-        result = fetch_and_store_transactions(enable_banking_account)
+        result = fetch_and_ingest_evidence(enable_banking_account, source, balance_info: balance_info)
         if result[:success]
-          transactions_imported += result[:transactions_count]
+          received_count += result[:received_count]
+          inserted_count += result[:inserted_count]
+          duplicate_count += result[:duplicate_count]
+          differing_count += result[:differing_count]
+          batches_created += result[:batches_created]
         else
           transactions_failed += 1
           @sync_error = promote_session_invalid(@sync_error, result[:error])
@@ -147,30 +128,44 @@ class EnableBankingItem::Importer
       success: accounts_failed == 0 && transactions_failed == 0,
       accounts_updated: accounts_updated,
       accounts_failed: accounts_failed,
-      transactions_imported: transactions_imported,
+      transactions_imported: inserted_count,
+      received_count: received_count,
+      inserted_count: inserted_count,
+      duplicate_count: duplicate_count,
+      differing_count: differing_count,
+      batches_created: batches_created,
       transactions_failed: transactions_failed,
       balances_failed: balances_failed
     }
 
-    result[:error] = @sync_error || I18n.t("enable_banking_items.errors.unexpected") if !result[:success]
+    result[:error] = @sync_error || I18n.t("enable_banking_items.errors.unexpected") unless result[:success]
     result
   end
 
   private
+    def empty_result(success:, error: nil)
+      result = {
+        success: success,
+        accounts_updated: 0,
+        accounts_failed: 0,
+        transactions_imported: 0,
+        received_count: 0,
+        inserted_count: 0,
+        duplicate_count: 0,
+        differing_count: 0,
+        batches_created: 0,
+        transactions_failed: 0,
+        balances_failed: 0
+      }
+      result[:error] = error if error.present?
+      result
+    end
 
-    # @param session_level [Boolean] true only for the top-level GET /sessions call.
-    #   A session-level 401/404 means the consent is genuinely dead and the user
-    #   must re-authorize. Per-account 401/404 (a stale account UID, a transient
-    #   hiccup on one account) must NOT mark the whole connection requires_update —
-    #   doing so is what made every sync report "session expired". Those are recorded
-    #   as ordinary sync errors and retried on the next sync.
     def handle_sync_error(exception, session_level: false)
-      # Check the underlying cause first, then the exception itself
       exceptions = [ exception.cause, exception ].compact
 
       provider_error = exceptions.find { |ex| ex.is_a?(Provider::EnableBanking::EnableBankingError) }
 
-      # Handle session expiration status update (session-level failures only)
       if session_level && provider_error && [ :unauthorized, :not_found ].include?(provider_error.error_type)
         enable_banking_item.update!(status: :requires_update)
         return I18n.t("enable_banking_items.errors.session_invalid")
@@ -192,8 +187,6 @@ class EnableBankingItem::Importer
 
     def fetch_session_data
       session_data = enable_banking_provider.get_session(session_id: enable_banking_item.session_id)
-      # Keep the local expiry in sync with the authoritative value from the API so
-      # session_valid? doesn't drift (premature "expired" or stale "still valid").
       enable_banking_item.reconcile_session_expiry!(session_data)
       session_data
     rescue Provider::EnableBanking::EnableBankingError => e
@@ -207,7 +200,6 @@ class EnableBankingItem::Importer
     end
 
     def import_account(account_data)
-      # Use identification_hash as the stable identifier across sessions
       uid = account_data[:identification_hash] || account_data[:uid]
 
       enable_banking_account = find_enable_banking_account_by_hash(uid)
@@ -217,27 +209,25 @@ class EnableBankingItem::Importer
       enable_banking_account.save!
     end
 
-    def fetch_and_update_balance(enable_banking_account)
+    # Best-effort bank-reported balance for BankEvidence::Batch provenance only.
+    # Never writes to Relay Account balances or valuations.
+    def fetch_balance_observation(enable_banking_account)
       balance_data = enable_banking_provider.get_account_balances(
         account_id: enable_banking_account.api_account_id,
         psu_headers: enable_banking_item.build_psu_headers
       ).with_indifferent_access
 
-      # Enable Banking returns an array of balances. Use booked ledger balances for
-      # current_balance/net worth before considering available balances. Available
-      # balances can include arranged overdraft facilities and overstate cash.
       balances = Array(balance_data[:balances]).map { |balance| balance.with_indifferent_access }
 
       if balances.empty?
         mark_balance_unavailable(enable_banking_account)
-        return false
+        return nil
       end
 
       balance = select_current_balance(balances)
-
       unless balance.present?
         mark_balance_unavailable(enable_banking_account)
-        return false
+        return nil
       end
 
       amount = balance.dig(:balance_amount, :amount) || balance[:amount]
@@ -245,14 +235,11 @@ class EnableBankingItem::Importer
 
       unless amount.present?
         mark_balance_unavailable(enable_banking_account)
-        return false
+        return nil
       end
 
       indicator = balance[:credit_debit_indicator].to_s.upcase
       parsed_amount = amount.to_d
-
-      # Enable Banking uses positive amounts for both credit and debit.
-      # DBIT indicates a negative balance (money owed/withdrawn).
       parsed_amount = -parsed_amount if indicator == "DBIT"
 
       enable_banking_account.update!(
@@ -260,19 +247,22 @@ class EnableBankingItem::Importer
         currency: currency.presence || enable_banking_account.currency
       )
 
-      true
+      {
+        amount: parsed_amount,
+        date: parse_reference_date(balance[:reference_date]) || Date.current
+      }
     rescue Provider::EnableBanking::EnableBankingError => e
       @sync_error = promote_session_invalid(@sync_error, handle_sync_error(e))
       Rails.logger.error "EnableBankingItem::Importer - Error fetching balance for account #{enable_banking_account.uid}: #{e.message}"
       capture_balance_sync_error(enable_banking_account, e)
       mark_balance_unavailable(enable_banking_account)
-      false
+      nil
     rescue => e
       @sync_error = promote_session_invalid(@sync_error, handle_sync_error(e))
       Rails.logger.error "EnableBankingItem::Importer - Unexpected error fetching balance for account #{enable_banking_account.uid}: #{e.class} - #{e.message}"
       capture_balance_sync_error(enable_banking_account, e)
       mark_balance_unavailable(enable_banking_account)
-      false
+      nil
     end
 
     def select_current_balance(balances)
@@ -294,10 +284,6 @@ class EnableBankingItem::Importer
       balances.first
     end
 
-    # Guards the OPBD/PRCD priority (see BALANCE_TYPE_PRIORITY) against picking a
-    # stale period-boundary snapshot when the same response also carries a balance
-    # with a strictly newer `reference_date` — an optional Enable Banking field, so
-    # absence on either side just skips the check rather than treating it as older.
     def fresher_balance(period_boundary_balance, balances)
       reference_date = parse_reference_date(period_boundary_balance[:reference_date])
       return nil unless reference_date
@@ -352,21 +338,14 @@ class EnableBankingItem::Importer
       DebugLogEntry.capture(
         category: "provider_sync_error",
         level: "warn",
-        message: "Failed to fetch Enable Banking balance; keeping previous balance and continuing transaction sync",
+        message: "Failed to fetch Enable Banking balance observation; continuing bank evidence sync",
         source: self.class.name,
         provider_key: "enable_banking",
         family: enable_banking_item.family,
-        account_provider: enable_banking_account.account_provider,
         metadata: metadata
       )
     end
 
-    # Surfaces a pagination truncation as a support-visible diagnostic (rather than
-    # only a Rails log line) so the /settings/debug UI shows when a sync silently
-    # dropped pages beyond a validation error, in case the account ever has more
-    # transactions in the requested window than the ASPSP's broken pagination can
-    # actually deliver (currently harmless for narrow incremental sync windows, but
-    # a wider historical resync could otherwise lose data without any visible sign).
     def capture_pagination_truncation_debug_log(enable_banking_account, transaction_status:, pages_kept:, transactions_kept:, error:)
       DebugLogEntry.capture(
         category: "provider_sync_error",
@@ -375,7 +354,6 @@ class EnableBankingItem::Importer
         source: self.class.name,
         provider_key: "enable_banking",
         family: enable_banking_item.family,
-        account_provider: enable_banking_account.account_provider,
         metadata: {
           enable_banking_item_id: enable_banking_item.id,
           enable_banking_account_id: enable_banking_account.id,
@@ -385,6 +363,23 @@ class EnableBankingItem::Importer
           transactions_kept: transactions_kept,
           error_type: error.error_type.to_s,
           provider_error: sanitized_provider_error(error)
+        }
+      )
+    end
+
+    def capture_evidence_ingestion_error(enable_banking_account, source, error)
+      DebugLogEntry.capture(
+        category: "provider_sync_error",
+        level: "error",
+        message: "Enable Banking bank evidence ingestion rejected payload: #{error.message}",
+        source: self.class.name,
+        provider_key: "enable_banking",
+        family: enable_banking_item.family,
+        metadata: {
+          enable_banking_item_id: enable_banking_item.id,
+          enable_banking_account_id: enable_banking_account.id,
+          bank_evidence_source_id: source.id,
+          errors: error.respond_to?(:errors) ? error.errors.first(10) : []
         }
       )
     end
@@ -427,8 +422,8 @@ class EnableBankingItem::Importer
       existing
     end
 
-    def fetch_and_store_transactions(enable_banking_account)
-      start_date = determine_sync_start_date(enable_banking_account)
+    def fetch_and_ingest_evidence(enable_banking_account, source, balance_info: nil)
+      start_date = determine_sync_start_date(source)
 
       all_transactions = fetch_paginated_transactions(
         enable_banking_account,
@@ -439,119 +434,101 @@ class EnableBankingItem::Importer
 
       # Some banks return authorizations even for a BOOK request.
       all_transactions = all_transactions.reject do |tx|
-        tx.with_indifferent_access[:status] == "PDNG"
+        tx.with_indifferent_access[:status].to_s.upcase == "PDNG"
       end
-
-      # Deduplicate API response: Enable Banking sometimes returns the same logical
-      # transaction with different entry_reference IDs in the same response.
-      # Remove content-level duplicates before storing. (Issue #954)
-      all_transactions = deduplicate_api_transactions(all_transactions)
 
       # Post-fetch safety filter: some ASPSPs ignore date_from or return extra transactions
       all_transactions = filter_transactions_by_date(all_transactions, start_date)
 
-      transactions_count = all_transactions.count
+      # Translate to canonical BankEvidence::Item contract (preserving raw payload)
+      items = all_transactions.filter_map { |tx| BankEvidence::EnableBankingFormat.item(tx) }
 
-      existing_transactions = enable_banking_account.raw_transactions_payload.to_a
-
-      removed_pending = existing_transactions.reject! do |tx|
-        tx = tx.with_indifferent_access
-        tx[:status] == "PDNG" || tx.dig(:extra, :enable_banking, :pending) || tx[:_pending]
+      if items.empty?
+        return {
+          success: true,
+          received_count: 0,
+          inserted_count: 0,
+          duplicate_count: 0,
+          differing_count: 0,
+          batches_created: 0
+        }
       end
 
-      if all_transactions.any?
+      chunks = chunk_items_by_day(items)
+      label = "Enable Banking (#{enable_banking_item.aspsp_name.presence || enable_banking_item.name})"
+      origin = "enable_banking:#{enable_banking_item.id}"
 
-        existing_ids = existing_transactions.map { |tx|
-          EnableBankingEntry::Processor.compute_external_id(tx)
-        }.compact.to_set
+      received = 0
+      inserted = 0
+      duplicates = 0
+      differing = 0
+      batches = 0
 
-        new_transactions = all_transactions.select do |tx|
-          ext_id = EnableBankingEntry::Processor.compute_external_id(tx)
-          ext_id.present? && !existing_ids.include?(ext_id)
-        end
+      chunks.each_with_index do |chunk, idx|
+        last_chunk = idx == chunks.length - 1
+        dates = chunk.filter_map { |it| parse_reference_date(it["booked_on"]) }
 
-        if new_transactions.any? || removed_pending
-          enable_banking_account.upsert_enable_banking_transactions_snapshot!(existing_transactions + new_transactions)
-        end
-      elsif removed_pending
-        enable_banking_account.upsert_enable_banking_transactions_snapshot!(
-          existing_transactions
+        batch = source.ingest!(
+          chunk,
+          submitted_by: nil,
+          channel: "system",
+          credential_label: label,
+          origin: origin,
+          period_start: dates.min,
+          period_end: dates.max,
+          balance_amount: last_chunk ? balance_info&.dig(:amount) : nil,
+          balance_date: last_chunk ? balance_info&.dig(:date) : nil
         )
+
+        received += batch.received_count
+        inserted += batch.inserted_count
+        duplicates += batch.duplicate_count
+        differing += batch.differing_count
+        batches += 1
       end
 
-      { success: true, transactions_count: transactions_count }
+      {
+        success: true,
+        received_count: received,
+        inserted_count: inserted,
+        duplicate_count: duplicates,
+        differing_count: differing,
+        batches_created: batches
+      }
+    rescue BankEvidence::Invalid => e
+      Rails.logger.error "EnableBankingItem::Importer - Bank evidence validation error for account #{enable_banking_account.uid}: #{e.message}"
+      capture_evidence_ingestion_error(enable_banking_account, source, e)
+      { success: false, received_count: 0, inserted_count: 0, duplicate_count: 0, differing_count: 0, batches_created: 0, error: e.message }
     rescue Provider::EnableBanking::EnableBankingError => e
       Rails.logger.error "EnableBankingItem::Importer - Error fetching transactions for account #{enable_banking_account.uid}: #{e.message}"
-      { success: false, transactions_count: 0, error: handle_sync_error(e) }
+      { success: false, received_count: 0, inserted_count: 0, duplicate_count: 0, differing_count: 0, batches_created: 0, error: handle_sync_error(e) }
     rescue => e
       Rails.logger.error "EnableBankingItem::Importer - Unexpected error fetching transactions for account #{enable_banking_account.uid}: #{e.class} - #{e.message}"
-      { success: false, transactions_count: 0, error: handle_sync_error(e) }
+      { success: false, received_count: 0, inserted_count: 0, duplicate_count: 0, differing_count: 0, batches_created: 0, error: handle_sync_error(e) }
     end
 
-    # Deduplicate transactions from the Enable Banking API response.
-    # Some banks return the same logical transaction multiple times with different
-    # entry_reference IDs. We build a composite content key that includes
-    # transaction_id (when present) alongside date, amount, currency, creditor,
-    # debtor, remittance_information, and status. Per the Enable Banking API docs
-    # transaction_id is not guaranteed to be unique, so it cannot be used as
-    # the sole dedup criterion. Including it in the composite key preserves
-    # legitimately distinct transactions with identical content but different
-    # transaction_ids (e.g. two laundromat payments on the same day). (Issue #954)
-    def deduplicate_api_transactions(transactions)
-      seen = {}
-      duplicates_removed = 0
+    # Splits items into batches of at most BankEvidence::Ingestion::MAX_ITEMS
+    # without ever splitting a single booking day across two batches (so
+    # identical same-day movements receive deterministic occurrence keys).
+    def chunk_items_by_day(items, max_size: BankEvidence::Ingestion::MAX_ITEMS)
+      grouped = items.group_by { |it| it["booked_on"].to_s }
+      chunks = []
+      current = []
 
-      result = transactions.select do |tx|
-        tx = tx.with_indifferent_access
-        key = build_transaction_content_key(tx)
-
-        if seen[key]
-          duplicates_removed += 1
-          false
-        else
-          seen[key] = true
-          true
+      grouped.keys.sort.each do |day|
+        day_items = grouped[day]
+        if day_items.size > max_size
+          raise BankEvidence::Invalid, "Single booking day #{day} has #{day_items.size} movements, exceeding the #{max_size}-item batch limit"
         end
+        if current.size + day_items.size > max_size
+          chunks << current
+          current = []
+        end
+        current.concat(day_items)
       end
 
-      if duplicates_removed > 0
-        Rails.logger.info(
-          "EnableBankingItem::Importer - Removed #{duplicates_removed} content-level " \
-          "duplicate(s) from API response (#{transactions.count} → #{result.count} transactions)"
-        )
-      end
-
-      result
-    end
-
-    # Build a composite key for deduplication. Two transactions with different
-    # entry_reference values but identical content fields (including
-    # transaction_id and credit_debit_indicator) are considered duplicates.
-    # transaction_id is included as one component — not a standalone key —
-    # because the Enable Banking API docs state it is not guaranteed to be
-    # unique. credit_debit_indicator (CRDT/DBIT) is included because
-    # transaction_amount.amount is always positive — without it, a payment
-    # and a same-day refund of the same amount would produce identical keys.
-    # status (BOOK/PDNG) is intentionally excluded: the same logical transaction
-    # may appear as PDNG then BOOK across imports and must not create duplicates.
-    # Known limitation: when transaction_id is nil for both, pure content
-    # comparison applies. This means two genuinely distinct transactions
-    # with identical content (same date, amount, direction, creditor, etc.)
-    # and no transaction_id would collapse to one. In practice, banks that
-    # omit transaction_id rarely produce such exact duplicates in the same
-    # API response; timestamps or remittance info usually differ. (Issue #954)
-    def build_transaction_content_key(tx)
-      date = tx[:booking_date].presence || tx[:value_date].presence || tx[:transaction_date]
-      amount = tx.dig(:transaction_amount, :amount).presence || tx[:amount]
-      currency = tx.dig(:transaction_amount, :currency).presence || tx[:currency]
-      creditor = tx.dig(:creditor, :name).presence || tx[:creditor_name]
-      debtor = tx.dig(:debtor, :name).presence || tx[:debtor_name]
-      remittance = tx[:remittance_information]
-      remittance_key = remittance.is_a?(Array) ? remittance.compact.map(&:to_s).sort.join("|") : remittance.to_s
-      tid = tx[:transaction_id]
-      direction = tx[:credit_debit_indicator]
-
-      [ date, amount, currency, creditor, debtor, remittance_key, tid, direction ].map(&:to_s).join("\x1F")
+      chunks << current if current.any?
+      chunks
     end
 
     class PaginationTruncatedError < StandardError; end
@@ -579,26 +556,7 @@ class EnableBankingItem::Importer
             psu_headers: psu_headers
           )
         rescue Provider::EnableBanking::EnableBankingError => e
-          # Some ASPSPs (e.g. Trade Republic via Enable Banking) issue a continuation_key
-          # that their own API then rejects on the next page as mismatched with
-          # transaction_status (422 WRONG_REQUEST_PARAMETERS: "transactionStatus in
-          # request is not the same as in continuationKey", surfaced as :validation_error;
-          # Trade Republic's PDNG fetch specifically surfaces the same underlying issue as
-          # a plain 400/:bad_request instead). Failing outright would discard every page
-          # already fetched, so once at least one page has succeeded, treat either error
-          # type as "pagination exhausted" and keep the partial result.
-          # A validation error on the very first page has no prior data to fall back
-          # on and is a real failure, so it still propagates.
-          # WRONG_TRANSACTIONS_PERIOD is excluded even mid-pagination: it means the
-          # date range itself is invalid (already retried once with a corrected
-          # date_from in Provider::EnableBanking#get_account_transactions), not that
-          # pagination is exhausted, so swallowing it here would silently drop the
-          # remaining pages instead of surfacing a retryable failure. (Issue #392)
           raise if ![ :validation_error, :bad_request ].include?(e.error_type) || page_count == 1 || e.wrong_transactions_period?
-          # error (not warn): this discards data for any ASPSP/scenario matching this
-          # error_type mid-pagination, not just the specific Trade Republic continuationKey
-          # mismatch this was written for — worth surfacing prominently in case a future
-          # ASPSP hits this path for a genuinely different reason.
           Rails.logger.error "EnableBankingItem::Importer - Validation error mid-pagination for account #{enable_banking_account.uid} (status=#{transaction_status}), keeping #{all_transactions.count} transaction(s) from #{page_count - 1} page(s). #{e.message}"
           capture_pagination_truncation_debug_log(
             enable_banking_account,
@@ -626,8 +584,6 @@ class EnableBankingItem::Importer
 
       all_transactions
     rescue PaginationTruncatedError => e
-      # Log as warning and return collected partial data instead of failing entirely.
-      # This ensures accounts with huge history don't lose all synced data.
       Rails.logger.warn(e.message)
       all_transactions
     end
@@ -638,25 +594,22 @@ class EnableBankingItem::Importer
       transactions.reject do |tx|
         tx = tx.with_indifferent_access
         date_str = tx[:booking_date] || tx[:value_date] || tx[:transaction_date]
-        next false if date_str.blank?  # Keep if no date (cannot determine)
+        next false if date_str.blank?
 
         begin
           Date.parse(date_str.to_s) < start_date
         rescue ArgumentError
-          false  # Keep if date is unparseable
+          false
         end
       end
     end
 
-
     def find_enable_banking_account_by_hash(hash_value)
       return nil if hash_value.blank?
 
-      # First: exact uid match (primary identification_hash)
       account = enable_banking_item.enable_banking_accounts.find_by(uid: hash_value.to_s)
       return account if account
 
-      # Second: search in identification_hashes array (PostgreSQL JSONB contains operator)
       enable_banking_item.enable_banking_accounts
         .where("identification_hashes @> ?", [ hash_value.to_s ].to_json)
         .first
@@ -674,27 +627,26 @@ class EnableBankingItem::Importer
 
         eb_acc = find_enable_banking_account_by_hash(identification_hash)
         next unless eb_acc
-        # Update the API account_id (UUID) if it has changed (UIDs are session-scoped)
         eb_acc.update!(account_id: current_uid) if eb_acc.account_id != current_uid
       end
     end
 
-    def determine_sync_start_date(enable_banking_account)
-      has_stored_transactions = enable_banking_account.raw_transactions_payload.to_a.any?
+    def determine_sync_start_date(source)
+      return window_start_date if window_start_date.present?
 
-      # Use user-configured sync_start_date if set, otherwise default
       user_start_date = enable_banking_item.sync_start_date
+      first_booked, last_booked = source.records.pick(Arel.sql("MIN(booked_on)"), Arel.sql("MAX(booked_on)"))
 
-      if has_stored_transactions
-        # For incremental syncs, get transactions from 7 days before last sync
-        if enable_banking_item.last_synced_at
-          enable_banking_item.last_synced_at.to_date - 7.days
-        else
-          30.days.ago.to_date
-        end
-      else
-        # Initial sync: use user's configured date or default to 3 months
+      if last_booked.nil?
+        # Initial download: configured start date or default 3 months
         user_start_date || 3.months.ago.to_date
+      elsif user_start_date.present? && first_booked.present? && user_start_date < first_booked
+        # Backfill: user moved sync_start_date earlier than existing coverage
+        user_start_date
+      else
+        # Incremental sync with a 7-day overlap window; deduplication absorbs repeats
+        incremental_start = last_booked - 7.days
+        user_start_date && incremental_start < user_start_date ? user_start_date : incremental_start
       end
     end
 end

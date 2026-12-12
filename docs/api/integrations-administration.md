@@ -77,29 +77,41 @@ el navegador exige su identidad y los desafíos/consentimientos nativos. El clie
 debe presentar el enlace a la persona, no fabricar la prueba de presencia. La
 emisión de secretos se conserva fuera del registro de resultados idempotentes.
 
-## Enable Banking, sincronización y recálculo
+## Enable Banking, evidencia bancaria y recálculo
+
+Enable Banking actúa **exclusivamente como proveedor de evidencia bancaria**:
+nunca crea cuentas financieras de Relay ni modifica movimientos, saldos,
+valoraciones o cálculos contables.
 
 `list_bank_connections`, `get_bank_connection` y `list_bank_accounts` muestran
-estado, caducidad y cuentas guardadas; omiten certificado, application ID, session ID,
-PSU IP y payloads crudos. `setup_bank_account` usa
-`Account.create_from_enable_banking_account` y asigna el owner al actor desde el
-inicio. `link_bank_account` vincula explícitamente una cuenta manual y un registro
-bancario sin vínculos previos; trasladar historial exige desvincular antes.
-`update_bank_connection` solo cambia nombre y fecha inicial. `disconnect_bank`
-requiere previsualización, conserva el historial financiero y usa el unlink nativo.
+estado, caducidad del consentimiento, última sincronización y cuentas devueltas
+por el banco (con su fuente de evidencia asociada); omiten certificado,
+application ID, session ID, PSU IP y payloads crudos. `link_bank_account`
+asocia una cuenta bancaria de Enable Banking como fuente de evidencia de una
+cuenta existente de Relay (`BankEvidence::Source`); `unlink_bank_account` la
+desvincula conservando todo el histórico adquirido. `update_bank_connection`
+cambia nombre y fecha inicial de descarga (`sync_start_date`).
+`disconnect_bank` requiere previsualización, revoca la sesión si `bank_sync`
+está activo y conserva intactos tanto las cuentas de Relay como toda la
+evidencia bancaria adquirida.
 
 La configuración de credenciales, selección de banco, consentimiento y callback
-usan el navegador autenticado. No se recuperan secretos desde la API ni se
-sustituye SCA. Con acceso externo suspendido se puede consultar el estado local;
-la sincronización bancaria queda bloqueada tanto al solicitarla como al ejecutarla.
-Desconectar localmente no promete revocación remota si la red está suspendida.
+usan el navegador autenticado (Relay web, `/api/v1/enable_banking/*`, bloqueado
+para API keys y tokens OAuth/MCP). No se recuperan secretos desde la API ni se
+sustituye SCA. Con acceso externo suspendido se puede consultar el estado local
+y la evidencia ya descargada; la sincronización bancaria queda bloqueada tanto
+al solicitarla como al ejecutarla. Desconectar localmente no promete revocación
+remota si la red está suspendida.
 
-`sync_family`, `sync_bank` y `recalculate_account` devuelven un Sync consultable
-con `get_sync`/`list_syncs`. Recálculo por cuenta exige W y es **local**; no obtiene
-precios, FX o datos bancarios. La sincronización familiar conserva el comportamiento
-nativo de ExternalAccess y exige administración/visibilidad/W familiar completa.
-Los nuevos trabajos vuelven a comprobar usuario, credencial y autoridad antes de
-ejecutarse. Una sincronización pendiente existente se reutiliza sin encolarla otra vez.
+`sync_family`, `sync_bank`, `sync_bank_evidence_source` y `recalculate_account`
+devuelven un Sync consultable con `get_sync`/`list_syncs`. Recálculo por cuenta
+exige W y es **local**; no obtiene precios, FX o datos bancarios. `sync_bank` y
+`sync_bank_evidence_source` solo ingieren movimientos contabilizados en la capa
+de evidencia bancaria (`channel: "system"`). La sincronización familiar
+conserva el comportamiento nativo de ExternalAccess y exige
+administración/visibilidad/W familiar completa. Los nuevos trabajos vuelven a
+comprobar usuario, credencial y autoridad antes de ejecutarse. Una
+sincronización pendiente existente se reutiliza sin encolarla otra vez.
 
 `cancel_sync` usa `Sync#request_cancel!`: un pendiente pasa a stale; uno en curso
 recibe la solicitud cooperativa y cancela descendientes pendientes. No se afirma

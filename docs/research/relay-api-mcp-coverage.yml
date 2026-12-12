@@ -655,8 +655,8 @@
         "link_bank_account",
         "list_bank_accounts",
         "list_bank_connections",
-        "setup_bank_account",
         "sync_bank",
+        "unlink_bank_account",
         "update_bank_connection",
         "get_human_flow"
       ],
@@ -667,7 +667,7 @@
         "bank_credentials",
         "bank_authorization"
       ],
-      "limitation": "Bank credential entry, selection and SCA/consent remain in the authenticated browser. API tools inspect the cached state, set up/link explicit accounts and request sync; they never simulate bank consent or payment orders."
+      "limitation": "Bank credential entry, selection and SCA/consent remain in the authenticated browser. Enable Banking acts exclusively as a bank evidence provider: API tools inspect connection state, associate/detach bank accounts as bank evidence sources and request evidence syncs, without ever creating Relay accounts or altering ledger movements or balances."
     },
     "EX-02": {
       "title": "Drive y logos externos",
@@ -706,6 +706,7 @@
         "list_bank_evidence_batches",
         "list_bank_evidence_sources",
         "search_bank_evidence",
+        "sync_bank_evidence_source",
         "update_bank_evidence_source"
       ],
       "evidence": [

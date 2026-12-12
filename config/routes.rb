@@ -471,6 +471,12 @@ Rails.application.routes.draw do
         post :resend
       end
       resource :mcp_instructions, only: %i[show update]
+      scope :enable_banking do
+        post "connections", to: "enable_banking#create"
+        get "connections/:id/aspsps", to: "enable_banking#aspsps"
+        post "connections/:id/authorize", to: "enable_banking#authorize"
+        post "connections/:id/reauthorize", to: "enable_banking#reauthorize"
+      end
       resources :family_members, only: :destroy
 
       # Android build bundled with this server image

@@ -247,13 +247,15 @@ evaluation tables; the application no longer executes evaluation tasks.
 [Bank evidence](../api/bank-evidence.md) (`app/models/bank_evidence/`) keeps the
 original movements a bank reported as cumulative, immutable, deduplicated
 history with provenance. A source may be linked to one account, which only
-decides who can read and feed it. It never creates, changes or conditions
-entries, balances, valuations or reports, and stores no correspondence with
-entries: do not add foreign keys from evidence to entries, matching state or
-ledger side effects. Reconciliation stays an external activity (user or agent)
-with the existing tools. Ingestion is all or nothing; identity keys and content
-digests are deterministic; deleting or unlinking the account keeps the
-evidence. No bank connector feeds it yet.
+decides who can read and feed it, and optionally to one `EnableBankingAccount`
+(`on_delete: nullify`). Enable Banking acts exclusively as a bank evidence
+provider: it never creates Relay accounts, never changes or conditions entries,
+balances, valuations or reports, and stores no correspondence with entries: do
+not add foreign keys from evidence to entries, matching state or ledger side
+effects. Reconciliation stays an external activity (user or agent) with the
+existing tools. Ingestion is all or nothing; identity keys and content digests
+are deterministic; deleting or unlinking the account or disconnecting Enable
+Banking keeps all acquired evidence.
 
 ## Provider interfaces and APIs
 

@@ -10,37 +10,48 @@ module Api::IntegrationOperations
   end
 
   def list_bank_accounts(args)
-    paginate(integration_bank(args).enable_banking_accounts.order(:id), args) do |row|
-      { id: row.id, name: row.name, currency: row.currency, account_id: row.account&.id, linked: row.account_provider.present? }
-    end
-  end
-
-  def setup_bank_account(args)
-    item = integration_bank(args)
-    source = item.enable_banking_accounts.find(args.fetch("bank_account_id"))
-    source.with_lock do
-      invalid!("Bank account is already linked") if source.account_provider
-      validate_accountable_attributes!(args.fetch("accountable_type"), { "subtype" => args["subtype"] }) if args["subtype"]
-      record = Account.create_from_enable_banking_account(source, args.fetch("accountable_type"), args["subtype"], owner: user)
-      AccountProvider.create!(account: record, provider: source)
-      item.update!(pending_account_setup: false) unless item.enable_banking_accounts.left_joins(:account_provider).where(account_providers: { id: nil }).exists?
-      account_json(record)
+    paginate(integration_bank(args).enable_banking_accounts.includes(bank_evidence_source: :account).order(:id), args) do |row|
+      source = row.bank_evidence_source
+      {
+        id: row.id,
+        name: row.name,
+        iban: row.iban,
+        currency: row.currency,
+        account_type: row.account_type,
+        product: row.product,
+        linked: source.present?,
+        source_id: source&.id,
+        source_name: source&.name,
+        account_id: source&.account_id,
+        account_name: source&.account&.name
+      }
     end
   end
 
   def link_bank_account(args)
-    source = integration_bank(args).enable_banking_accounts.find(args.fetch("bank_account_id"))
+    item = integration_bank(args)
+    bank_account = item.enable_banking_accounts.find(args.fetch("bank_account_id"))
     record = account(args.fetch("account_id"), :write)
-    source.with_lock do
-      invalid!("Both accounts must be unlinked; unlink explicitly before moving history") if source.account_provider || record.account_providers.exists?
-      AccountProvider.create!(account: record, provider: source)
-    end
-    account_json(record.reload)
+    source = bank_account.attach_to_account!(record, owner: user)
+    item.update!(pending_account_setup: false) if item.pending_account_setup?
+    bank_evidence_source_json(source.reload)
+  rescue ActiveRecord::RecordInvalid => e
+    invalid!(e.message)
+  end
+
+  def unlink_bank_account(args)
+    item = integration_bank(args)
+    bank_account = item.enable_banking_accounts.find(args.fetch("bank_account_id"))
+    source_id = bank_account.bank_evidence_source&.id
+    bank_account.detach_from_evidence!
+    { unlinked: true, bank_account_id: bank_account.id, source_id: source_id, evidence_preserved: true }
   end
 
   def update_bank_connection(args)
     row = integration_bank(args)
-    row.update!(args.slice("name", "sync_start_date"))
+    attrs = args.slice("name", "sync_start_date")
+    attrs["sync_start_date"] = nil if args.key?("sync_start_date") && args["sync_start_date"].blank?
+    row.update!(attrs)
     bank_json(row)
   end
 
@@ -154,8 +165,26 @@ module Api::IntegrationOperations
     end
 
     def bank_json(row)
+      latest = row.syncs.ordered.first
       row.attributes.slice("id", "name", "country_code", "aspsp_name", "status", "session_expires_at", "pending_account_setup", "sync_start_date").merge(
-        "credentials_configured" => row.credentials_configured?, "session_valid" => row.session_valid?, "linked_account_count" => row.linked_accounts_count)
+        "credentials_configured" => row.credentials_configured?,
+        "session_valid" => row.session_valid?,
+        "session_expired" => row.session_expired?,
+        "needs_authorization" => row.needs_authorization?,
+        "linked_account_count" => row.linked_accounts_count,
+        "total_accounts_count" => row.total_accounts_count,
+        "last_synced_at" => row.last_synced_at&.iso8601,
+        "syncing" => row.syncing?,
+        "external_access_enabled" => ExternalAccess.enabled?(:bank_sync),
+        "latest_sync" => latest ? {
+          "id" => latest.id,
+          "status" => latest.status,
+          "completed_at" => latest.completed_at&.iso8601,
+          "failed" => latest.failed?,
+          "error" => latest.failed? ? latest.error : nil,
+          "stats" => latest.sync_stats
+        } : nil
+      )
     end
 
     def delegated_sync(record, type)
