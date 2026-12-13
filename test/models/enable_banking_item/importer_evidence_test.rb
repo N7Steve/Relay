@@ -39,6 +39,59 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     @mock_provider = OpenStruct.new
   end
 
+  test "uses the renewed session's account IDs and reports a source omitted from the consent" do
+    renewed_id = "33333333-3333-3333-3333-333333333333"
+    @item.enable_banking_accounts.create!(name: "Duplicada", currency: "EUR", uid: "new-primary")
+    omitted_account = @item.enable_banking_accounts.create!(
+      name: "Otra cuenta", currency: "EUR", uid: "other-hash", account_id: "44444444-4444-4444-4444-444444444444"
+    )
+    omitted_source = @family.bank_evidence_sources.create!(
+      name: "Otra cuenta", currency: "EUR", enable_banking_account: omitted_account
+    )
+    @mock_provider.expects(:get_session).with(session_id: "test_session").returns(
+      status: "AUTHORIZED",
+      accounts: [ renewed_id ],
+      accounts_data: [ { uid: renewed_id, identification_hash: "new-primary", identification_hashes: [ @eb_account.uid ] } ]
+    )
+    @mock_provider.expects(:get_account_balances).with(has_entries(account_id: renewed_id)).returns(
+      balances: [ { amount: "100", currency: "EUR" } ]
+    )
+    @mock_provider.expects(:get_account_transactions).with(has_entries(account_id: renewed_id)).returns(
+      transactions: [ { transaction_id: "new", status: "BOOK", booking_date: "2026-11-05",
+                        credit_debit_indicator: "DBIT", transaction_amount: { amount: "12.50", currency: "EUR" } } ]
+    )
+
+    result = EnableBankingItem::Importer.new(@item, enable_banking_provider: @mock_provider).import
+
+    assert_not result[:success]
+    assert @item.reload.good?
+    assert_not result[:authorization_required]
+    assert_equal renewed_id, @eb_account.reload.api_account_id
+    assert_equal 1, @source.records.count
+    assert_empty omitted_source.records
+    results = result[:account_results].index_by { |account| account[:source_id] }
+    assert_equal "completed", results.fetch(@source.id)[:outcome]
+    assert_equal "failed", results.fetch(omitted_source.id)[:outcome]
+  end
+
+  test "a sync started before renewal cannot restore the old session's account ID" do
+    renewed_id = "33333333-3333-3333-3333-333333333333"
+    old_id = @eb_account.api_account_id
+    @mock_provider.expects(:get_session).with do |arguments|
+      EnableBankingItem.find(@item.id).update!(session_id: "renewed-session")
+      EnableBankingAccount.find(@eb_account.id).update!(account_id: renewed_id)
+      arguments == { session_id: "test_session" }
+    end.returns(status: "AUTHORIZED", accounts: [ old_id ], accounts_data: [ { uid: old_id, identification_hash: @eb_account.uid } ])
+    @mock_provider.expects(:get_account_balances).never
+    @mock_provider.expects(:get_account_transactions).never
+
+    result = EnableBankingItem::Importer.new(@item, enable_banking_provider: @mock_provider).import
+
+    assert_not result[:success]
+    assert_not result[:authorization_required]
+    assert_equal renewed_id, @eb_account.reload.api_account_id
+  end
+
   test "a transaction 401 leaves saved evidence intact and reports the partial sync even when reconnect was already set" do
     @item.update!(status: :requires_update)
     @item.stubs(:enable_banking_provider).returns(@mock_provider)

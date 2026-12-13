@@ -153,6 +153,10 @@ class EnableBankingAccount < ApplicationRecord
 
   def upsert_enable_banking_snapshot!(account_snapshot)
     snapshot = account_snapshot.with_indifferent_access
+    primary_hash = snapshot[:identification_hash].presence
+    stable_uid = uid.presence || primary_hash || snapshot[:uid]
+    snapshot_hashes = Array(snapshot[:identification_hashes])
+    snapshot_hashes |= [ primary_hash ] if primary_hash && primary_hash != stable_uid
 
     raw_account_id = snapshot[:account_id]
     account_id_data = if raw_account_id.is_a?(Hash)
@@ -175,14 +179,14 @@ class EnableBankingAccount < ApplicationRecord
       currency: parse_currency(snapshot[:currency]) || parse_currency(currency) || "EUR",
       name: build_account_name(snapshot),
       account_id: snapshot[:uid],
-      uid: snapshot[:identification_hash] || snapshot[:uid],
+      uid: stable_uid,
       iban: account_id_data[:iban] || snapshot[:iban],
       account_type: snapshot[:cash_account_type] || snapshot[:account_type],
       account_status: "active",
       provider: "enable_banking",
       product: snapshot[:product],
       credit_limit: parse_decimal_safe(credit_limit_amount),
-      identification_hashes: snapshot[:identification_hashes] || [],
+      identification_hashes: snapshot_hashes,
       institution_metadata: {
         name: enable_banking_item&.aspsp_name,
         aspsp_name: enable_banking_item&.aspsp_name,

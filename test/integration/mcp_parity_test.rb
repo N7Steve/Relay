@@ -57,6 +57,30 @@ class McpParityTest < ActionDispatch::IntegrationTest
     assert_equal "forbidden", response.parsed_body.dig("result", "structuredContent", "error")
   end
 
+  test "bank evidence reports the same consent and latest sync through MCP and REST" do
+    bank_account = enable_banking_accounts(:one)
+    item = bank_account.enable_banking_item
+    item.update!(status: :requires_update)
+    source = @user.family.bank_evidence_sources.create!(
+      name: "Bank evidence", currency: "USD", owner: @user, enable_banking_account: bank_account
+    )
+    item.syncs.create!(sync_stats: {
+      outcome: "failed", authorization_required: true,
+      account_results: [ { source_id: source.id, outcome: "failed", http_status: 401, provider_error: { error: "EXPIRED_SESSION" } } ]
+    })
+    @key.update!(scopes: %w[read])
+
+    post "/api/v1/actions/get_bank_evidence_source", params: { arguments: { source_id: source.id } }, headers: api_headers, as: :json
+    assert_response :success
+    details = response.parsed_body.fetch("bank_connection")
+
+    rpc("get_bank_evidence_source", source_id: source.id)
+    assert_response :success
+    assert_equal details, response.parsed_body.dig("result", "structuredContent", "bank_connection")
+    assert details["needs_authorization"]
+    assert_equal "EXPIRED_SESSION", details.dig("latest_sync", "stats", "account_result", "provider_error", "error")
+  end
+
   test "oversized approved results roll back the operation and stop the proposal" do
     entry = accounts(:depository).entries.create!(name: "Large split", date: Date.current, amount: 100, currency: "USD", entryable: Transaction.new)
     args = { transaction_id: entry.entryable_id, idempotency_key: "oversized-result",

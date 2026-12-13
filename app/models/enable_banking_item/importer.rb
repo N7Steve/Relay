@@ -60,45 +60,13 @@ class EnableBankingItem::Importer
       return empty_result(error_msg)
     end
 
-    # Store raw session payload
-    begin
-      enable_banking_item.upsert_enable_banking_snapshot!(session_data)
-    rescue => e
-      capture_sync_issue("Enable Banking session snapshot could not be saved", :session_snapshot, error: e, level: "warn")
+    prepared_accounts = prepare_session_accounts(session_data)
+    unless prepared_accounts
+      error = session_failure_message(false)
+      capture_sync_issue(error, :session)
+      return empty_result(error)
     end
-
-    sync_uids_from_accounts_data(session_data[:accounts])
-
-    accounts_updated = 0
-    accounts_failed = 0
-
-    if session_data[:accounts].present?
-      existing_uids = enable_banking_item.enable_banking_accounts
-                                         .joins(:bank_evidence_source)
-                                         .pluck(:uid)
-                                         .map(&:to_s)
-
-      session_data[:accounts].each do |account_data|
-        uid = if account_data.is_a?(String)
-          account_data
-        elsif account_data.is_a?(Hash)
-          (account_data[:identification_hash] || account_data[:uid] || account_data["identification_hash"] || account_data["uid"])&.to_s
-        end
-
-        next unless uid.present? && existing_uids.include?(uid)
-
-        begin
-          if account_data.is_a?(Hash) && import_account(account_data)
-            accounts_updated += 1
-          end
-        rescue => e
-          accounts_failed += 1
-          error = handle_sync_error(e)
-          @sync_error ||= error
-          capture_sync_issue("Enable Banking account snapshot could not be saved", :account_snapshot, error: e)
-        end
-      end
-    end
+    linked_accounts, accounts_updated, accounts_failed = prepared_accounts
 
     consent_checkpoint = enable_banking_item.updated_at if enable_banking_item.requires_update? && session_data[:status] == "AUTHORIZED"
     received_count = 0
@@ -110,13 +78,19 @@ class EnableBankingItem::Importer
     balances_failed = 0
     account_results = []
 
-    linked_accounts = enable_banking_item.enable_banking_accounts
-      .joins(:bank_evidence_source)
-      .where(bank_evidence_sources: { archived: false })
-      .includes(:bank_evidence_source)
+    authorized_uids = session_data[:accounts]&.map { |account| account.is_a?(Hash) ? account.with_indifferent_access[:uid] : account }&.to_set
 
     linked_accounts.each do |enable_banking_account|
       source = enable_banking_account.bank_evidence_source
+      if authorized_uids && !authorized_uids.include?(enable_banking_account.api_account_id)
+        transactions_failed += 1
+        @sync_error ||= I18n.t("enable_banking_items.errors.account_not_in_consent")
+        capture_sync_issue("Enable Banking account is missing from the current consent", :account,
+          account: enable_banking_account, reason: "account_not_in_consent")
+        account_results << { enable_banking_account_id: enable_banking_account.id, source_id: source.id, outcome: "failed", balance_available: false }
+        next
+      end
+
       begin
         balance_info = fetch_balance_observation(enable_banking_account)
         balances_failed += 1 unless balance_info
@@ -240,14 +214,48 @@ class EnableBankingItem::Importer
       nil
     end
 
-    def import_account(account_data)
-      uid = account_data[:identification_hash] || account_data[:uid]
+    def prepare_session_accounts(session_data)
+      enable_banking_item.with_lock do
+        next if enable_banking_item.session_id != @session_id
 
-      enable_banking_account = find_enable_banking_account_by_hash(uid)
-      return unless enable_banking_account
+        begin
+          enable_banking_item.upsert_enable_banking_snapshot!(session_data)
+        rescue => e
+          capture_sync_issue("Enable Banking session snapshot could not be saved", :session_snapshot, error: e, level: "warn")
+        end
 
-      enable_banking_account.upsert_enable_banking_snapshot!(account_data)
-      enable_banking_account.save!
+        # Current responses list session-scoped IDs in accounts and their stable hashes in accounts_data.
+        full_snapshots = session_data[:accounts_data].nil?
+        account_data_list = session_data[:accounts_data] || Array(session_data[:accounts]).grep(Hash)
+        accounts_updated = 0
+        accounts_failed = 0
+        account_data_list.each do |data|
+          account_data = data.with_indifferent_access
+          next if account_data[:uid].blank?
+
+          account = enable_banking_item.find_session_account(account_data)
+          next unless account
+
+          if full_snapshots && account.linked_to_evidence?
+            account.upsert_enable_banking_snapshot!(account_data)
+            accounts_updated += 1
+          elsif account.account_id != account_data[:uid]
+            account.update!(account_id: account_data[:uid])
+            accounts_updated += 1
+          end
+        rescue => e
+          accounts_failed += 1
+          @sync_error ||= handle_sync_error(e)
+          capture_sync_issue("Enable Banking account snapshot could not be saved", :account_snapshot, error: e)
+        end
+
+        linked_accounts = enable_banking_item.enable_banking_accounts
+          .joins(:bank_evidence_source)
+          .where(bank_evidence_sources: { archived: false })
+          .includes(:bank_evidence_source)
+          .to_a
+        [ linked_accounts, accounts_updated, accounts_failed ]
+      end
     end
 
     # Best-effort bank-reported balance for BankEvidence::Batch provenance only.
@@ -526,33 +534,6 @@ class EnableBankingItem::Importer
         rescue ArgumentError
           false
         end
-      end
-    end
-
-    def find_enable_banking_account_by_hash(hash_value)
-      return nil if hash_value.blank?
-
-      account = enable_banking_item.enable_banking_accounts.find_by(uid: hash_value.to_s)
-      return account if account
-
-      enable_banking_item.enable_banking_accounts
-        .where("identification_hashes @> ?", [ hash_value.to_s ].to_json)
-        .first
-    end
-
-    def sync_uids_from_accounts_data(accounts_data)
-      return if accounts_data.blank?
-
-      accounts_data.each do |ad|
-        next unless ad.is_a?(Hash)
-        ad = ad.with_indifferent_access
-        identification_hash = ad[:identification_hash]
-        current_uid = ad[:uid]
-        next if identification_hash.blank? || current_uid.blank?
-
-        eb_acc = find_enable_banking_account_by_hash(identification_hash)
-        next unless eb_acc
-        eb_acc.update!(account_id: current_uid) if eb_acc.account_id != current_uid
       end
     end
 

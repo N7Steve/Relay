@@ -351,7 +351,7 @@ class EnableBankingItem::ImporterBalanceTest < ActiveSupport::TestCase
     source = @enable_banking_account.attach_to_account!(linked_account)
 
     @enable_banking_item.stubs(:upsert_enable_banking_snapshot!)
-    @importer.stubs(:fetch_session_data).returns(accounts: [])
+    @importer.stubs(:fetch_session_data).returns(accounts: [ @enable_banking_account.api_account_id ])
     @importer.expects(:fetch_balance_observation).with(@enable_banking_account).returns(nil)
     @importer.expects(:fetch_and_ingest_evidence).with(@enable_banking_account, source, balance_info: nil).returns(
       success: true,

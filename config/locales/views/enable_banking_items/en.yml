@@ -2,6 +2,7 @@
 en:
   enable_banking_items:
     errors:
+      account_not_in_consent: The current authorization does not include this bank account. Check which accounts you shared with Enable Banking.
       api_error: "A communication error occurred with the bank."
       network_unreachable: "The banking service is temporarily unreachable. Please try again later."
       session_invalid: "Session expired. Please reconnect your bank."

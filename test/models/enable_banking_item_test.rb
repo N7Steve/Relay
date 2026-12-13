@@ -39,6 +39,31 @@ class EnableBankingItemTest < ActiveSupport::TestCase
     end
   end
 
+  test "renewing consent preserves the source when the provider changes the primary account hash" do
+    @item.save!
+    account = @item.enable_banking_accounts.create!(uid: "existing-hash", name: "Bank account", currency: "EUR")
+    @item.enable_banking_accounts.create!(uid: "new-primary", name: "Unlinked duplicate", currency: "EUR")
+    source = @item.family.bank_evidence_sources.create!(name: "Bank account", currency: "EUR", enable_banking_account: account)
+    provider = mock
+    @item.stubs(:enable_banking_provider).returns(provider)
+    provider.expects(:create_session).returns(
+      session_id: "new-session",
+      accounts: [
+        { uid: "33333333-3333-3333-3333-333333333333", identification_hash: "new-primary",
+          identification_hashes: [ "existing-hash" ], currency: "EUR" }
+      ]
+    )
+
+    assert_no_difference "EnableBankingAccount.count" do
+      @item.complete_authorization(code: "callback-code")
+    end
+
+    assert_equal account.id, source.reload.enable_banking_account_id
+    assert_equal "33333333-3333-3333-3333-333333333333", account.reload.api_account_id
+    assert_equal "existing-hash", account.uid
+    assert_includes account.identification_hashes, "new-primary"
+  end
+
   test "select_auth_method prefers REDIRECT over DECOUPLED and EMBEDDED" do
     aspsp = {
       auth_methods: [

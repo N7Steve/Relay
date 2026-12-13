@@ -180,6 +180,27 @@ class EnableBankingItem < ApplicationRecord
     result
   end
 
+  def find_session_account(account_data)
+    primary_hash = account_data[:identification_hash].presence
+    hashes = [ primary_hash, *account_data[:identification_hashes] ].compact_blank.uniq
+    return enable_banking_accounts.find_by(uid: account_data[:uid]) if hashes.empty?
+
+    matches = enable_banking_accounts.where(uid: hashes).or(
+      enable_banking_accounts.where("identification_hashes ?| ARRAY[:hashes]", hashes: hashes)
+    ).includes(:bank_evidence_source).to_a
+    # Older renewals could create a second row under a new primary hash.
+    linked_matches = matches.select(&:linked_to_evidence?)
+    if linked_matches.empty?
+      exact_match = matches.find { |account| account.uid == primary_hash }
+      return exact_match if exact_match
+    end
+
+    candidates = linked_matches.presence || matches
+    raise ArgumentError, "Enable Banking returned ambiguous account identification hashes" if candidates.size > 1
+
+    candidates.first
+  end
+
   def mark_session_for_update!(expected_session_id, local_expiry: false)
     with_lock do
       next false if session_id != expected_session_id || (local_expiry && session_valid?)
@@ -408,7 +429,7 @@ class EnableBankingItem < ApplicationRecord
         uid = account_data[:identification_hash] || account_data[:uid]
         next unless uid.present?
 
-        enable_banking_account = enable_banking_accounts.find_or_initialize_by(uid: uid)
+        enable_banking_account = find_session_account(account_data) || enable_banking_accounts.build(uid: uid)
         enable_banking_account.upsert_enable_banking_snapshot!(account_data)
         enable_banking_account.save!
       end
