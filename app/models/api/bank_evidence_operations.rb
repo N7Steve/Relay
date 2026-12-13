@@ -16,7 +16,11 @@ module Api::BankEvidenceOperations
 
   def get_bank_evidence_source(args)
     record = bank_evidence_source(args.fetch("source_id"))
-    bank_evidence_source_json(record).merge(batches_count: record.batches.count)
+    balance = record.latest_balance_observation
+    bank_evidence_source_json(record).merge(
+      batches_count: record.batches.count,
+      latest_balance: balance&.merge(amount: bank_evidence_decimal(balance[:amount]), date: balance[:date]&.iso8601)
+    )
   end
 
   def search_bank_evidence(args)
@@ -152,6 +156,7 @@ module Api::BankEvidenceOperations
 
       item = eba.enable_banking_item
       latest = item.syncs.ordered.first
+      can_manage = access.writable? && access.family_admin? && access.complete_account_visibility?
       {
         bank_item_id: item.id,
         bank_account_id: eba.id,
@@ -168,16 +173,28 @@ module Api::BankEvidenceOperations
         last_synced_at: item.last_synced_at&.iso8601,
         syncing: item.syncing?,
         external_access_enabled: ExternalAccess.enabled?(:bank_sync),
-        can_manage_connection: access.writable? && access.family_admin? && access.complete_account_visibility?,
+        can_manage_connection: can_manage,
         latest_sync: latest ? {
           id: latest.id,
           status: latest.status,
+          created_at: latest.created_at.iso8601,
           completed_at: latest.completed_at&.iso8601,
+          failed_at: latest.failed_at&.iso8601,
           failed: latest.failed?,
-          error: latest.failed? ? latest.error : nil,
-          stats: latest.sync_stats
+          error: latest.failed? && can_manage ? latest.error : nil,
+          stats: bank_evidence_sync_stats(latest.sync_stats, record.id)
         } : nil
       }
+    end
+
+    def bank_evidence_sync_stats(stats, source_id)
+      return unless stats.is_a?(Hash)
+
+      account = Array(stats["account_results"]).find { |result| result["source_id"] == source_id }
+      stats.slice("outcome").merge(
+        account_result: account&.slice("outcome", "received_count", "inserted_count", "duplicate_count", "balance_available", "http_status", "provider_error"),
+        overlapping: Array(stats["overlapping_sync_ids"]).any?
+      )
     end
 
     def bank_evidence_record_json(record)

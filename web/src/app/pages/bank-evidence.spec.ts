@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import type { EvidenceBatch, EvidenceRecord, EvidenceSource } from '../core/bank-evidence';
 import { Finance } from '../core/finance';
+import { PollTimer } from '../core/poll';
 import { BankEvidencePage } from './bank-evidence';
 
 const SOURCE: EvidenceSource = {
@@ -22,6 +23,7 @@ const SOURCE: EvidenceSource = {
   first_booked_on: '2026-11-02',
   last_booked_on: '2026-11-02',
   batches_count: 1,
+  latest_balance: { amount: '1197.6', currency: 'EUR', date: '2026-11-30', origin: 'batch' },
   capabilities: { read: true, manage: true },
 };
 
@@ -106,6 +108,8 @@ describe('BankEvidencePage', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('h1')?.textContent).toContain('BBVA nómina');
     expect(element.textContent).toContain('Cuenta nómina');
+    expect(element.querySelector('.stat--balance')?.textContent).toContain('1197,60');
+    expect(element.textContent).toContain('Últimos movimientos del banco');
     expect(element.textContent).toContain('CAFE CENTRAL');
     expect(element.textContent).toContain('noviembre.csv · Agente (MCP) «Agente» · Ana');
     expect(element.textContent).toContain('1 con datos distintos, conservado el original');
@@ -124,6 +128,7 @@ describe('BankEvidencePage', () => {
   });
 
   it('shows Enable Banking connection status, expiry, sync action and expired reauthorization CTA', async () => {
+    const poll = vi.spyOn(PollTimer.prototype, 'schedule').mockImplementation(() => {});
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
     TestBed.inject(Finance).accounts.set([]);
     const backend = TestBed.inject(HttpTestingController);
@@ -176,11 +181,34 @@ describe('BankEvidencePage', () => {
     syncReq.flush({ id: 'sync-2', status: 'pending' });
     await settle(fixture);
 
-    // Reload after sync with expired consent to verify Reautorizar CTA
     action(backend, 'get_bank_evidence_source').flush({
       ...connectedSource,
-      bank_connection: { ...connectedSource.bank_connection!, session_valid: false, session_expired: true, needs_authorization: true },
+      bank_connection: {
+        ...connectedSource.bank_connection!, syncing: true,
+        latest_sync: { id: 'sync-2', status: 'pending', completed_at: null, failed: false, error: null, stats: null },
+      },
     });
+    action(backend, 'list_bank_evidence_batches').flush({ data: [BATCH], pagination: { page: 1, per_page: 25, total_count: 1, next_page: null } });
+    await settle(fixture);
+    action(backend, 'search_bank_evidence').flush({ data: [RECORD], pagination: { page: 1, per_page: 50, total_count: 1, next_page: null } });
+    await settle(fixture);
+    expect(element.textContent).toContain('En cola');
+
+    const [refreshSync] = poll.mock.calls.at(-1)!;
+    poll.mockRestore();
+    refreshSync();
+    await settle(fixture);
+    action(backend, 'get_bank_evidence_source').flush({
+      ...connectedSource,
+      bank_connection: {
+        ...connectedSource.bank_connection!, session_valid: false, session_expired: true, needs_authorization: true,
+        latest_sync: {
+          id: 'sync-2', status: 'failed', completed_at: null, failed_at: '2026-12-13T23:55:52Z', failed: true, error: 'Descarga incompleta',
+          stats: { outcome: 'partial', overlapping: true, account_result: { outcome: 'failed', http_status: 401 } },
+        },
+      },
+    });
+    await settle(fixture);
     action(backend, 'list_bank_evidence_batches').flush({ data: [BATCH], pagination: { page: 1, per_page: 25, total_count: 1, next_page: null } });
     await settle(fixture);
     action(backend, 'search_bank_evidence').flush({ data: [RECORD], pagination: { page: 1, per_page: 50, total_count: 1, next_page: null } });
@@ -188,5 +216,8 @@ describe('BankEvidencePage', () => {
 
     expect(element.textContent).toContain('Reautorización necesaria');
     expect(element.textContent).toContain('Reautorizar acceso');
+    expect(element.textContent).toContain('Parcial');
+    expect(element.textContent).toContain('HTTP 401');
+    expect(element.textContent).toContain('Coincidió con otra sincronización');
   });
 });

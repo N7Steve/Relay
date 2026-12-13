@@ -5391,6 +5391,74 @@ components:
       type: object
       description: Structured domain result; collection operations include data and
         pagination with an explicit next_page.
+    BankEvidenceSourceDetail:
+      type: object
+      required:
+      - id
+      - latest_balance
+      - bank_connection
+      properties:
+        id:
+          type: string
+          format: uuid
+        latest_balance:
+          type: object
+          nullable: true
+          required:
+          - amount
+          - currency
+          - date
+          - origin
+          properties:
+            amount:
+              type: string
+              description: Signed decimal amount as reported by the bank
+            currency:
+              type: string
+            date:
+              type: string
+              format: date
+              nullable: true
+            origin:
+              type: string
+              enum:
+              - batch
+              - record
+              - provider
+        bank_connection:
+          type: object
+          nullable: true
+          properties:
+            latest_sync:
+              type: object
+              nullable: true
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                created_at:
+                  type: string
+                  format: date-time
+                completed_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                failed_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                failed:
+                  type: boolean
+                error:
+                  type: string
+                  nullable: true
+                stats:
+                  type: object
+                  nullable: true
+                  description: Connection outcome, overlap indicator and metrics for
+                    the requested source only.
     DailyInputGetContext:
       type: object
       properties: {}
@@ -28282,7 +28350,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/DailyOperationResult"
+                "$ref": "#/components/schemas/BankEvidenceSourceDetail"
         '401':
           description: missing, expired or revoked credential
           content:

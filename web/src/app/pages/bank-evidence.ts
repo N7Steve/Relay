@@ -5,6 +5,7 @@ import { errorMessage } from '../core/api';
 import {
   BankEvidenceApi,
   type BankEvidenceConnection,
+  type BankEvidenceSyncSummary,
   CANONICAL_COLUMNS,
   CHANNEL_LABELS,
   type EvidenceBatch,
@@ -19,6 +20,7 @@ import {
 } from '../core/bank-evidence';
 import { Finance } from '../core/finance';
 import { formatMoney, minorUnits } from '../core/format';
+import { PollTimer } from '../core/poll';
 import { Icon } from '../shared/icon';
 import { SettingsAdminApi } from './settings/admin-api';
 import { ConfirmDialog } from './settings/confirm-dialog';
@@ -46,8 +48,10 @@ function money(value: string | null, currency: string, sign = false): string {
     h2 { font-size: 16px; font-weight: var(--font-weight-medium); }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
     .stat { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 10px; background-color: var(--color-surface-inset); }
-    .stat span { font-size: 11px; font-weight: var(--font-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-subdued); }
+    .stat > span { font-size: 11px; font-weight: var(--font-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-subdued); }
     .stat strong { font-size: 15px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+    .stat--balance strong { font-size: 24px; }
+    .stat small { color: var(--text-secondary); font-size: 12px; }
     .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
     .filters .search { grid-column: span 2; }
     @media (max-width: 640px) { .filters .search { grid-column: auto; } }
@@ -125,19 +129,27 @@ function money(value: string | null, currency: string, sign = false): string {
     @if (source(); as current) {
       <section class="card">
         <div class="stats">
-          <div class="stat"><span>Cuenta de Relay</span>
-            @if (current.account_id) {
-              <strong><a [routerLink]="['/accounts', current.account_id]">{{ current.account_name }}</a></strong>
+          <div class="stat stat--balance"><span>Saldo informado por el banco</span>
+            @if (current.latest_balance; as balance) {
+              <strong>{{ money(balance.amount, balance.currency) }}</strong>
+              <small>{{ balance.date ? day(balance.date) : 'Sin fecha de saldo' }} · {{ balanceOrigin(balance.origin) }}</small>
             } @else {
-              <strong>Sin vincular</strong>
+              <strong>No disponible</strong>
             }
           </div>
-          <div class="stat"><span>Movimientos</span><strong>{{ current.records_count.toLocaleString('es-ES') }}</strong></div>
-          <div class="stat"><span>Periodo</span><strong>{{ period(current) }}</strong></div>
-          <div class="stat"><span>Última ingestión</span><strong>{{ day(current.last_ingested_at) }}</strong></div>
+          <div class="stat"><span>Movimientos guardados</span><strong>{{ current.records_count.toLocaleString('es-ES') }}</strong><small>{{ period(current) }}</small></div>
+          @if (current.bank_connection; as conn) {
+            <div class="stat"><span>Última sincronización</span>
+              <strong>{{ syncOutcome(conn.latest_sync) }}</strong>
+              @if (conn.latest_sync; as sync) {
+                <small>{{ dateTime(sync.failed_at || sync.completed_at || sync.created_at || '') }}</small>
+              }
+            </div>
+          }
+          <div class="stat"><span>Último lote recibido</span><strong>{{ current.last_ingested_at ? dateTime(current.last_ingested_at) : 'Sin lotes' }}</strong>
+            @if (current.account_id) { <small><a [routerLink]="['/accounts', current.account_id]">{{ current.account_name }}</a></small> }
+          </div>
         </div>
-        <p class="muted small">Movimientos tal como los comunicó el banco. Relay sigue siendo la referencia contable: esta evidencia no
-          modifica movimientos ni saldos, ni guarda emparejamientos con ellos.</p>
       </section>
 
       @if (current.bank_connection; as conn) {
@@ -153,14 +165,28 @@ function money(value: string | null, currency: string, sign = false): string {
           </div>
 
           <div class="stats">
-            <div class="stat"><span>Última sincronización</span><strong>{{ conn.last_synced_at ? dateTime(conn.last_synced_at) : 'Sin sincronizar' }}</strong></div>
-            <div class="stat"><span>Cobertura temporal</span><strong>{{ period(current) }}</strong></div>
+            <div class="stat"><span>Última descarga completada</span><strong>{{ conn.last_synced_at ? dateTime(conn.last_synced_at) : 'Sin constancia' }}</strong></div>
             <div class="stat"><span>Próxima caducidad</span><strong>{{ conn.session_expires_at ? day(conn.session_expires_at) : '—' }}</strong></div>
             <div class="stat"><span>Fecha inicial</span><strong>{{ conn.sync_start_date ? day(conn.sync_start_date) : 'Últimos 3 meses' }}</strong></div>
           </div>
 
-          @if (conn.latest_sync?.failed && conn.latest_sync?.error) {
-            <p class="alert alert--error" role="alert">Error en la última sincronización: {{ conn.latest_sync?.error }}</p>
+          @if (conn.latest_sync?.stats?.account_result; as result) {
+            <p class="muted small">
+              @if (result.outcome === 'failed') { No se completó la descarga de esta cuenta. }
+              @else if (result.outcome === 'partial') { Se guardó una parte de los movimientos de esta cuenta. }
+              @else { Se completó la descarga de esta cuenta. }
+              @if (result.received_count !== undefined && result.outcome !== 'failed') {
+                {{ result.received_count }} recibidos · {{ result.inserted_count ?? 0 }} nuevos · {{ result.duplicate_count ?? 0 }} ya guardados.
+              }
+              @if (result.balance_available === false) { Saldo no disponible en esta consulta. }
+              @if (result.http_status) { HTTP {{ result.http_status }}{{ result.provider_error?.error ? ' · ' + result.provider_error?.error : '' }}. }
+            </p>
+          }
+          @if (conn.latest_sync?.stats?.overlapping) {
+            <p class="muted small">Coincidió con otra sincronización de esta conexión.</p>
+          }
+          @if (conn.latest_sync?.failed) {
+            <p class="alert alert--error" role="alert">{{ conn.latest_sync?.error || 'La última sincronización no se completó.' }}</p>
           }
           @if (!conn.external_access_enabled) {
             <p class="muted small">El acceso externo a <strong>Sincronización bancaria</strong> está desactivado. El histórico adquirido sigue disponible; activa el servicio en <a routerLink="/settings" [queryParams]="{ section: 'system' }">Conexiones y sistema</a> para descargar nuevos movimientos.</p>
@@ -210,8 +236,10 @@ function money(value: string | null, currency: string, sign = false): string {
       }
 
       <section class="card">
-        <h2>Movimientos del banco</h2>
-        <form class="filters" (ngSubmit)="search()">
+        <div class="conn-head"><h2>{{ filtered() ? 'Movimientos del banco' : 'Últimos movimientos del banco' }}</h2><p class="muted small">{{ resultLabel() }}</p></div>
+        <details>
+          <summary>Filtrar movimientos</summary>
+          <form class="filters" (ngSubmit)="search()">
           <label class="form-field search"><span class="form-field__label">Concepto, contraparte o referencia</span>
             <input class="form-field__input" name="search" maxlength="200" [(ngModel)]="filters.search" /></label>
           <label class="form-field"><span class="form-field__label">Desde</span>
@@ -239,9 +267,9 @@ function money(value: string | null, currency: string, sign = false): string {
             <button type="button" class="button button--secondary" (click)="reset()">Limpiar</button>
             <button type="submit" class="button button--primary" [disabled]="loading()"><relay-icon name="search" />Buscar</button>
           </div>
-        </form>
+          </form>
+        </details>
 
-        <p class="muted small">{{ resultLabel() }}</p>
         <div class="records">
           @for (record of records(); track record.id) {
             <button type="button" class="record" [attr.aria-expanded]="open()?.id === record.id" (click)="toggle(record)">
@@ -292,7 +320,7 @@ function money(value: string | null, currency: string, sign = false): string {
             }
           } @empty {
             @if (!loading()) {
-              <p class="empty" style="padding: 14px 16px">No hay movimientos con estos filtros.</p>
+              <p class="empty" style="padding: 14px 16px">{{ filtered() ? 'No hay movimientos con estos filtros.' : 'Todavía no hay movimientos guardados.' }}</p>
             }
           }
         </div>
@@ -387,6 +415,7 @@ export class BankEvidencePage {
   private readonly finance = inject(Finance);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly syncPoll = new PollTimer();
   protected readonly source = signal<EvidenceSource | null>(null);
   protected readonly records = signal<EvidenceRecord[]>([]);
   protected readonly total = signal(0);
@@ -424,14 +453,37 @@ export class BankEvidencePage {
     if (params.get('bank_reauthorized')) this.notice.set('Consentimiento renovado. La sincronización de evidencia está en marcha.');
     if (params.get('bank_error')) this.error.set(params.get('bank_error'));
     effect(() => {
-      this.id();
+      const id = this.id();
       untracked(() => {
+        this.syncPoll.cancel();
         this.filters = { order: 'desc' };
         this.applied = { order: 'desc' };
+        this.source.set(null);
+        this.records.set([]);
         this.open.set(null);
-        void this.reload();
+        void this.reload().then(() => {
+          if (id === this.id() && this.source()?.bank_connection?.syncing) this.watchSync(id);
+        });
       });
     });
+  }
+
+  protected filtered(): boolean {
+    return this.applied.order === 'asc' || Object.entries(this.applied).some(([key, value]) => key !== 'order' && !!value?.trim());
+  }
+
+  protected balanceOrigin(origin: 'record' | 'batch' | 'provider'): string {
+    return { record: 'Tras un movimiento', batch: 'Saldo del lote', provider: 'Enable Banking' }[origin];
+  }
+
+  protected syncOutcome(sync: BankEvidenceSyncSummary | null): string {
+    if (!sync) return 'Sin sincronizar';
+    if (sync.status === 'pending') return 'En cola';
+    if (sync.status === 'syncing') return 'En curso';
+    if (sync.stats?.outcome === 'partial') return 'Parcial';
+    if (sync.failed) return 'Fallida';
+    if (sync.status === 'completed') return 'Completada';
+    return 'Interrumpida';
   }
 
   protected isExpiringSoon(expiresAt: string | null): boolean {
@@ -455,8 +507,22 @@ export class BankEvidencePage {
     await this.run(async () => {
       await this.evidence.syncSource(current.id);
       await this.reload();
+      if (current.id === this.id() && this.source()?.bank_connection?.syncing) this.watchSync(current.id);
       return 'Sincronización de evidencia solicitada';
     });
+  }
+
+  private watchSync(id: string, attempt = 0): void {
+    this.syncPoll.schedule(async () => {
+      const source = await this.evidence.source(id).catch(() => null);
+      if (!this.syncPoll.active || id !== this.id()) return;
+      if ((!source || source.bank_connection?.syncing) && attempt < 59) {
+        if (source) this.source.set(source);
+        this.watchSync(id, attempt + 1);
+      } else if (source) {
+        await this.reload(source);
+      }
+    }, 2000);
   }
 
   protected async saveSyncStartDate(conn: BankEvidenceConnection): Promise<void> {
@@ -618,9 +684,11 @@ export class BankEvidencePage {
     }
   }
 
-  private async reload(): Promise<void> {
+  private async reload(loadedSource?: EvidenceSource): Promise<void> {
+    const id = this.id();
     try {
-      const [source, batches] = await Promise.all([this.evidence.source(this.id()), this.evidence.batches(this.id())]);
+      const [source, batches] = await Promise.all([loadedSource ?? this.evidence.source(id), this.evidence.batches(id)]);
+      if (id !== this.id() || !this.syncPoll.active) return;
       this.source.set(source);
       this.batches.set(batches.data);
       this.edit = {
@@ -637,9 +705,11 @@ export class BankEvidencePage {
   }
 
   private async page(page: number, replace: boolean): Promise<void> {
+    const id = this.id();
     this.loading.set(true);
     try {
-      const result = await this.evidence.search(this.id(), this.applied, page, PER_PAGE);
+      const result = await this.evidence.search(id, this.applied, page, PER_PAGE);
+      if (id !== this.id() || !this.syncPoll.active) return;
       this.records.set(replace ? result.data : [...this.records(), ...result.data]);
       this.total.set(result.pagination.total_count);
       this.nextPage.set(result.pagination.next_page);

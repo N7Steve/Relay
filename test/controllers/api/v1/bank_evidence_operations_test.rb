@@ -60,6 +60,11 @@ class Api::V1::BankEvidenceOperationsTest < ActionDispatch::IntegrationTest
     assert_equal [ 0, 3 ], response.parsed_body["data"].map { |row| row["inserted_count"] }
     assert_equal "1152.5", response.parsed_body["data"].last["balance_amount"]
 
+    invoke("get_bank_evidence_source", source_id: source["id"])
+    assert_response :success
+    assert_equal({ "amount" => "1152.5", "currency" => "EUR", "date" => "2026-11-30", "origin" => "batch" },
+      response.parsed_body["latest_balance"])
+
     invoke("list_bank_evidence_sources", include_archived: false)
     listed = response.parsed_body["data"].sole
     assert_equal [ 3, "2026-11-02", "2026-11-20", "Evidence checking" ], listed.values_at("records_count", "first_booked_on", "last_booked_on", "account_name")
@@ -182,6 +187,32 @@ class Api::V1::BankEvidenceOperationsTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   ensure
     ENV["RELAY_EXTERNAL_BANK_SYNC_ENABLED"] = previous
+  end
+
+  test "source dashboard exposes the observed balance and only this source's sync metrics" do
+    item = enable_banking_items(:one)
+    provider_account = item.enable_banking_accounts.create!(uid: SecureRandom.uuid, name: "Bank account", currency: "EUR", current_balance: 0)
+    source = provider_account.attach_to_account!(@account, owner: @admin)
+    @account.share_with!(@member, permission: "read_only")
+    sync = item.syncs.create!(sync_stats: {
+      "outcome" => "partial", "overlapping_sync_ids" => [ SecureRandom.uuid ],
+      "account_results" => [
+        { "source_id" => source.id, "outcome" => "failed", "http_status" => 401, "received_count" => 0 },
+        { "source_id" => SecureRandom.uuid, "outcome" => "completed", "received_count" => 206 }
+      ]
+    })
+    sync.start!
+    sync.fail!
+    sync.update!(error: "Private connection diagnostics")
+
+    invoke("get_bank_evidence_source", { source_id: source.id }, key: api_key(@member, %w[read]))
+    assert_response :success
+    assert_equal({ "amount" => "0.0", "currency" => "EUR", "date" => nil, "origin" => "provider" }, response.parsed_body["latest_balance"])
+    latest = response.parsed_body.dig("bank_connection", "latest_sync")
+    assert_equal sync.failed_at.iso8601, latest["failed_at"]
+    assert_nil latest["error"]
+    assert_equal({ "outcome" => "partial", "overlapping" => true,
+      "account_result" => { "outcome" => "failed", "http_status" => 401, "received_count" => 0 } }, latest["stats"])
   end
 
   private

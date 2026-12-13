@@ -12,10 +12,24 @@ export type EvidenceDirection = 'credit' | 'debit';
 export interface BankEvidenceSyncSummary {
   id: string;
   status: string;
+  created_at?: string;
   completed_at: string | null;
+  failed_at?: string | null;
   failed: boolean;
   error: string | null;
-  stats: Record<string, unknown> | null;
+  stats: {
+    outcome?: string;
+    account_result?: {
+      outcome?: string;
+      received_count?: number;
+      inserted_count?: number;
+      duplicate_count?: number;
+      balance_available?: boolean;
+      http_status?: number;
+      provider_error?: { error?: string; code?: string };
+    } | null;
+    overlapping?: boolean;
+  } | null;
 }
 
 export interface BankEvidenceConnection {
@@ -54,6 +68,7 @@ export interface EvidenceSource {
   first_booked_on: string | null;
   last_booked_on: string | null;
   batches_count?: number;
+  latest_balance?: { amount: string; date: string | null; currency: string; origin: 'batch' | 'record' | 'provider' } | null;
   bank_connection?: BankEvidenceConnection | null;
   capabilities: { read: boolean; manage: boolean };
 }

@@ -2619,6 +2619,37 @@ RSpec.configure do |config|
     }
   }
   daily_schemas[:DailyOperationResult] = { type: :object, description: 'Structured domain result; collection operations include data and pagination with an explicit next_page.' }
+  daily_schemas[:BankEvidenceSourceDetail] = {
+    type: :object,
+    required: %w[id latest_balance bank_connection],
+    properties: {
+      id: { type: :string, format: :uuid },
+      latest_balance: {
+        type: :object, nullable: true, required: %w[amount currency date origin],
+        properties: {
+          amount: { type: :string, description: 'Signed decimal amount as reported by the bank' },
+          currency: { type: :string }, date: { type: :string, format: :date, nullable: true },
+          origin: { type: :string, enum: %w[batch record provider] }
+        }
+      },
+      bank_connection: {
+        type: :object, nullable: true,
+        properties: {
+          latest_sync: {
+            type: :object, nullable: true,
+            properties: {
+              id: { type: :string, format: :uuid }, status: { type: :string },
+              created_at: { type: :string, format: :'date-time' },
+              completed_at: { type: :string, format: :'date-time', nullable: true },
+              failed_at: { type: :string, format: :'date-time', nullable: true },
+              failed: { type: :boolean }, error: { type: :string, nullable: true },
+              stats: { type: :object, nullable: true, description: 'Connection outcome, overlap indicator and metrics for the requested source only.' }
+            }
+          }
+        }
+      }
+    }
+  }
   Mcp::Catalog.all.each_value do |tool|
     daily_schemas["DailyInput#{tool[:name].camelize}"] = normalize_daily_schema.call(tool[:inputSchema])
   end

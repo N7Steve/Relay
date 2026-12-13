@@ -42,6 +42,25 @@ class BankEvidence::Source < ApplicationRecord
     enable_banking_account_id.present?
   end
 
+  def latest_balance_observation
+    batch_amount, batch_date = batches.where.not(balance_amount: nil)
+      .order(Arel.sql("balance_date DESC NULLS LAST"), created_at: :desc, id: :desc).pick(:balance_amount, :balance_date)
+    record_amount, record_date = records.where(currency: currency).where.not(balance_after: nil)
+      .reverse_chronological.pick(:balance_after, :booked_on)
+    observation = if record_date && (!batch_date || record_date > batch_date)
+      { amount: record_amount, date: record_date, currency: currency, origin: "record" }
+    elsif batch_amount
+      { amount: batch_amount, date: batch_date, currency: currency, origin: "batch" }
+    end
+
+    provider = enable_banking_account
+    if provider&.current_balance && [ provider.current_balance, provider.currency ] != observation&.values_at(:amount, :currency)
+      return { amount: provider.current_balance, date: nil, currency: provider.currency, origin: "provider" }
+    end
+
+    observation
+  end
+
   # Records the items as one batch, all or nothing. Lines already kept are
   # counted as duplicates and never overwritten. See BankEvidence::Ingestion.
   def ingest!(items, **provenance)

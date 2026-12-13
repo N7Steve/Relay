@@ -25,7 +25,8 @@ RSpec.describe 'API V1 Daily Operations', type: :request do
           properties: { arguments: { '$ref' => "#/components/schemas/DailyInput#{tool[:name].camelize}" } }
         }
         response '200', 'operation result' do
-          schema '$ref' => '#/components/schemas/DailyOperationResult'
+          result_schema = tool[:name] == 'get_bank_evidence_source' ? 'BankEvidenceSourceDetail' : 'DailyOperationResult'
+          schema '$ref' => "#/components/schemas/#{result_schema}"
           run_test!
         end
         response '401', 'missing, expired or revoked credential' do
