@@ -144,4 +144,36 @@ class EnableBankingItemsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 1, @item.enable_banking_accounts.count
     assert_not @item.syncing?, "new connection waits for user to associate a bank account before syncing"
   end
+
+  test "callback renews two linked accounts that share an alternative identification hash" do
+    @item.update!(session_id: "expired-consent", status: :requires_update)
+    payroll = @item.enable_banking_accounts.create!(
+      uid: "payroll-hash", identification_hashes: %w[payroll-hash shared-hash], name: "Payroll", currency: "EUR"
+    )
+    mortgage = @item.enable_banking_accounts.create!(
+      uid: "mortgage-hash", identification_hashes: %w[mortgage-hash shared-hash], name: "Mortgage", currency: "EUR"
+    )
+    payroll_source = @family.bank_evidence_sources.create!(name: "Payroll", currency: "EUR", enable_banking_account: payroll)
+    mortgage_source = @family.bank_evidence_sources.create!(name: "Mortgage", currency: "EUR", enable_banking_account: mortgage)
+    payroll_id = "11111111-1111-1111-1111-111111111111"
+    mortgage_id = "22222222-2222-2222-2222-222222222222"
+    Provider::EnableBanking.any_instance.stubs(:create_session).returns(
+      session_id: "renewed-consent",
+      accounts: [
+        { uid: payroll_id, identification_hash: "payroll-hash", identification_hashes: %w[payroll-hash shared-hash], currency: "EUR" },
+        { uid: mortgage_id, identification_hash: "mortgage-hash", identification_hashes: %w[mortgage-hash shared-hash], currency: "EUR" }
+      ]
+    )
+
+    assert_no_difference "EnableBankingAccount.count" do
+      get callback_enable_banking_items_url, params: { code: "auth-code", state: @item.id }
+    end
+
+    assert_redirected_to "/settings?section=bank_evidence&bank_item=#{@item.id}&bank_authorized=1"
+    assert_equal "renewed-consent", @item.reload.session_id
+    assert @item.good?
+    assert @item.syncing?
+    assert_equal payroll_id, payroll_source.reload.enable_banking_account.api_account_id
+    assert_equal mortgage_id, mortgage_source.reload.enable_banking_account.api_account_id
+  end
 end

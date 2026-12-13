@@ -64,6 +64,17 @@ class EnableBankingItemTest < ActiveSupport::TestCase
     assert_includes account.identification_hashes, "new-primary"
   end
 
+  test "a shared alternative hash cannot override the primary hash of a different account" do
+    @item.save!
+    linked = @item.enable_banking_accounts.create!(
+      uid: "payroll-hash", identification_hashes: [ "shared-hash" ], name: "Payroll", currency: "EUR"
+    )
+    @item.family.bank_evidence_sources.create!(name: "Payroll", currency: "EUR", enable_banking_account: linked)
+    unlinked = @item.enable_banking_accounts.create!(uid: "mortgage-hash", name: "Mortgage", currency: "EUR")
+
+    assert_equal unlinked, @item.find_session_account(identification_hash: "mortgage-hash", identification_hashes: [ "shared-hash" ])
+  end
+
   test "select_auth_method prefers REDIRECT over DECOUPLED and EMBEDDED" do
     aspsp = {
       auth_methods: [

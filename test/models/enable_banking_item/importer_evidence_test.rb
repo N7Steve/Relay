@@ -94,21 +94,31 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
 
   test "a transaction 401 leaves saved evidence intact and reports the partial sync even when reconnect was already set" do
     @item.update!(status: :requires_update)
+    @eb_account.update!(identification_hashes: [ "shared-hash" ])
     @item.stubs(:enable_banking_provider).returns(@mock_provider)
     Setting.stubs(:external_bank_sync_enabled).returns(true)
     other_account = @item.enable_banking_accounts.create!(
-      name: "Nómina", currency: "EUR", uid: "hash-bbva-2", account_id: "22222222-2222-2222-2222-222222222222"
+      name: "Nómina", currency: "EUR", uid: "hash-bbva-2", identification_hashes: [ "shared-hash" ],
+      account_id: "22222222-2222-2222-2222-222222222222"
     )
     other_source = @family.bank_evidence_sources.create!(name: "Nómina", currency: "EUR", enable_banking_account: other_account)
-    @mock_provider.stubs(:get_session).returns(status: "AUTHORIZED", accounts: [ @eb_account.api_account_id, other_account.api_account_id ])
+    current_account_id = "33333333-3333-3333-3333-333333333333"
+    other_current_account_id = "44444444-4444-4444-4444-444444444444"
+    @mock_provider.stubs(:get_session).returns(
+      status: "AUTHORIZED", accounts: [ current_account_id, other_current_account_id ],
+      accounts_data: [
+        { uid: current_account_id, identification_hash: @eb_account.uid, identification_hashes: [ "shared-hash" ] },
+        { uid: other_current_account_id, identification_hash: other_account.uid, identification_hashes: [ "shared-hash" ] }
+      ]
+    )
     @mock_provider.stubs(:get_account_balances).returns(balances: [ { amount: "100", currency: "EUR" } ])
-    @mock_provider.expects(:get_account_transactions).with(has_entries(account_id: @eb_account.api_account_id)).returns(
+    @mock_provider.expects(:get_account_transactions).with(has_entries(account_id: current_account_id)).returns(
       transactions: [ { transaction_id: "kept", status: "BOOK", booking_date: "2026-11-05",
                         credit_debit_indicator: "DBIT", transaction_amount: { amount: "12.50", currency: "EUR" } } ]
     )
     error = Provider::EnableBanking::EnableBankingError.new("Rejected", :unauthorized, http_status: 401,
       response_data: { error: "ASPSP_ACCOUNT_NOT_ACCESSIBLE", message: "private account details" })
-    @mock_provider.expects(:get_account_transactions).with(has_entries(account_id: other_account.api_account_id)).raises(error)
+    @mock_provider.expects(:get_account_transactions).with(has_entries(account_id: other_current_account_id)).raises(error)
     overlapping_sync = @item.syncs.create!
     overlapping_sync.start!
     sync = Sync.create!(syncable: @item)

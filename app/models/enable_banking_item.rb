@@ -188,15 +188,20 @@ class EnableBankingItem < ApplicationRecord
     matches = enable_banking_accounts.where(uid: hashes).or(
       enable_banking_accounts.where("identification_hashes ?| ARRAY[:hashes]", hashes: hashes)
     ).includes(:bank_evidence_source).to_a
-    # Older renewals could create a second row under a new primary hash.
-    linked_matches = matches.select(&:linked_to_evidence?)
-    if linked_matches.empty?
-      exact_match = matches.find { |account| account.uid == primary_hash }
-      return exact_match if exact_match
-    end
+    return matches.first unless matches.many?
 
-    candidates = linked_matches.presence || matches
-    raise ArgumentError, "Enable Banking returned ambiguous account identification hashes" if candidates.size > 1
+    primary_matches = matches.select do |account|
+      primary_hash && (account.uid == primary_hash || account.raw_payload&.dig("identification_hash") == primary_hash)
+    end
+    linked_matches = matches.select(&:linked_to_evidence?)
+    linked_primary_matches = primary_matches & linked_matches
+    # A previous renewal could have created an unlinked duplicate under a new
+    # primary hash. Its original local UID must be among the returned hashes.
+    linked_historical_matches = linked_matches.select { |account| hashes.include?(account.uid) }
+
+    candidates = linked_primary_matches.presence || linked_historical_matches.presence || primary_matches.presence
+    candidates ||= linked_matches.presence || matches
+    raise ArgumentError, "Enable Banking returned ambiguous account identification hashes" if candidates.many?
 
     candidates.first
   end
