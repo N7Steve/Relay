@@ -5459,6 +5459,11 @@ components:
                   nullable: true
                   description: Connection outcome, overlap indicator and metrics for
                     the requested source only.
+                  properties:
+                    authorization_required:
+                      type: boolean
+                      description: The provider or the local session expiry confirmed
+                        that consent must be renewed.
     DailyInputGetContext:
       type: object
       properties: {}

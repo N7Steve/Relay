@@ -27,6 +27,7 @@ class EnableBankingItem::Importer
     ::Net::ReadTimeout,
     ::Net::OpenTimeout
   ].freeze
+  TERMINAL_SESSION_STATUSES = %w[CANCELLED CLOSED EXPIRED INVALID REVOKED].freeze
 
   attr_reader :enable_banking_item, :enable_banking_provider, :window_start_date
 
@@ -42,10 +43,13 @@ class EnableBankingItem::Importer
     @authorization_error = nil
     @session_error = nil
     @sync_error = nil
+    @authorization_required = false
+    @balance_access_rejected = false
 
     unless enable_banking_item.session_valid?
       reason = @session_id.present? ? "expired" : "missing"
       marked = enable_banking_item.mark_session_for_update!(@session_id, local_expiry: true)
+      @authorization_required = marked
       capture_sync_issue("Enable Banking session missing or expired before sync", :session, reason: reason, requires_update_written: marked)
       return empty_result(session_failure_message(marked))
     end
@@ -96,6 +100,7 @@ class EnableBankingItem::Importer
       end
     end
 
+    consent_checkpoint = enable_banking_item.updated_at if enable_banking_item.requires_update? && session_data[:status] == "AUTHORIZED"
     received_count = 0
     inserted_count = 0
     duplicate_count = 0
@@ -153,10 +158,14 @@ class EnableBankingItem::Importer
       batches_created: batches_created,
       transactions_failed: transactions_failed,
       balances_failed: balances_failed,
+      authorization_required: @authorization_required,
       account_results: account_results
     }
 
     result[:error] = @authorization_error || @sync_error || I18n.t("enable_banking_items.errors.unexpected") unless result[:success]
+    if consent_checkpoint && result[:success] && account_results.any? && !@balance_access_rejected
+      enable_banking_item.confirm_session_access!(@session_id, checked_at: consent_checkpoint)
+    end
     result
   end
 
@@ -175,6 +184,7 @@ class EnableBankingItem::Importer
         batches_created: 0,
         transactions_failed: 0,
         balances_failed: 0,
+        authorization_required: @authorization_required,
         account_results: []
       }
     end
@@ -185,8 +195,7 @@ class EnableBankingItem::Importer
       provider_error = exceptions.find { |ex| ex.is_a?(Provider::EnableBanking::EnableBankingError) }
 
       if provider_error&.invalid_session?
-        @authorization_error = session_failure_message(enable_banking_item.mark_session_for_update!(@session_id))
-        return @authorization_error
+        return reject_session
       end
 
       is_network_error = exceptions.any? do |ex|
@@ -207,8 +216,18 @@ class EnableBankingItem::Importer
       marked ? I18n.t("enable_banking_items.errors.session_invalid") : "Enable Banking session changed during sync"
     end
 
+    def reject_session
+      @authorization_required = enable_banking_item.mark_session_for_update!(@session_id)
+      @authorization_error = session_failure_message(@authorization_required)
+    end
+
     def fetch_session_data
       session_data = enable_banking_provider.get_session(session_id: @session_id)
+      if TERMINAL_SESSION_STATUSES.include?(session_data[:status])
+        @session_error = reject_session
+        capture_sync_issue("Enable Banking no longer authorizes this session", :session, provider_session_status: session_data[:status])
+        return
+      end
       if enable_banking_item.reconcile_session_expiry!(session_data) == false
         @session_error = session_failure_message(false)
         capture_sync_issue(@session_error, :session)
@@ -274,7 +293,10 @@ class EnableBankingItem::Importer
         date: parse_reference_date(balance[:reference_date]) || Date.current
       }
     rescue => e
-      handle_sync_error(e) if e.is_a?(Provider::EnableBanking::EnableBankingError) && e.invalid_session?
+      if e.is_a?(Provider::EnableBanking::EnableBankingError)
+        @balance_access_rejected ||= [ :unauthorized, :access_forbidden, :not_found ].include?(e.error_type)
+        handle_sync_error(e) if e.invalid_session?
+      end
       capture_sync_issue("Enable Banking balance observation unavailable", :balances, account: enable_banking_account, error: e, level: "warn")
       mark_balance_unavailable(enable_banking_account)
       nil

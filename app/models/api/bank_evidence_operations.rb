@@ -191,7 +191,7 @@ module Api::BankEvidenceOperations
       return unless stats.is_a?(Hash)
 
       account = Array(stats["account_results"]).find { |result| result["source_id"] == source_id }
-      stats.slice("outcome").merge(
+      stats.slice("outcome", "authorization_required").merge(
         account_result: account&.slice("outcome", "received_count", "inserted_count", "duplicate_count", "balance_available", "http_status", "provider_error"),
         overlapping: Array(stats["overlapping_sync_ids"]).any?
       )

@@ -195,7 +195,7 @@ class Api::V1::BankEvidenceOperationsTest < ActionDispatch::IntegrationTest
     source = provider_account.attach_to_account!(@account, owner: @admin)
     @account.share_with!(@member, permission: "read_only")
     sync = item.syncs.create!(sync_stats: {
-      "outcome" => "partial", "overlapping_sync_ids" => [ SecureRandom.uuid ],
+      "outcome" => "partial", "authorization_required" => false, "overlapping_sync_ids" => [ SecureRandom.uuid ],
       "account_results" => [
         { "source_id" => source.id, "outcome" => "failed", "http_status" => 401, "received_count" => 0 },
         { "source_id" => SecureRandom.uuid, "outcome" => "completed", "received_count" => 206 }
@@ -211,7 +211,7 @@ class Api::V1::BankEvidenceOperationsTest < ActionDispatch::IntegrationTest
     latest = response.parsed_body.dig("bank_connection", "latest_sync")
     assert_equal sync.failed_at.iso8601, latest["failed_at"]
     assert_nil latest["error"]
-    assert_equal({ "outcome" => "partial", "overlapping" => true,
+    assert_equal({ "outcome" => "partial", "authorization_required" => false, "overlapping" => true,
       "account_result" => { "outcome" => "failed", "http_status" => 401, "received_count" => 0 } }, latest["stats"])
   end
 

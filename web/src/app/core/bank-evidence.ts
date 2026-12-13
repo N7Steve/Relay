@@ -19,6 +19,7 @@ export interface BankEvidenceSyncSummary {
   error: string | null;
   stats: {
     outcome?: string;
+    authorization_required?: boolean;
     account_result?: {
       outcome?: string;
       received_count?: number;
@@ -50,6 +51,14 @@ export interface BankEvidenceConnection {
   external_access_enabled: boolean;
   can_manage_connection: boolean;
   latest_sync: BankEvidenceSyncSummary | null;
+}
+
+export function bankEvidenceRenewalRequired(connection: {
+  session_valid: boolean;
+  needs_authorization?: boolean;
+  latest_sync?: { stats: { authorization_required?: unknown } | null } | null;
+}): boolean {
+  return !connection.session_valid || (connection.needs_authorization === true && connection.latest_sync?.stats?.authorization_required === true);
 }
 
 export interface EvidenceSource {

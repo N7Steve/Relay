@@ -6,6 +6,7 @@ import {
   BankEvidenceApi,
   type BankEvidenceConnection,
   type BankEvidenceSyncSummary,
+  bankEvidenceRenewalRequired,
   CANONICAL_COLUMNS,
   CHANNEL_LABELS,
   type EvidenceBatch,
@@ -46,12 +47,17 @@ function money(value: string | null, currency: string, sign = false): string {
   styles: `
     :host { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
     h2 { font-size: 16px; font-weight: var(--font-weight-medium); }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-    .stat { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 10px; background-color: var(--color-surface-inset); }
-    .stat > span { font-size: 11px; font-weight: var(--font-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-subdued); }
-    .stat strong { font-size: 15px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
-    .stat--balance strong { font-size: 24px; }
-    .stat small { color: var(--text-secondary); font-size: 12px; }
+    .overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: start; gap: 20px; }
+    .overview-balance { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: var(--radius-xl);
+      background-color: var(--color-surface-inset); }
+    .overview-balance > span { color: var(--text-secondary); font-size: 13px; font-weight: var(--font-weight-medium); }
+    .overview-balance strong { font-size: clamp(24px, 4vw, 36px); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+    .overview-balance small { color: var(--text-secondary); font-size: 12px; }
+    .overview-sync, .connection-settings { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .overview-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .connection-settings { margin-top: 12px; }
+    details .section-summary { color: var(--text-primary); font-size: 14px; font-weight: var(--font-weight-medium); margin-bottom: 0; }
+    @media (max-width: 720px) { .overview { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
     .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
     .filters .search { grid-column: span 2; }
     @media (max-width: 640px) { .filters .search { grid-column: auto; } }
@@ -107,9 +113,9 @@ function money(value: string | null, currency: string, sign = false): string {
       <div>
         <p class="eyebrow">Evidencia bancaria</p>
         @if (source(); as current) {
-          <h1>{{ current.name }}</h1>
+          <h1>{{ current.account_name || current.name }}</h1>
           <p class="muted">
-            {{ current.institution_name ?? 'Entidad sin indicar' }}{{ current.account_identifier ? ' · ' + current.account_identifier : '' }} · {{ current.currency }}
+            {{ current.institution_name || 'Fuente manual' }} · {{ current.currency }}
             @if (current.archived) { · Archivada }
           </p>
         } @else {
@@ -127,113 +133,87 @@ function money(value: string | null, currency: string, sign = false): string {
     }
 
     @if (source(); as current) {
-      <section class="card">
-        <div class="stats">
-          <div class="stat stat--balance"><span>Saldo informado por el banco</span>
-            @if (current.latest_balance; as balance) {
-              <strong>{{ money(balance.amount, balance.currency) }}</strong>
-              <small>{{ balance.date ? day(balance.date) : 'Sin fecha de saldo' }} · {{ balanceOrigin(balance.origin) }}</small>
-            } @else {
-              <strong>No disponible</strong>
-            }
-          </div>
-          <div class="stat"><span>Movimientos guardados</span><strong>{{ current.records_count.toLocaleString('es-ES') }}</strong><small>{{ period(current) }}</small></div>
-          @if (current.bank_connection; as conn) {
-            <div class="stat"><span>Última sincronización</span>
-              <strong>{{ syncOutcome(conn.latest_sync) }}</strong>
-              @if (conn.latest_sync; as sync) {
-                <small>{{ dateTime(sync.failed_at || sync.completed_at || sync.created_at || '') }}</small>
-              }
-            </div>
+      <section class="card overview">
+        <div class="overview-balance">
+          <span>Saldo informado por el banco</span>
+          @if (current.latest_balance; as balance) {
+            <strong>{{ money(balance.amount, balance.currency) }}</strong>
+            <small>{{ balance.date ? day(balance.date) : 'Sin fecha de saldo' }} · {{ balanceOrigin(balance.origin) }}</small>
+          } @else {
+            <strong>No disponible</strong>
           }
-          <div class="stat"><span>Último lote recibido</span><strong>{{ current.last_ingested_at ? dateTime(current.last_ingested_at) : 'Sin lotes' }}</strong>
-            @if (current.account_id) { <small><a [routerLink]="['/accounts', current.account_id]">{{ current.account_name }}</a></small> }
-          </div>
+          <small>{{ current.records_count.toLocaleString('es-ES') }} movimientos guardados
+            @if (current.first_booked_on) { · {{ period(current) }} }
+          </small>
         </div>
-      </section>
 
-      @if (current.bank_connection; as conn) {
-        <section class="card">
-          <div class="conn-head">
-            <div>
-              <h2>Conexión bancaria · {{ conn.aspsp_name || 'Enable Banking' }}</h2>
-              <p class="muted small">{{ conn.bank_account_name || 'Cuenta bancaria' }}{{ conn.iban ? ' · ' + conn.iban : '' }}</p>
+        @if (current.bank_connection; as conn) {
+          <div class="overview-sync">
+            <div class="conn-head">
+              <h2>Última sincronización</h2>
+              @let status = connectionStatus(conn);
+              <span [class]="'conn-badge conn-badge--' + status.tone"><relay-icon [name]="status.icon" />{{ status.label }}</span>
             </div>
-            <span class="conn-badge" [class]="'conn-badge conn-badge--' + connectionStatus(conn).tone">
-              <relay-icon [name]="connectionStatus(conn).icon" />{{ connectionStatus(conn).label }}
-            </span>
-          </div>
-
-          <div class="stats">
-            <div class="stat"><span>Última descarga completada</span><strong>{{ conn.last_synced_at ? dateTime(conn.last_synced_at) : 'Sin constancia' }}</strong></div>
-            <div class="stat"><span>Próxima caducidad</span><strong>{{ conn.session_expires_at ? day(conn.session_expires_at) : '—' }}</strong></div>
-            <div class="stat"><span>Fecha inicial</span><strong>{{ conn.sync_start_date ? day(conn.sync_start_date) : 'Últimos 3 meses' }}</strong></div>
-          </div>
-
-          @if (conn.latest_sync?.stats?.account_result; as result) {
             <p class="muted small">
-              @if (result.outcome === 'failed') { No se completó la descarga de esta cuenta. }
-              @else if (result.outcome === 'partial') { Se guardó una parte de los movimientos de esta cuenta. }
-              @else { Se completó la descarga de esta cuenta. }
-              @if (result.received_count !== undefined && result.outcome !== 'failed') {
-                {{ result.received_count }} recibidos · {{ result.inserted_count ?? 0 }} nuevos · {{ result.duplicate_count ?? 0 }} ya guardados.
+              {{ syncOutcome(conn.latest_sync) }}
+              @if (conn.latest_sync; as sync) {
+                · {{ dateTime(sync.failed_at || sync.completed_at || sync.created_at) }}
               }
-              @if (result.balance_available === false) { Saldo no disponible en esta consulta. }
-              @if (result.http_status) { HTTP {{ result.http_status }}{{ result.provider_error?.error ? ' · ' + result.provider_error?.error : '' }}. }
             </p>
-          }
-          @if (conn.latest_sync?.stats?.overlapping) {
-            <p class="muted small">Coincidió con otra sincronización de esta conexión.</p>
-          }
-          @if (conn.latest_sync?.failed) {
-            <p class="alert alert--error" role="alert">{{ conn.latest_sync?.error || 'La última sincronización no se completó.' }}</p>
-          }
-          @if (!conn.external_access_enabled) {
-            <p class="muted small">El acceso externo a <strong>Sincronización bancaria</strong> está desactivado. El histórico adquirido sigue disponible; activa el servicio en <a routerLink="/settings" [queryParams]="{ section: 'system' }">Conexiones y sistema</a> para descargar nuevos movimientos.</p>
-          } @else if (conn.needs_authorization || !conn.session_valid) {
-            <p class="muted small">El consentimiento bancario ha caducado o requiere renovación. Reautoriza el acceso para reanudar las descargas; todo el histórico adquirido se conserva.</p>
-          } @else if (isExpiringSoon(conn.session_expires_at)) {
-            <p class="muted small">El consentimiento caduca el {{ day(conn.session_expires_at) }}. Puedes renovarlo ahora para evitar interrupciones.</p>
-          }
+            @if (conn.latest_sync?.stats?.account_result; as result) {
+              <p class="muted small">
+                @if (result.outcome === 'failed') { No se completó la descarga de esta cuenta. }
+                @else if (result.outcome === 'partial') { Se guardó una parte de los movimientos de esta cuenta. }
+                @else { Se completó la descarga de esta cuenta. }
+                @if (result.received_count !== undefined && result.outcome !== 'failed') {
+                  {{ result.received_count }} recibidos · {{ result.inserted_count ?? 0 }} nuevos · {{ result.duplicate_count ?? 0 }} ya guardados.
+                }
+                @if (result.balance_available === false) { Saldo no disponible en esta consulta. }
+                @if (result.http_status) { HTTP {{ result.http_status }}{{ result.provider_error?.error ? ' · ' + result.provider_error?.error : '' }}. }
+              </p>
+            }
+            @if (conn.latest_sync?.stats?.overlapping) {
+              <p class="muted small">Coincidió con otra sincronización de esta conexión.</p>
+            }
+            @if (conn.latest_sync?.failed) {
+              <p class="alert alert--error" role="alert">{{ conn.latest_sync?.error || 'La última sincronización no se completó.' }}</p>
+            }
+            @if (!conn.external_access_enabled) {
+              <p class="muted small">Activa la sincronización bancaria en <a routerLink="/settings" [queryParams]="{ section: 'system' }">Conexiones y sistema</a> para consultar el banco.</p>
+            } @else if (renewalRequired(conn)) {
+              <p class="muted small">Renueva el consentimiento en el banco para descargar nuevos movimientos.</p>
+            } @else if (conn.needs_authorization) {
+              <p class="muted small">Relay tiene una alerta previa. Comprueba el acceso con el consentimiento actual.</p>
+            }
 
-          @if (conn.can_manage_connection) {
-            <div class="conn-controls">
-              <form class="inline-form" (ngSubmit)="saveSyncStartDate(conn)">
-                <label class="form-field"><span class="form-field__label">Fecha inicial de descarga</span>
-                  <input class="form-field__input" type="date" name="sync_start_date" [(ngModel)]="syncStartDate" /></label>
-                <button type="submit" class="button button--secondary" [disabled]="busy()">Guardar fecha</button>
-              </form>
-              <div class="actions">
-                @if (conn.needs_authorization || !conn.session_valid || isExpiringSoon(conn.session_expires_at)) {
-                  <button type="button" class="button button--primary" [disabled]="busy() || !conn.external_access_enabled" (click)="reauthorizeBank(conn)">
+            @if (conn.can_manage_connection && !current.archived) {
+              <div class="overview-actions">
+                @if (renewalRequired(conn)) {
+                  <button type="button" class="button button--primary" [disabled]="busy() || conn.syncing || !conn.external_access_enabled" (click)="reauthorizeBank(conn)">
                     <relay-icon name="refresh-cw" />Reautorizar acceso
                   </button>
-                }
-                @if (conn.session_valid && !conn.needs_authorization && !current.archived) {
+                } @else {
                   <button type="button" class="button button--primary" [disabled]="busy() || conn.syncing || !conn.external_access_enabled" (click)="syncNow()">
-                    <relay-icon name="refresh-cw" />{{ conn.latest_sync?.failed ? 'Reintentar sincronización' : 'Sincronizar ahora' }}
+                    <relay-icon name="refresh-cw" />{{ conn.needs_authorization ? 'Comprobar acceso y descargar' : conn.latest_sync?.failed ? 'Reintentar sincronización' : 'Sincronizar ahora' }}
                   </button>
                 }
-                <button type="button" class="button button--outline-danger" [disabled]="busy()" (click)="detaching.set(true)">
-                  <relay-icon name="unlink" />Desvincular banco
-                </button>
               </div>
-            </div>
-          }
-        </section>
-      } @else if (current.capabilities.manage && !current.archived && current.account_id) {
-        <section class="card">
-          <div class="conn-head">
-            <div>
-              <h2>Conexión bancaria (Enable Banking)</h2>
-              <p class="muted small">Esta fuente todavía no está conectada a un banco por Open Banking. Conéctala para descargar movimientos históricos e incrementales como evidencia.</p>
-            </div>
-            <a class="button button--primary" routerLink="/settings" [queryParams]="{ section: 'bank_evidence', account_id: current.account_id }">
-              <relay-icon name="landmark" />Conectar banco
-            </a>
+            }
           </div>
-        </section>
-      }
+        } @else {
+          <div class="overview-sync">
+            <h2>Último lote recibido</h2>
+            <p class="muted small">{{ current.last_ingested_at ? dateTime(current.last_ingested_at) : 'Sin lotes' }}</p>
+            @if (current.capabilities.manage && !current.archived && current.account_id) {
+              <div class="overview-actions">
+                <a class="button button--primary" routerLink="/settings" [queryParams]="{ section: 'bank_evidence', account_id: current.account_id }">
+                  <relay-icon name="landmark" />Conectar banco
+                </a>
+              </div>
+            }
+          </div>
+        }
+      </section>
 
       <section class="card">
         <div class="conn-head"><h2>{{ filtered() ? 'Movimientos del banco' : 'Últimos movimientos del banco' }}</h2><p class="muted small">{{ resultLabel() }}</p></div>
@@ -328,6 +308,42 @@ function money(value: string | null, currency: string, sign = false): string {
           <div class="more"><button type="button" class="button button--secondary" [disabled]="loading()" (click)="more()">Cargar más</button></div>
         }
       </section>
+
+      @if (current.bank_connection; as conn) {
+        <details class="card">
+          <summary class="section-summary">Configuración de la conexión bancaria</summary>
+          <div class="connection-settings">
+            <div>
+              <h2>{{ conn.aspsp_name || 'Enable Banking' }}</h2>
+              <p class="muted small">{{ conn.bank_account_name || 'Cuenta bancaria' }}{{ conn.iban ? ' · •••• ' + conn.iban.slice(-4) : '' }}</p>
+            </div>
+            <dl class="kv">
+              <div><dt>Caducidad del consentimiento</dt><dd>{{ conn.session_expires_at ? day(conn.session_expires_at) : '—' }}</dd></div>
+              <div><dt>Último lote recibido</dt><dd>{{ current.last_ingested_at ? dateTime(current.last_ingested_at) : 'Sin lotes' }}</dd></div>
+              @if (current.account_id) {
+                <div><dt>Cuenta de Relay</dt><dd><a [routerLink]="['/accounts', current.account_id]">{{ current.account_name }}</a></dd></div>
+              }
+            </dl>
+            @if (conn.can_manage_connection) {
+              <div class="conn-controls">
+                <form class="inline-form" (ngSubmit)="saveSyncStartDate(conn)">
+                  <label class="form-field"><span class="form-field__label">Fecha inicial de descarga</span>
+                    <input class="form-field__input" type="date" name="sync_start_date" [(ngModel)]="syncStartDate" /></label>
+                  <button type="submit" class="button button--secondary" [disabled]="busy()">Guardar fecha</button>
+                </form>
+                <div class="actions">
+                  @if (!renewalRequired(conn) && (conn.needs_authorization || isExpiringSoon(conn.session_expires_at))) {
+                    <button type="button" class="button button--secondary" [disabled]="busy() || !conn.external_access_enabled" (click)="reauthorizeBank(conn)">Reautorizar acceso</button>
+                  }
+                  <button type="button" class="button button--outline-danger" [disabled]="busy()" (click)="detaching.set(true)">
+                    <relay-icon name="unlink" />Desvincular banco
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        </details>
+      }
 
       @if (current.capabilities.manage && !current.archived) {
         <section class="card">
@@ -482,7 +498,7 @@ export class BankEvidencePage {
     if (sync.status === 'syncing') return 'En curso';
     if (sync.stats?.outcome === 'partial') return 'Parcial';
     if (sync.failed) return 'Fallida';
-    if (sync.status === 'completed') return 'Completada';
+    if (sync.status === 'completed') return sync.stats?.outcome ? 'Completada' : 'Sin detalle de descarga';
     return 'Interrumpida';
   }
 
@@ -492,10 +508,13 @@ export class BankEvidencePage {
     return ms > 0 && ms <= 14 * 86_400_000;
   }
 
+  protected readonly renewalRequired = bankEvidenceRenewalRequired;
+
   protected connectionStatus(conn: BankEvidenceConnection): { label: string; icon: string; tone: 'ok' | 'warn' | 'danger' | 'muted' } {
     if (!conn.external_access_enabled) return { label: 'Acceso externo desactivado', icon: 'circle-x', tone: 'muted' };
-    if (conn.needs_authorization || !conn.session_valid) return { label: 'Reautorización necesaria', icon: 'circle-alert', tone: 'danger' };
     if (conn.syncing) return { label: 'Sincronizando', icon: 'refresh-cw', tone: 'warn' };
+    if (this.renewalRequired(conn)) return { label: 'Reautorización necesaria', icon: 'circle-alert', tone: 'danger' };
+    if (conn.needs_authorization) return { label: 'Acceso pendiente de comprobar', icon: 'circle-alert', tone: 'warn' };
     if (conn.latest_sync?.failed) return { label: 'Error en última sincronización', icon: 'circle-alert', tone: 'danger' };
     if (this.isExpiringSoon(conn.session_expires_at)) return { label: 'Caduca pronto', icon: 'clock', tone: 'warn' };
     return { label: 'Conectado', icon: 'circle-check', tone: 'ok' };

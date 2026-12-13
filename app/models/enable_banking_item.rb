@@ -184,7 +184,16 @@ class EnableBankingItem < ApplicationRecord
     with_lock do
       next false if session_id != expected_session_id || (local_expiry && session_valid?)
 
-      update!(status: :requires_update)
+      requires_update? ? touch : update!(status: :requires_update)
+    end
+  end
+
+  def confirm_session_access!(expected_session_id, checked_at:)
+    with_lock do
+      # A concurrent worker can discover the bank revoked this session during the download.
+      next false unless requires_update? && session_id == expected_session_id && session_valid? && updated_at == checked_at
+
+      update!(status: :good)
     end
   end
 

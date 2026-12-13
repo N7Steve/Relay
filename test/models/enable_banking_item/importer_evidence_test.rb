@@ -47,7 +47,7 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
       name: "Nómina", currency: "EUR", uid: "hash-bbva-2", account_id: "22222222-2222-2222-2222-222222222222"
     )
     other_source = @family.bank_evidence_sources.create!(name: "Nómina", currency: "EUR", enable_banking_account: other_account)
-    @mock_provider.stubs(:get_session).returns(accounts: [ @eb_account.api_account_id, other_account.api_account_id ])
+    @mock_provider.stubs(:get_session).returns(status: "AUTHORIZED", accounts: [ @eb_account.api_account_id, other_account.api_account_id ])
     @mock_provider.stubs(:get_account_balances).returns(balances: [ { amount: "100", currency: "EUR" } ])
     @mock_provider.expects(:get_account_transactions).with(has_entries(account_id: @eb_account.api_account_id)).returns(
       transactions: [ { transaction_id: "kept", status: "BOOK", booking_date: "2026-11-05",
@@ -65,6 +65,7 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     end
 
     assert sync.reload.failed?
+    assert @item.reload.requires_update?
     assert_equal 1, sync.sync_stats["total_errors"]
     assert_equal "partial", sync.sync_stats["outcome"]
     assert_equal 1, sync.sync_stats["inserted_count"]
@@ -85,6 +86,7 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
   end
 
   test "ingests BOOK transactions into BankEvidence, discards PDNG, deduplicates overlaps, and never touches the Relay ledger" do
+    @item.update!(status: :requires_update)
     entries_before = Entry.count
     accounts_before = Account.count
     balances_before = Balance.count
@@ -119,6 +121,7 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     }
 
     @mock_provider.stubs(:get_session).returns(
+      status: "AUTHORIZED",
       session_id: "test_session",
       access: { valid_until: 60.days.from_now.iso8601 },
       accounts: [ @eb_account.api_account_id ]
@@ -142,6 +145,7 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     first = importer.import
 
     assert first[:success], first[:error]
+    assert @item.reload.good?
     assert_equal 2, first[:received_count]
     assert_equal 2, first[:inserted_count]
     assert_equal 0, first[:duplicate_count]

@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api';
-import { BankEvidenceApi, type EvidenceSource } from '../../core/bank-evidence';
+import { BankEvidenceApi, type EvidenceSource, bankEvidenceRenewalRequired } from '../../core/bank-evidence';
 import { Icon } from '../../shared/icon';
 import {
   type BankAccount,
@@ -196,13 +196,13 @@ const EXPIRY_WARN_DAYS = 14;
                     <button type="button" class="button button--primary button--small" [disabled]="feedback.busy() || !bankSyncEnabled()" (click)="openBankPicker(conn, false)">
                       Elegir banco
                     </button>
-                  } @else if (conn.needs_authorization || !conn.session_valid) {
+                  } @else if (renewalRequired(conn)) {
                     <button type="button" class="button button--primary button--small" [disabled]="feedback.busy() || !bankSyncEnabled()" (click)="reauthorize(conn)">
                       <relay-icon name="refresh-cw" />Reautorizar
                     </button>
                   } @else {
                     <button type="button" class="button button--outline button--small" [disabled]="feedback.busy() || conn.syncing || !bankSyncEnabled()" (click)="syncConnection(conn)">
-                      <relay-icon name="refresh-cw" />{{ conn.latest_sync?.failed ? 'Reintentar' : 'Sincronizar' }}
+                      <relay-icon name="refresh-cw" />{{ conn.needs_authorization ? 'Comprobar acceso' : conn.latest_sync?.failed ? 'Reintentar' : 'Sincronizar' }}
                     </button>
                   }
                   <button type="button" class="icon-button" [attr.aria-expanded]="expanded() === conn.id"
@@ -310,8 +310,8 @@ const EXPIRY_WARN_DAYS = 14;
               </span>
               <span class="set-control">
                 @if (source.bank_connection; as bc) {
-                  <span class="tag-soft" [class]="bc.needs_authorization || !bc.session_valid ? 'tone-red' : 'tone-green'">
-                    {{ bc.needs_authorization || !bc.session_valid ? 'Reautorizar' : 'Enable Banking' }}
+                  <span class="tag-soft" [class]="renewalRequired(bc) ? 'tone-red' : bc.needs_authorization ? 'tone-orange' : 'tone-green'">
+                    {{ renewalRequired(bc) ? 'Reautorizar' : bc.needs_authorization ? 'Acceso pendiente' : 'Enable Banking' }}
                   </span>
                 }
                 <a class="button button--outline button--small" [routerLink]="['/bank-evidence', source.id]">Abrir</a>
@@ -474,17 +474,20 @@ export class BankEvidenceSection {
     });
   }
 
+  protected readonly renewalRequired = bankEvidenceRenewalRequired;
+
   protected connectionTone(conn: BankConnection): string {
-    if (conn.needs_authorization || !conn.session_valid) return 'tone-red';
+    if (this.renewalRequired(conn)) return 'tone-red';
+    if (conn.syncing || conn.needs_authorization) return 'tone-orange';
     if (conn.latest_sync?.failed) return 'tone-red';
-    if (conn.syncing) return 'tone-orange';
     return 'tone-blue';
   }
 
   protected connectionBadge(conn: BankConnection): { label: string; icon: string; tone: string } {
     if (!conn.aspsp_name) return { label: 'Sin banco', icon: 'hourglass', tone: 'tone-orange' };
-    if (conn.needs_authorization || !conn.session_valid) return { label: 'Reautorizar', icon: 'circle-alert', tone: 'tone-red' };
     if (conn.syncing) return { label: 'Sincronizando', icon: 'refresh-cw', tone: 'tone-orange' };
+    if (this.renewalRequired(conn)) return { label: 'Reautorizar', icon: 'circle-alert', tone: 'tone-red' };
+    if (conn.needs_authorization) return { label: 'Acceso pendiente', icon: 'circle-alert', tone: 'tone-orange' };
     if (conn.latest_sync?.failed) return { label: 'Error', icon: 'circle-alert', tone: 'tone-red' };
     if (conn.pending_account_setup) return { label: 'Asociar cuenta', icon: 'hourglass', tone: 'tone-orange' };
     if (this.isExpiringSoon(conn.session_expires_at)) return { label: 'Caduca pronto', icon: 'clock', tone: 'tone-orange' };

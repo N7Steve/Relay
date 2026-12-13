@@ -50,6 +50,18 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
     assert @enable_banking_item.reload.good?
   end
 
+  test "a terminal provider session state requires reauthorization even before the local expiry" do
+    @mock_provider.expects(:get_session).returns(status: "REVOKED")
+    @mock_provider.expects(:get_account_transactions).never
+
+    result = @importer.import
+
+    assert_not result[:success]
+    assert result[:authorization_required]
+    assert @enable_banking_item.reload.requires_update?
+    assert @enable_banking_item.session_valid?
+  end
+
   test "a provider rejection for an old session leaves new consent intact" do
     error = Provider::EnableBanking::EnableBankingError.new(
       "Unauthorized", :unauthorized, response_data: { error: "EXPIRED_SESSION" }, http_status: 401

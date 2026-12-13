@@ -106,9 +106,9 @@ describe('BankEvidencePage', () => {
     await settle(fixture);
 
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.querySelector('h1')?.textContent).toContain('BBVA nómina');
+    expect(element.querySelector('h1')?.textContent).toContain('Cuenta nómina');
     expect(element.textContent).toContain('Cuenta nómina');
-    expect(element.querySelector('.stat--balance')?.textContent).toContain('1197,60');
+    expect(element.querySelector('.overview-balance')?.textContent).toContain('1197,60');
     expect(element.textContent).toContain('Últimos movimientos del banco');
     expect(element.textContent).toContain('CAFE CENTRAL');
     expect(element.textContent).toContain('noviembre.csv · Agente (MCP) «Agente» · Ana');
@@ -146,10 +146,10 @@ describe('BankEvidencePage', () => {
         iban: 'ES1201820001000000000001',
         aspsp_name: 'BBVA',
         country_code: 'ES',
-        status: 'good',
+        status: 'requires_update',
         session_valid: true,
         session_expired: false,
-        needs_authorization: false,
+        needs_authorization: true,
         session_expires_at: '2027-03-15T10:00:00Z',
         sync_start_date: '2026-01-01',
         last_synced_at: '2026-12-10T08:30:00Z',
@@ -167,13 +167,13 @@ describe('BankEvidencePage', () => {
     await settle(fixture);
 
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.textContent).toContain('Conexión bancaria · BBVA');
-    expect(element.textContent).toContain('Conectado');
-    expect(element.textContent).toContain('ES1201820001000000000001');
-    expect(element.textContent).toContain('Sincronizar ahora');
+    expect(element.textContent).toContain('Configuración de la conexión bancaria');
+    expect(element.textContent).toContain('Acceso pendiente de comprobar');
+    expect(element.textContent).toContain('•••• 0001');
+    expect(element.textContent).toContain('Sin detalle de descarga');
     expect(element.textContent).toContain('Desvincular banco');
 
-    const syncButton = Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes('Sincronizar ahora')) as HTMLButtonElement;
+    const syncButton = Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes('Comprobar acceso y descargar')) as HTMLButtonElement;
     syncButton.click();
     await settle(fixture);
     const syncReq = action(backend, 'sync_bank_evidence_source');

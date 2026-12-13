@@ -27,6 +27,18 @@ class EnableBankingItemTest < ActiveSupport::TestCase
     assert_not @item.needs_authorization?
   end
 
+  test "access confirmation cannot clear a newer provider rejection" do
+    @item.assign_attributes(session_id: "session", status: :requires_update)
+    @item.save!
+    checkpoint = @item.updated_at
+    travel 1.second do
+      EnableBankingItem.find(@item.id).mark_session_for_update!("session")
+
+      assert_not @item.confirm_session_access!("session", checked_at: checkpoint)
+      assert @item.reload.requires_update?
+    end
+  end
+
   test "select_auth_method prefers REDIRECT over DECOUPLED and EMBEDDED" do
     aspsp = {
       auth_methods: [

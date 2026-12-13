@@ -2643,7 +2643,12 @@ RSpec.configure do |config|
               completed_at: { type: :string, format: :'date-time', nullable: true },
               failed_at: { type: :string, format: :'date-time', nullable: true },
               failed: { type: :boolean }, error: { type: :string, nullable: true },
-              stats: { type: :object, nullable: true, description: 'Connection outcome, overlap indicator and metrics for the requested source only.' }
+              stats: {
+                type: :object, nullable: true, description: 'Connection outcome, overlap indicator and metrics for the requested source only.',
+                properties: {
+                  authorization_required: { type: :boolean, description: 'The provider or the local session expiry confirmed that consent must be renewed.' }
+                }
+              }
             }
           }
         }
