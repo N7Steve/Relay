@@ -12,20 +12,18 @@ class EnableBankingItem::SyncerTest < ActiveSupport::TestCase
       session_expires_at: 1.day.ago, # expired
       status: :good
     )
-    @syncer = EnableBankingItem::Syncer.new(@item)
   end
 
-  test "expired session marks requires_update and finishes gracefully without raising" do
+  test "expired session marks requires_update and fails the sync with diagnostics" do
+    Setting.stubs(:external_bank_sync_enabled).returns(true)
     sync = Sync.create!(syncable: @item)
 
-    assert_nothing_raised do
-      @syncer.perform_sync(sync)
-    end
+    sync.perform
 
     assert @item.reload.requires_update?
-
-    stats = sync.reload.sync_stats || {}
-    assert_equal 0, (stats["total_errors"] || 0),
-      "Expired session should be a graceful reconnect state, not a red sync error"
+    assert sync.reload.failed?
+    assert_equal I18n.t("enable_banking_items.errors.session_invalid"), sync.error
+    assert_equal 1, sync.sync_stats["total_errors"]
+    assert_equal "failed", sync.sync_stats["outcome"]
   end
 end

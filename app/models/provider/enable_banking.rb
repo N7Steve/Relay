@@ -338,11 +338,13 @@ class Provider::EnableBanking
         response_data = parse_error_response_body(response)
         raise EnableBankingError.new("Bad request to Enable Banking API: #{response.body}", :bad_request, response_data: response_data)
       when 401
-        raise EnableBankingError.new("Invalid credentials or expired JWT", :unauthorized)
+        raise EnableBankingError.new("Enable Banking authorization rejected (HTTP 401)", :unauthorized,
+          response_data: parse_error_response_body(response), http_status: response.code)
       when 403
         raise EnableBankingError.new("Access forbidden - check your application permissions", :access_forbidden)
       when 404
-        raise EnableBankingError.new("Resource not found", :not_found)
+        raise EnableBankingError.new("Enable Banking resource not found (HTTP 404)", :not_found,
+          response_data: parse_error_response_body(response), http_status: response.code)
       when 408
         raise EnableBankingError.new("Request timeout from Enable Banking API", :timeout)
       when 422
@@ -374,12 +376,21 @@ class Provider::EnableBanking
     end
 
     class EnableBankingError < StandardError
-      attr_reader :error_type, :response_data
+      INVALID_SESSION_CODES = %w[EXPIRED_SESSION CLOSED_SESSION REVOKED_SESSION SESSION_DOES_NOT_EXIST].freeze
 
-      def initialize(message, error_type = :unknown, response_data: nil)
+      attr_reader :error_type, :response_data, :http_status
+
+      def initialize(message, error_type = :unknown, response_data: nil, http_status: nil)
         super(message)
         @error_type = error_type
         @response_data = response_data
+        @http_status = http_status
+      end
+
+      def invalid_session?
+        return false unless response_data.is_a?(Hash)
+
+        INVALID_SESSION_CODES.include?(response_data[:error] || response_data["error"])
       end
 
       # Different ASPSPs signal the same "requested date range exceeds the

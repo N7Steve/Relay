@@ -39,6 +39,51 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     @mock_provider = OpenStruct.new
   end
 
+  test "a transaction 401 leaves saved evidence intact and reports the partial sync even when reconnect was already set" do
+    @item.update!(status: :requires_update)
+    @item.stubs(:enable_banking_provider).returns(@mock_provider)
+    Setting.stubs(:external_bank_sync_enabled).returns(true)
+    other_account = @item.enable_banking_accounts.create!(
+      name: "Nómina", currency: "EUR", uid: "hash-bbva-2", account_id: "22222222-2222-2222-2222-222222222222"
+    )
+    other_source = @family.bank_evidence_sources.create!(name: "Nómina", currency: "EUR", enable_banking_account: other_account)
+    @mock_provider.stubs(:get_session).returns(accounts: [ @eb_account.api_account_id, other_account.api_account_id ])
+    @mock_provider.stubs(:get_account_balances).returns(balances: [ { amount: "100", currency: "EUR" } ])
+    @mock_provider.expects(:get_account_transactions).with(has_entries(account_id: @eb_account.api_account_id)).returns(
+      transactions: [ { transaction_id: "kept", status: "BOOK", booking_date: "2026-11-05",
+                        credit_debit_indicator: "DBIT", transaction_amount: { amount: "12.50", currency: "EUR" } } ]
+    )
+    error = Provider::EnableBanking::EnableBankingError.new("Rejected", :unauthorized, http_status: 401,
+      response_data: { error: "ASPSP_ACCOUNT_NOT_ACCESSIBLE", message: "private account details" })
+    @mock_provider.expects(:get_account_transactions).with(has_entries(account_id: other_account.api_account_id)).raises(error)
+    overlapping_sync = @item.syncs.create!
+    overlapping_sync.start!
+    sync = Sync.create!(syncable: @item)
+
+    assert_no_difference "Entry.count" do
+      sync.perform
+    end
+
+    assert sync.reload.failed?
+    assert_equal 1, sync.sync_stats["total_errors"]
+    assert_equal "partial", sync.sync_stats["outcome"]
+    assert_equal 1, sync.sync_stats["inserted_count"]
+    assert_equal [ overlapping_sync.id ], sync.sync_stats["overlapping_sync_ids"]
+    results = sync.sync_stats["account_results"].index_by { |result| result["source_id"] }
+    assert_equal "completed", results.fetch(@source.id)["outcome"]
+    assert_equal "failed", results.fetch(other_source.id)["outcome"]
+    assert_equal 401, results.fetch(other_source.id)["http_status"]
+    assert_equal 1, @source.records.count
+    assert_equal 0, other_source.records.count
+
+    log = DebugLogEntry.with_provider_key("enable_banking").recent.first
+    assert_equal sync.id, log.metadata["sync_id"]
+    assert_equal other_account.id, log.metadata["enable_banking_account_id"]
+    assert_equal "transactions", log.metadata["operation"]
+    assert_equal 401, log.metadata["http_status"]
+    assert_equal({ "error" => "ASPSP_ACCOUNT_NOT_ACCESSIBLE" }, log.metadata["provider_error"])
+  end
+
   test "ingests BOOK transactions into BankEvidence, discards PDNG, deduplicates overlaps, and never touches the Relay ledger" do
     entries_before = Entry.count
     accounts_before = Account.count

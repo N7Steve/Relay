@@ -59,8 +59,7 @@ class EnableBankingItem < ApplicationRecord
     session_id.present? && session_expires_at.present? && session_expires_at <= Time.current
   end
 
-  # A session-level 401/404 flags the item requires_update while its session
-  # can still look unexpired.
+  # A provider-confirmed invalid session can still have an unexpired local date.
   def needs_authorization?
     !session_valid? || requires_update?
   end
@@ -165,19 +164,28 @@ class EnableBankingItem < ApplicationRecord
 
     result = provider.create_session(code: code)
 
-    # Store session information
-    update!(
-      session_id: result[:session_id],
-      session_expires_at: parse_session_expiry(result),
-      authorization_id: nil,  # Clear the authorization ID
-      requested_consent_valid_until: nil,  # Only needed as a fallback until the session is established
-      status: :good
-    )
-
-    # Import the accounts from the session
-    import_accounts_from_session(result[:accounts] || [])
+    # Reload under the lock: a sync may have flagged the previous session while
+    # create_session was in flight, even if this instance still reads as good.
+    with_lock do
+      update!(
+        session_id: result[:session_id],
+        session_expires_at: parse_session_expiry(result),
+        authorization_id: nil,
+        requested_consent_valid_until: nil,
+        status: :good
+      )
+      import_accounts_from_session(result[:accounts] || [])
+    end
 
     result
+  end
+
+  def mark_session_for_update!(expected_session_id, local_expiry: false)
+    with_lock do
+      next false if session_id != expected_session_id || (local_expiry && session_valid?)
+
+      update!(status: :requires_update)
+    end
   end
 
   # Reconcile the locally-stored session expiry with what the API reports.
@@ -193,7 +201,12 @@ class EnableBankingItem < ApplicationRecord
     parsed = Time.zone.parse(valid_until.to_s)
     return if parsed.nil? || parsed == session_expires_at
 
-    update!(session_expires_at: parsed)
+    expected_session_id = session_id
+    with_lock do
+      next false if session_id != expected_session_id
+
+      update!(session_expires_at: parsed)
+    end
   rescue ArgumentError, TypeError, ActiveRecord::ActiveRecordError => e
     # Best-effort reconciliation: swallow bad timestamps (ArgumentError/TypeError)
     # as well as validation/locking failures from update! (RecordInvalid,
@@ -201,20 +214,13 @@ class EnableBankingItem < ApplicationRecord
     Rails.logger.warn "EnableBankingItem #{id} - Failed to reconcile session expiry: #{e.message}"
   end
 
-  def import_latest_enable_banking_data(window_start_date: nil)
-    provider = enable_banking_provider
-    unless provider
-      Rails.logger.error "EnableBankingItem #{id} - Cannot import: Enable Banking provider is not configured"
-      raise StandardError.new("Enable Banking provider is not configured")
+  def import_latest_enable_banking_data(window_start_date: nil, sync: nil)
+    if session_valid?
+      provider = enable_banking_provider
+      raise "Enable Banking provider is not configured" unless provider
     end
 
-    unless session_valid?
-      Rails.logger.error "EnableBankingItem #{id} - Cannot import: Session is not valid"
-      update!(status: :requires_update)
-      raise StandardError.new("Enable Banking session is not valid or has expired")
-    end
-
-    EnableBankingItem::Importer.new(self, enable_banking_provider: provider, window_start_date: window_start_date).import
+    EnableBankingItem::Importer.new(self, enable_banking_provider: provider, window_start_date: window_start_date, sync: sync).import
   rescue => e
     Rails.logger.error "EnableBankingItem #{id} - Failed to import data: #{e.message}"
     raise

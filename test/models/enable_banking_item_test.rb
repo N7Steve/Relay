@@ -11,6 +11,22 @@ class EnableBankingItemTest < ActiveSupport::TestCase
     )
   end
 
+  test "completing authorization clears a reconnect flag set while the provider creates the session" do
+    @item.save!
+    provider = mock
+    @item.stubs(:enable_banking_provider).returns(provider)
+    provider.expects(:create_session).with do |arguments|
+      EnableBankingItem.find(@item.id).update!(status: :requires_update)
+      arguments == { code: "callback-code" }
+    end.returns(session_id: "new-session", accounts: [])
+
+    @item.complete_authorization(code: "callback-code")
+
+    assert @item.reload.session_valid?
+    assert @item.good?
+    assert_not @item.needs_authorization?
+  end
+
   test "select_auth_method prefers REDIRECT over DECOUPLED and EMBEDDED" do
     aspsp = {
       auth_methods: [

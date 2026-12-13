@@ -8,6 +8,20 @@ class Provider::EnableBankingTest < ActiveSupport::TestCase
     @provider = Provider::EnableBanking.new(application_id: "test_app_id", client_certificate: key.to_pem)
   end
 
+  test "authentication and not found responses preserve provider codes without embedding response details in the exception" do
+    [ [ 401, :unauthorized, "EXPIRED_SESSION" ], [ 404, :not_found, "ACCOUNT_DOES_NOT_EXIST" ] ].each do |status, type, code|
+      Provider::EnableBanking.expects(:get).returns(OpenStruct.new(code: status, body: { error: code, message: "Private details" }.to_json))
+
+      error = assert_raises(Provider::EnableBanking::EnableBankingError) { @provider.get_session(session_id: "session") }
+
+      assert_equal status, error.http_status
+      assert_equal type, error.error_type
+      assert_equal code, error.response_data[:error]
+      assert_equal status == 401, error.invalid_session?
+      assert_not_includes error.message, "Private details"
+    end
+  end
+
   test "get_account_transactions retries with corrected date_from from WRONG_TRANSACTIONS_PERIOD" do
     requested_queries = []
 

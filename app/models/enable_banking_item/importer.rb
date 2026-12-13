@@ -30,29 +30,37 @@ class EnableBankingItem::Importer
 
   attr_reader :enable_banking_item, :enable_banking_provider, :window_start_date
 
-  def initialize(enable_banking_item, enable_banking_provider:, window_start_date: nil)
+  def initialize(enable_banking_item, enable_banking_provider:, window_start_date: nil, sync: nil)
     @enable_banking_item = enable_banking_item
     @enable_banking_provider = enable_banking_provider
     @window_start_date = window_start_date
+    @sync = sync
   end
 
   def import
+    @session_id = enable_banking_item.session_id
+    @authorization_error = nil
+    @session_error = nil
+    @sync_error = nil
+
     unless enable_banking_item.session_valid?
-      enable_banking_item.update!(status: :requires_update)
-      return empty_result(success: false, error: I18n.t("enable_banking_items.errors.session_invalid"))
+      reason = @session_id.present? ? "expired" : "missing"
+      marked = enable_banking_item.mark_session_for_update!(@session_id, local_expiry: true)
+      capture_sync_issue("Enable Banking session missing or expired before sync", :session, reason: reason, requires_update_written: marked)
+      return empty_result(session_failure_message(marked))
     end
 
     session_data = fetch_session_data
     unless session_data
       error_msg = @session_error || I18n.t("enable_banking_items.errors.unexpected")
-      return empty_result(success: false, error: error_msg)
+      return empty_result(error_msg)
     end
 
     # Store raw session payload
     begin
       enable_banking_item.upsert_enable_banking_snapshot!(session_data)
     rescue => e
-      Rails.logger.error "EnableBankingItem::Importer - Failed to store session snapshot: #{e.message}"
+      capture_sync_issue("Enable Banking session snapshot could not be saved", :session_snapshot, error: e, level: "warn")
     end
 
     sync_uids_from_accounts_data(session_data[:accounts])
@@ -81,8 +89,9 @@ class EnableBankingItem::Importer
           end
         rescue => e
           accounts_failed += 1
-          @sync_error = promote_session_invalid(@sync_error, handle_sync_error(e))
-          Rails.logger.error "EnableBankingItem::Importer - Failed to update account #{uid}: #{e.message}"
+          error = handle_sync_error(e)
+          @sync_error ||= error
+          capture_sync_issue("Enable Banking account snapshot could not be saved", :account_snapshot, error: e)
         end
       end
     end
@@ -94,6 +103,7 @@ class EnableBankingItem::Importer
     batches_created = 0
     transactions_failed = 0
     balances_failed = 0
+    account_results = []
 
     linked_accounts = enable_banking_item.enable_banking_accounts
       .joins(:bank_evidence_source)
@@ -107,25 +117,32 @@ class EnableBankingItem::Importer
         balances_failed += 1 unless balance_info
 
         result = fetch_and_ingest_evidence(enable_banking_account, source, balance_info: balance_info)
-        if result[:success]
-          received_count += result[:received_count]
-          inserted_count += result[:inserted_count]
-          duplicate_count += result[:duplicate_count]
-          differing_count += result[:differing_count]
-          batches_created += result[:batches_created]
-        else
+        received_count += result[:received_count]
+        inserted_count += result[:inserted_count]
+        duplicate_count += result[:duplicate_count]
+        differing_count += result[:differing_count]
+        batches_created += result[:batches_created]
+        account_results << result.except(:success, :error).merge(
+          enable_banking_account_id: enable_banking_account.id,
+          source_id: source.id,
+          outcome: result[:success] ? "completed" : (result[:batches_created].positive? ? "partial" : "failed"),
+          balance_available: balance_info.present?
+        )
+        unless result[:success]
           transactions_failed += 1
-          @sync_error = promote_session_invalid(@sync_error, result[:error])
+          @sync_error ||= result[:error]
         end
       rescue => e
         transactions_failed += 1
-        @sync_error = promote_session_invalid(@sync_error, handle_sync_error(e))
-        Rails.logger.error "EnableBankingItem::Importer - Failed to process account #{enable_banking_account.uid}: #{e.message}"
+        error = handle_sync_error(e)
+        @sync_error ||= error
+        capture_sync_issue("Enable Banking account sync failed", :account, account: enable_banking_account, error: e)
+        account_results << { enable_banking_account_id: enable_banking_account.id, source_id: source&.id, outcome: "failed" }
       end
     end
 
     result = {
-      success: accounts_failed == 0 && transactions_failed == 0,
+      success: accounts_failed.zero? && transactions_failed.zero? && @authorization_error.nil?,
       accounts_updated: accounts_updated,
       accounts_failed: accounts_failed,
       transactions_imported: inserted_count,
@@ -135,17 +152,19 @@ class EnableBankingItem::Importer
       differing_count: differing_count,
       batches_created: batches_created,
       transactions_failed: transactions_failed,
-      balances_failed: balances_failed
+      balances_failed: balances_failed,
+      account_results: account_results
     }
 
-    result[:error] = @sync_error || I18n.t("enable_banking_items.errors.unexpected") unless result[:success]
+    result[:error] = @authorization_error || @sync_error || I18n.t("enable_banking_items.errors.unexpected") unless result[:success]
     result
   end
 
   private
-    def empty_result(success:, error: nil)
-      result = {
-        success: success,
+    def empty_result(error)
+      {
+        success: false,
+        error: error,
         accounts_updated: 0,
         accounts_failed: 0,
         transactions_imported: 0,
@@ -155,20 +174,19 @@ class EnableBankingItem::Importer
         differing_count: 0,
         batches_created: 0,
         transactions_failed: 0,
-        balances_failed: 0
+        balances_failed: 0,
+        account_results: []
       }
-      result[:error] = error if error.present?
-      result
     end
 
-    def handle_sync_error(exception, session_level: false)
+    def handle_sync_error(exception)
       exceptions = [ exception.cause, exception ].compact
 
       provider_error = exceptions.find { |ex| ex.is_a?(Provider::EnableBanking::EnableBankingError) }
 
-      if session_level && provider_error && [ :unauthorized, :not_found ].include?(provider_error.error_type)
-        enable_banking_item.update!(status: :requires_update)
-        return I18n.t("enable_banking_items.errors.session_invalid")
+      if provider_error&.invalid_session?
+        @authorization_error = session_failure_message(enable_banking_item.mark_session_for_update!(@session_id))
+        return @authorization_error
       end
 
       is_network_error = exceptions.any? do |ex|
@@ -185,17 +203,21 @@ class EnableBankingItem::Importer
       end
     end
 
+    def session_failure_message(marked)
+      marked ? I18n.t("enable_banking_items.errors.session_invalid") : "Enable Banking session changed during sync"
+    end
+
     def fetch_session_data
-      session_data = enable_banking_provider.get_session(session_id: enable_banking_item.session_id)
-      enable_banking_item.reconcile_session_expiry!(session_data)
+      session_data = enable_banking_provider.get_session(session_id: @session_id)
+      if enable_banking_item.reconcile_session_expiry!(session_data) == false
+        @session_error = session_failure_message(false)
+        capture_sync_issue(@session_error, :session)
+        return
+      end
       session_data
-    rescue Provider::EnableBanking::EnableBankingError => e
-      Rails.logger.error "EnableBankingItem::Importer - Enable Banking API error: #{e.message}"
-      @session_error = handle_sync_error(e, session_level: true)
-      nil
     rescue => e
-      Rails.logger.error "EnableBankingItem::Importer - Unexpected error fetching session: #{e.class} - #{e.message}"
-      @session_error = handle_sync_error(e, session_level: true)
+      @session_error = handle_sync_error(e)
+      capture_sync_issue("Enable Banking session lookup failed", :session, error: e)
       nil
     end
 
@@ -251,16 +273,9 @@ class EnableBankingItem::Importer
         amount: parsed_amount,
         date: parse_reference_date(balance[:reference_date]) || Date.current
       }
-    rescue Provider::EnableBanking::EnableBankingError => e
-      @sync_error = promote_session_invalid(@sync_error, handle_sync_error(e))
-      Rails.logger.error "EnableBankingItem::Importer - Error fetching balance for account #{enable_banking_account.uid}: #{e.message}"
-      capture_balance_sync_error(enable_banking_account, e)
-      mark_balance_unavailable(enable_banking_account)
-      nil
     rescue => e
-      @sync_error = promote_session_invalid(@sync_error, handle_sync_error(e))
-      Rails.logger.error "EnableBankingItem::Importer - Unexpected error fetching balance for account #{enable_banking_account.uid}: #{e.class} - #{e.message}"
-      capture_balance_sync_error(enable_banking_account, e)
+      handle_sync_error(e) if e.is_a?(Provider::EnableBanking::EnableBankingError) && e.invalid_session?
+      capture_sync_issue("Enable Banking balance observation unavailable", :balances, account: enable_banking_account, error: e, level: "warn")
       mark_balance_unavailable(enable_banking_account)
       nil
     end
@@ -319,26 +334,22 @@ class EnableBankingItem::Importer
       )
     end
 
-    def capture_balance_sync_error(enable_banking_account, error)
+    def capture_sync_issue(message, operation, account: nil, error: nil, level: "error", **context)
       metadata = {
+        sync_id: @sync&.id,
         enable_banking_item_id: enable_banking_item.id,
-        enable_banking_account_id: enable_banking_account.id,
-        uid: enable_banking_account.uid,
-        api_account_id: enable_banking_account.api_account_id,
-        previous_current_balance: enable_banking_account.current_balance,
-        error_class: error.class.name,
-        error_message: sanitized_error_message(error)
-      }
+        enable_banking_account_id: account&.id,
+        operation: operation.to_s,
+        connection_status: enable_banking_item.status,
+        error_class: error&.class&.name
+      }.compact.merge(context)
 
-      if error.is_a?(Provider::EnableBanking::EnableBankingError)
-        metadata[:error_type] = error.error_type.to_s
-        metadata[:provider_error] = sanitized_provider_error(error)
-      end
+      metadata.merge!(provider_error_metadata(error)) if error.is_a?(Provider::EnableBanking::EnableBankingError)
 
       DebugLogEntry.capture(
         category: "provider_sync_error",
-        level: "warn",
-        message: "Failed to fetch Enable Banking balance observation; continuing bank evidence sync",
+        level: level,
+        message: message,
         source: self.class.name,
         provider_key: "enable_banking",
         family: enable_banking_item.family,
@@ -346,128 +357,48 @@ class EnableBankingItem::Importer
       )
     end
 
-    def capture_pagination_truncation_debug_log(enable_banking_account, transaction_status:, pages_kept:, transactions_kept:, error:)
-      DebugLogEntry.capture(
-        category: "provider_sync_error",
-        level: "error",
-        message: "Enable Banking transaction pagination truncated by a validation error mid-fetch; kept partial results instead of failing the sync",
-        source: self.class.name,
-        provider_key: "enable_banking",
-        family: enable_banking_item.family,
-        metadata: {
-          enable_banking_item_id: enable_banking_item.id,
-          enable_banking_account_id: enable_banking_account.id,
-          uid: enable_banking_account.uid,
-          transaction_status: transaction_status,
-          pages_kept: pages_kept,
-          transactions_kept: transactions_kept,
-          error_type: error.error_type.to_s,
-          provider_error: sanitized_provider_error(error)
-        }
-      )
+    def provider_error_metadata(error)
+      {
+        error_type: error.error_type.to_s,
+        http_status: error.http_status,
+        provider_error: sanitized_provider_codes(error.response_data).presence
+      }.compact
     end
 
-    def capture_evidence_ingestion_error(enable_banking_account, source, error)
-      DebugLogEntry.capture(
-        category: "provider_sync_error",
-        level: "error",
-        message: "Enable Banking bank evidence ingestion rejected payload: #{error.message}",
-        source: self.class.name,
-        provider_key: "enable_banking",
-        family: enable_banking_item.family,
-        metadata: {
-          enable_banking_item_id: enable_banking_item.id,
-          enable_banking_account_id: enable_banking_account.id,
-          bank_evidence_source_id: source.id,
-          errors: error.respond_to?(:errors) ? error.errors.first(10) : []
-        }
-      )
-    end
+    def sanitized_provider_codes(response_data)
+      return {} unless response_data.is_a?(Hash)
 
-    def sanitized_error_message(error)
-      return error.message unless error.is_a?(Provider::EnableBanking::EnableBankingError)
-
-      provider_error = sanitized_provider_error(error)
-      provider_error[:message].presence ||
-        provider_error[:error].presence ||
-        provider_error[:error_type].presence ||
-        error.error_type.to_s
-    end
-
-    def sanitized_provider_error(error)
-      response_data = error.response_data
-      response_data = response_data.with_indifferent_access if response_data.respond_to?(:with_indifferent_access)
-
-      metadata = { error_type: error.error_type.to_s }
-      return metadata unless response_data.is_a?(Hash)
-
-      metadata[:code] = response_data[:code] if response_data[:code].present?
-      metadata[:error] = response_data[:error] if response_data[:error].present?
-      metadata[:message] = response_data[:message] if response_data[:message].present?
-
-      detail = response_data[:detail]
-      detail = detail.with_indifferent_access if detail.respond_to?(:with_indifferent_access)
-
-      if detail.is_a?(Hash)
-        metadata[:detail_message] = detail[:message] if detail[:message].present?
-        metadata[:detail_error_name] = detail[:error_name] if detail[:error_name].present?
+      data = response_data.with_indifferent_access
+      codes = { error: data[:error], code: data[:code] }
+      codes[:detail_error_name] = data[:detail][:error_name] if data[:detail].is_a?(Hash)
+      codes.select do |_, value|
+        value.is_a?(String) && value.length <= 80 && value.match?(/\A[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\z/)
       end
-
-      metadata
-    end
-
-    def promote_session_invalid(existing, new)
-      return new if existing.nil?
-      return new if new == I18n.t("enable_banking_items.errors.session_invalid")
-      existing
     end
 
     def fetch_and_ingest_evidence(enable_banking_account, source, balance_info: nil)
+      counts = { received_count: 0, inserted_count: 0, duplicate_count: 0, differing_count: 0, batches_created: 0 }
       start_date = determine_sync_start_date(source)
 
-      all_transactions = fetch_paginated_transactions(
+      all_transactions, complete = fetch_paginated_transactions(
         enable_banking_account,
         start_date: start_date,
         transaction_status: "BOOK",
         psu_headers: enable_banking_item.build_psu_headers
       )
+      counts[:fetched_count] = all_transactions.size
 
-      # Some banks return authorizations even for a BOOK request.
-      all_transactions = all_transactions.reject do |tx|
-        tx.with_indifferent_access[:status].to_s.upcase == "PDNG"
-      end
-
-      # Post-fetch safety filter: some ASPSPs ignore date_from or return extra transactions
-      all_transactions = filter_transactions_by_date(all_transactions, start_date)
-
-      # Translate to canonical BankEvidence::Item contract (preserving raw payload)
-      items = all_transactions.filter_map { |tx| BankEvidence::EnableBankingFormat.item(tx) }
-
-      if items.empty?
-        return {
-          success: true,
-          received_count: 0,
-          inserted_count: 0,
-          duplicate_count: 0,
-          differing_count: 0,
-          batches_created: 0
-        }
-      end
+      # Some banks return authorizations even for a BOOK request or ignore date_from.
+      booked = all_transactions.reject { |tx| tx.with_indifferent_access[:status].to_s.upcase == "PDNG" }
+      items = filter_transactions_by_date(booked, start_date).filter_map { |tx| BankEvidence::EnableBankingFormat.item(tx) }
 
       chunks = chunk_items_by_day(items)
       label = "Enable Banking (#{enable_banking_item.aspsp_name.presence || enable_banking_item.name})"
       origin = "enable_banking:#{enable_banking_item.id}"
 
-      received = 0
-      inserted = 0
-      duplicates = 0
-      differing = 0
-      batches = 0
-
       chunks.each_with_index do |chunk, idx|
         last_chunk = idx == chunks.length - 1
         dates = chunk.filter_map { |it| parse_reference_date(it["booked_on"]) }
-
         batch = source.ingest!(
           chunk,
           submitted_by: nil,
@@ -480,31 +411,20 @@ class EnableBankingItem::Importer
           balance_date: last_chunk ? balance_info&.dig(:date) : nil
         )
 
-        received += batch.received_count
-        inserted += batch.inserted_count
-        duplicates += batch.duplicate_count
-        differing += batch.differing_count
-        batches += 1
+        counts[:received_count] += batch.received_count
+        counts[:inserted_count] += batch.inserted_count
+        counts[:duplicate_count] += batch.duplicate_count
+        counts[:differing_count] += batch.differing_count
+        counts[:batches_created] += 1
       end
 
-      {
-        success: true,
-        received_count: received,
-        inserted_count: inserted,
-        duplicate_count: duplicates,
-        differing_count: differing,
-        batches_created: batches
-      }
-    rescue BankEvidence::Invalid => e
-      Rails.logger.error "EnableBankingItem::Importer - Bank evidence validation error for account #{enable_banking_account.uid}: #{e.message}"
-      capture_evidence_ingestion_error(enable_banking_account, source, e)
-      { success: false, received_count: 0, inserted_count: 0, duplicate_count: 0, differing_count: 0, batches_created: 0, error: e.message }
+      counts.merge(success: complete, error: ("Enable Banking transaction pagination was incomplete" unless complete))
     rescue Provider::EnableBanking::EnableBankingError => e
-      Rails.logger.error "EnableBankingItem::Importer - Error fetching transactions for account #{enable_banking_account.uid}: #{e.message}"
-      { success: false, received_count: 0, inserted_count: 0, duplicate_count: 0, differing_count: 0, batches_created: 0, error: handle_sync_error(e) }
+      counts.merge(success: false, error: handle_sync_error(e), **provider_error_metadata(e))
     rescue => e
-      Rails.logger.error "EnableBankingItem::Importer - Unexpected error fetching transactions for account #{enable_banking_account.uid}: #{e.class} - #{e.message}"
-      { success: false, received_count: 0, inserted_count: 0, duplicate_count: 0, differing_count: 0, batches_created: 0, error: handle_sync_error(e) }
+      capture_sync_issue("Enable Banking bank evidence ingestion failed", :ingestion,
+        account: enable_banking_account, error: e, bank_evidence_source_id: source&.id, **counts)
+      counts.merge(success: false, error: handle_sync_error(e))
     end
 
     # Splits items into batches of at most BankEvidence::Ingestion::MAX_ITEMS
@@ -531,22 +451,12 @@ class EnableBankingItem::Importer
       chunks
     end
 
-    class PaginationTruncatedError < StandardError; end
-
     def fetch_paginated_transactions(enable_banking_account, start_date:, transaction_status:, psu_headers: {})
       all_transactions = []
       continuation_key = nil
-      previous_continuation_key = nil
-      page_count = 0
+      pages_read = 0
 
       loop do
-        page_count += 1
-
-        if page_count > MAX_PAGINATION_PAGES
-          msg = "EnableBankingItem::Importer - Pagination limit exceeded for account #{enable_banking_account.uid} (status=#{transaction_status}). Stopped after #{MAX_PAGINATION_PAGES} pages."
-          raise PaginationTruncatedError, msg
-        end
-
         begin
           transactions_data = enable_banking_provider.get_account_transactions(
             account_id: enable_banking_account.api_account_id,
@@ -556,36 +466,29 @@ class EnableBankingItem::Importer
             psu_headers: psu_headers
           )
         rescue Provider::EnableBanking::EnableBankingError => e
-          raise if ![ :validation_error, :bad_request ].include?(e.error_type) || page_count == 1 || e.wrong_transactions_period?
-          Rails.logger.error "EnableBankingItem::Importer - Validation error mid-pagination for account #{enable_banking_account.uid} (status=#{transaction_status}), keeping #{all_transactions.count} transaction(s) from #{page_count - 1} page(s). #{e.message}"
-          capture_pagination_truncation_debug_log(
-            enable_banking_account,
-            transaction_status: transaction_status,
-            pages_kept: page_count - 1,
-            transactions_kept: all_transactions.count,
-            error: e
-          )
-          break
+          keep_pages = pages_read.positive? && [ :validation_error, :bad_request ].include?(e.error_type) && !e.wrong_transactions_period?
+          capture_sync_issue("Enable Banking transaction request failed", :transactions, account: enable_banking_account,
+            error: e, page: pages_read + 1, pages_kept: keep_pages ? pages_read : 0,
+            transactions_kept: keep_pages ? all_transactions.size : 0, transactions_fetched: all_transactions.size)
+          raise unless keep_pages
+
+          return [ all_transactions, false ]
         end
 
-        transactions = transactions_data[:transactions] || []
-        all_transactions.concat(transactions)
+        all_transactions.concat(transactions_data[:transactions] || [])
+        pages_read += 1
+        next_key = transactions_data[:continuation_key]
+        return [ all_transactions, true ] if next_key.blank?
 
-        previous_continuation_key = continuation_key
-        continuation_key = transactions_data[:continuation_key]
-
-        if continuation_key.present? && continuation_key == previous_continuation_key
-          msg = "EnableBankingItem::Importer - Repeated continuation_key detected for account #{enable_banking_account.uid} (status=#{transaction_status}). Breaking after #{page_count} pages."
-          raise PaginationTruncatedError, msg
+        if next_key == continuation_key || pages_read >= MAX_PAGINATION_PAGES
+          reason = next_key == continuation_key ? "repeated_continuation_key" : "page_limit"
+          capture_sync_issue("Enable Banking transaction pagination stopped early", :transactions, account: enable_banking_account,
+            reason: reason, pages_kept: pages_read, transactions_kept: all_transactions.size)
+          return [ all_transactions, false ]
         end
 
-        break if continuation_key.blank?
+        continuation_key = next_key
       end
-
-      all_transactions
-    rescue PaginationTruncatedError => e
-      Rails.logger.warn(e.message)
-      all_transactions
     end
 
     def filter_transactions_by_date(transactions, start_date)

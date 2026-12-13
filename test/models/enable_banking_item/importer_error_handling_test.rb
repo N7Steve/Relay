@@ -19,68 +19,70 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
     @importer = EnableBankingItem::Importer.new(@enable_banking_item, enable_banking_provider: @mock_provider)
   end
 
-  # Session-level auth failures (the top-level GET /sessions call) mean the consent
-  # is genuinely dead and the user must re-authorize.
-  test "handle_sync_error with session_level flips requires_update on unauthorized" do
-    error = Provider::EnableBanking::EnableBankingError.new("Unauthorized", :unauthorized)
-    message = @importer.send(:handle_sync_error, error, session_level: true)
+  test "session lookup with a documented consent error marks the connection for reauthorization" do
+    error = Provider::EnableBanking::EnableBankingError.new(
+      "Resource not found", :not_found, response_data: { error: "SESSION_DOES_NOT_EXIST" }, http_status: 404
+    )
+    @mock_provider.expects(:get_session).raises(error)
 
-    assert_equal I18n.t("enable_banking_items.errors.session_invalid"), message
+    result = @importer.import
+
+    assert_not result[:success]
+    assert_equal I18n.t("enable_banking_items.errors.session_invalid"), result[:error]
     assert @enable_banking_item.reload.requires_update?
+    assert @enable_banking_item.session_valid?
+    log = DebugLogEntry.with_provider_key("enable_banking").recent.first
+    assert_equal "session", log.metadata["operation"]
+    assert_equal 404, log.metadata["http_status"]
+    assert_equal "SESSION_DOES_NOT_EXIST", log.metadata.dig("provider_error", "error")
   end
 
-  test "handle_sync_error with session_level flips requires_update on not_found" do
-    error = Provider::EnableBanking::EnableBankingError.new("Not Found", :not_found)
-    message = @importer.send(:handle_sync_error, error, session_level: true)
+  test "session lookup with an application authentication error does not invalidate consent" do
+    error = Provider::EnableBanking::EnableBankingError.new(
+      "Unauthorized", :unauthorized, response_data: { error: "UNAUTHORIZED_ACCESS" }, http_status: 401
+    )
+    @mock_provider.expects(:get_session).raises(error)
 
-    assert_equal I18n.t("enable_banking_items.errors.session_invalid"), message
-    assert @enable_banking_item.reload.requires_update?
+    result = @importer.import
+
+    assert_not result[:success]
+    assert_equal I18n.t("enable_banking_items.errors.api_error"), result[:error]
+    assert @enable_banking_item.reload.good?
   end
 
-  # Per-account auth failures (a stale account UID, a transient hiccup on one
-  # account) must NOT kill the whole connection — that is what made every sync
-  # report "session expired". They surface as ordinary api errors and retry.
-  test "handle_sync_error per-account unauthorized does not flip requires_update" do
-    error = Provider::EnableBanking::EnableBankingError.new("Unauthorized", :unauthorized)
-    message = @importer.send(:handle_sync_error, error)
+  test "a provider rejection for an old session leaves new consent intact" do
+    error = Provider::EnableBanking::EnableBankingError.new(
+      "Unauthorized", :unauthorized, response_data: { error: "EXPIRED_SESSION" }, http_status: 401
+    )
+    @mock_provider.expects(:get_session).with(session_id: "test_session").raises(error)
+    EnableBankingItem.find(@enable_banking_item.id).update!(session_id: "new-session")
 
-    assert_equal I18n.t("enable_banking_items.errors.api_error"), message
-    assert_not @enable_banking_item.reload.requires_update?
+    result = @importer.import
+
+    assert_not result[:success]
+    assert_equal "Enable Banking session changed during sync", result[:error]
+    assert @enable_banking_item.reload.good?
+    assert_equal "new-session", @enable_banking_item.session_id
   end
 
-  test "handle_sync_error per-account not_found does not flip requires_update" do
-    error = Provider::EnableBanking::EnableBankingError.new("Not Found", :not_found)
-    message = @importer.send(:handle_sync_error, error)
-
-    assert_equal I18n.t("enable_banking_items.errors.api_error"), message
-    assert_not @enable_banking_item.reload.requires_update?
-  end
-
-  test "handle_sync_error handles other EnableBankingError as api_error" do
-    error = Provider::EnableBanking::EnableBankingError.new("Some API error", :internal_server_error)
-    message = @importer.send(:handle_sync_error, error)
-
-    assert_equal I18n.t("enable_banking_items.errors.api_error"), message
-    assert_not @enable_banking_item.reload.requires_update?
-  end
-
-  test "fetch_session_data updates status to requires_update on unauthorized error" do
-    def @mock_provider.get_session(**args)
-      raise Provider::EnableBanking::EnableBankingError.new("Unauthorized", :unauthorized)
-    end
-
-    @importer.send(:fetch_session_data)
-
-    assert @enable_banking_item.reload.requires_update?
-  end
-
-  test "fetch_session_data reconciles session_expires_at from API access.valid_until" do
+  test "import reconciles session_expires_at from API access.valid_until" do
     new_expiry = 45.days.from_now.change(usec: 0)
     @mock_provider.stubs(:get_session).returns({ access: { valid_until: new_expiry.iso8601 } })
 
-    @importer.send(:fetch_session_data)
+    @importer.import
 
     assert_equal new_expiry.to_i, @enable_banking_item.reload.session_expires_at.to_i
+  end
+
+  test "an expiry returned for a replaced session is not applied to new consent" do
+    new_expiry = 60.days.from_now.change(usec: 0)
+    @mock_provider.expects(:get_session).with(session_id: "test_session").returns(access: { valid_until: 1.day.ago.iso8601 })
+    EnableBankingItem.find(@enable_banking_item.id).update!(session_id: "new-session", session_expires_at: new_expiry)
+
+    result = @importer.import
+
+    assert_not result[:success]
+    assert_equal new_expiry, @enable_banking_item.reload.session_expires_at
   end
 
   test "fetch_and_ingest_evidence does not flip whole connection on per-account unauthorized error" do
@@ -96,12 +98,8 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
   end
 
 
-  # Regression for #392: Trade Republic (via Enable Banking) issues a continuation_key
-  # on page 1 that its own API then rejects on page 2 as mismatched with
-  # transaction_status (422 WRONG_REQUEST_PARAMETERS). Failing outright would discard
-  # the page already fetched, so once at least one page has succeeded, a validation
-  # error mid-pagination must be treated as "pagination exhausted" and keep the partial
-  # result instead of raising.
+  # Trade Republic can reject its own continuation key. Keep pages already
+  # fetched while reporting that the result is incomplete.
   test "fetch_paginated_transactions keeps partial results when a validation error interrupts a later page" do
     enable_banking_account = EnableBankingAccount.new(uid: "test_uid")
     page1_tx = { transaction_id: "tx1" }
@@ -121,7 +119,7 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
         transaction_status: "BOOK"
       )
 
-      assert_equal [ page1_tx ], result
+      assert_equal [ [ page1_tx ], false ], result
     end
 
     debug_log = DebugLogEntry.last
@@ -132,14 +130,6 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
     assert_equal 1, debug_log.metadata["transactions_kept"]
   end
 
-  # Regression for we-promise/sure#2828 review feedback (jjmata): the PDNG-unsupported
-  # rescue in fetch_and_store_transactions already tolerates both :validation_error and
-  # :bad_request, but fetch_paginated_transactions is the shared method behind both the
-  # BOOK and PDNG fetches — without this, a :bad_request mid-PDNG-pagination would raise
-  # here, propagate past the PDNG-unsupported rescue's partial-keep logic, and discard
-  # the already-fetched PDNG page 1 entirely instead of keeping it like the BOOK path
-  # does. Trade Republic only 400s on PDNG page 1 today, so this is currently latent,
-  # but the two error types must stay symmetric for ASPSPs that don't.
   test "fetch_paginated_transactions keeps partial results when a bad_request interrupts a later PDNG page" do
     enable_banking_account = EnableBankingAccount.new(uid: "test_uid")
     page1_tx = { transaction_id: "tx1" }
@@ -159,7 +149,7 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
       transaction_status: "PDNG"
     )
 
-    assert_equal [ page1_tx ], result
+    assert_equal [ [ page1_tx ], false ], result
   end
 
   # A validation error on the very first page has no prior page to fall back on, so it
