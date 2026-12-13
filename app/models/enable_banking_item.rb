@@ -183,6 +183,7 @@ class EnableBankingItem < ApplicationRecord
   def mark_session_for_update!(expected_session_id, local_expiry: false)
     with_lock do
       next false if session_id != expected_session_id || (local_expiry && session_valid?)
+      next true if local_expiry && requires_update?
 
       requires_update? ? touch : update!(status: :requires_update)
     end
