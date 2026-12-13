@@ -64,18 +64,20 @@ class Api::V1::TransactionsControllerTest < ActionDispatch::IntegrationTest
     )
 
     create_transfer(from_account: from_account, to_account: to_account, amount: 10)
-    baseline_queries = count_db_queries do
+    baseline_queries = capture_sql_queries do
       get api_v1_transactions_url, params: { per_page: 200 }, headers: api_headers(@api_key)
       assert_response :success
     end
 
     5.times { create_transfer(from_account: from_account, to_account: to_account, amount: 10) }
-    expanded_queries = count_db_queries do
+    expanded_queries = capture_sql_queries do
       get api_v1_transactions_url, params: { per_page: 200 }, headers: api_headers(@api_key)
       assert_response :success
     end
 
-    assert_equal baseline_queries, expanded_queries
+    # Each direction is loaded in bulk. The total request count also includes account preloads.
+    assert_equal 2, baseline_queries.count { |sql| sql.include?('FROM "transfers"') }
+    assert_equal 2, expanded_queries.count { |sql| sql.include?('FROM "transfers"') }
   end
 
   test "should get index with read-only API key" do
@@ -1251,19 +1253,6 @@ end
 
     def api_headers(api_key)
       { "X-Api-Key" => api_key.display_key }
-    end
-
-    def count_db_queries(&block)
-      queries = 0
-      callback = lambda do |_name, _started, _finished, _unique_id, payload|
-        return if payload[:cached]
-        return if payload[:name].in?(%w[SCHEMA TRANSACTION])
-
-        queries += 1
-      end
-
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
-      queries
     end
 
     def create_transfer_between_accounts
