@@ -2,6 +2,8 @@
 es:
   enable_banking_items:
     errors:
+      account_iban_already_linked: Esta cuenta bancaria ya alimenta otra fuente de evidencia de la familia.
+      account_iban_mismatch: El IBAN de la cuenta bancaria difiere del que ya figura en esta fuente de evidencia.
       account_not_in_consent: La autorización actual no incluye esta cuenta bancaria. Comprueba qué cuentas compartiste con Enable Banking.
       api_error: Se produjo un error de comunicación con el banco.
       network_unreachable: El servicio bancario no está disponible temporalmente. Inténtalo de nuevo más tarde.

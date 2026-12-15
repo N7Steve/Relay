@@ -82,11 +82,16 @@ class EnableBankingItem::Importer
 
     linked_accounts.each do |enable_banking_account|
       source = enable_banking_account.bank_evidence_source
-      if authorized_uids && !authorized_uids.include?(enable_banking_account.api_account_id)
+      account_error = if source.enable_banking_iban_mismatch?
+        "account_iban_mismatch"
+      elsif authorized_uids && !authorized_uids.include?(enable_banking_account.api_account_id)
+        "account_not_in_consent"
+      end
+      if account_error
         transactions_failed += 1
-        @sync_error ||= I18n.t("enable_banking_items.errors.account_not_in_consent")
-        capture_sync_issue("Enable Banking account is missing from the current consent", :account,
-          account: enable_banking_account, reason: "account_not_in_consent")
+        @sync_error ||= I18n.t("enable_banking_items.errors.#{account_error}")
+        capture_sync_issue("Enable Banking account cannot feed this evidence source", :account,
+          account: enable_banking_account, reason: account_error)
         account_results << { enable_banking_account_id: enable_banking_account.id, source_id: source.id, outcome: "failed", balance_available: false }
         next
       end
@@ -229,12 +234,8 @@ class EnableBankingItem::Importer
         account_data_list = session_data[:accounts_data] || Array(session_data[:accounts]).grep(Hash)
         accounts_updated = 0
         accounts_failed = 0
-        account_data_list.each do |data|
-          account_data = data.with_indifferent_access
-          next if account_data[:uid].blank?
-
-          account = enable_banking_item.find_session_account(account_data)
-          next unless account
+        enable_banking_item.match_session_accounts(account_data_list).each do |account_data, account|
+          next unless account && account_data[:uid].present?
 
           if full_snapshots && account.linked_to_evidence?
             account.upsert_enable_banking_snapshot!(account_data)

@@ -35,7 +35,7 @@ class EnableBankingAccount < ApplicationRecord
   def attach_to_account!(target_account, owner: nil)
     raise ArgumentError, "Account must belong to the same family" unless target_account.family_id == enable_banking_item.family_id
 
-    transaction do
+    enable_banking_item.family.with_lock do
       lock!
       existing_for_eba = bank_evidence_source
       if existing_for_eba

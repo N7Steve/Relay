@@ -23,6 +23,8 @@ class BankEvidence::Source < ApplicationRecord
   validate :account_belongs_to_family, if: :account_id_changed?
   validate :owner_belongs_to_family, if: :owner_id_changed?
   validate :enable_banking_account_belongs_to_family, if: :enable_banking_account_id_changed?
+  validate :enable_banking_iban_matches, if: :enable_banking_account_id_changed?
+  validate :enable_banking_iban_is_linked_once, if: :enable_banking_account_id_changed?
 
   scope :active, -> { where(archived: false) }
   scope :alphabetically, -> { order(Arel.sql("LOWER(name)"), :id) }
@@ -42,6 +44,12 @@ class BankEvidence::Source < ApplicationRecord
     enable_banking_account_id.present?
   end
 
+  def enable_banking_iban_mismatch?
+    source_iban = normalize_iban(account_identifier)
+    provider_iban = normalize_iban(enable_banking_account&.iban)
+    source_iban.present? && provider_iban.present? && source_iban != provider_iban
+  end
+
   def latest_balance_observation
     batch_amount, batch_date = batches.where.not(balance_amount: nil)
       .order(Arel.sql("balance_date DESC NULLS LAST"), created_at: :desc, id: :desc).pick(:balance_amount, :balance_date)
@@ -54,7 +62,8 @@ class BankEvidence::Source < ApplicationRecord
     end
 
     provider = enable_banking_account
-    if provider&.current_balance && [ provider.current_balance, provider.currency ] != observation&.values_at(:amount, :currency)
+    if provider&.current_balance && !enable_banking_iban_mismatch? &&
+        [ provider.current_balance, provider.currency ] != observation&.values_at(:amount, :currency)
       return { amount: provider.current_balance, date: nil, currency: provider.currency, origin: "provider" }
     end
 
@@ -68,6 +77,28 @@ class BankEvidence::Source < ApplicationRecord
   end
 
   private
+    def normalize_iban(value)
+      iban = value.to_s.gsub(/[[:space:]]/, "").upcase
+      iban if iban.match?(/\A[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}\z/)
+    end
+
+    def enable_banking_iban_matches
+      if enable_banking_iban_mismatch?
+        errors.add(:enable_banking_account, I18n.t("enable_banking_items.errors.account_iban_mismatch"))
+      end
+    end
+
+    def enable_banking_iban_is_linked_once
+      provider_iban = normalize_iban(enable_banking_account&.iban)
+      return if provider_iban.blank? || family.blank?
+
+      other_ibans = family.bank_evidence_sources.where.not(id: id).joins(:enable_banking_account)
+        .where(enable_banking_accounts: { currency: enable_banking_account.currency }).pluck("enable_banking_accounts.iban")
+      if other_ibans.any? { |iban| normalize_iban(iban) == provider_iban }
+        errors.add(:enable_banking_account, I18n.t("enable_banking_items.errors.account_iban_already_linked"))
+      end
+    end
+
     def currency_is_known
       errors.add(:currency, :invalid) unless BankEvidence.known_currency?(currency)
     end

@@ -177,4 +177,21 @@ class EnableBankingAccountTest < ActiveSupport::TestCase
     assert_equal source.id, reattached.id
     assert_equal 1, reattached.records.count
   end
+
+  test "a shared bank account feeds a single evidence source across connections" do
+    @account.update!(iban: "ES1201820001000000000001")
+    joint = @family.accounts.create!(name: "Joint mortgage", balance: 500, currency: "EUR", accountable: Depository.new)
+    personal = @family.accounts.create!(name: "Personal", balance: 50, currency: "EUR", accountable: Depository.new)
+    source = @account.attach_to_account!(joint)
+    second_consent = @family.enable_banking_items.create!(name: "Second consent", country_code: "ES", application_id: "app_id", client_certificate: "cert")
+    same_bank_account = second_consent.enable_banking_accounts.create!(
+      uid: "joint", name: "Joint", iban: "ES12 0182 0001 0000 0000 0001", currency: "EUR"
+    )
+
+    error = assert_raises(ActiveRecord::RecordInvalid) { same_bank_account.attach_to_account!(personal) }
+
+    assert_includes error.record.errors[:enable_banking_account], I18n.t("enable_banking_items.errors.account_iban_already_linked")
+    assert_equal source, @account.reload.bank_evidence_source
+    assert_nil same_bank_account.reload.bank_evidence_source
+  end
 end

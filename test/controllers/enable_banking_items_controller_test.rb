@@ -176,4 +176,21 @@ class EnableBankingItemsControllerTest < ActionDispatch::IntegrationTest
     assert_equal payroll_id, payroll_source.reload.enable_banking_account.api_account_id
     assert_equal mortgage_id, mortgage_source.reload.enable_banking_account.api_account_id
   end
+
+  test "callback adds separate accounts when a new consent returns a shared alternative hash" do
+    Provider::EnableBanking.any_instance.stubs(:create_session).returns(
+      session_id: "new-consent",
+      accounts: [
+        { uid: "11111111-1111-1111-1111-111111111111", identification_hash: "joint-hash", identification_hashes: [ "shared-hash" ] },
+        { uid: "22222222-2222-2222-2222-222222222222", identification_hash: "personal-hash", identification_hashes: [ "shared-hash" ] }
+      ]
+    )
+
+    assert_difference "EnableBankingAccount.count", 2 do
+      get callback_enable_banking_items_url, params: { code: "auth-code", state: @item.id }
+    end
+
+    assert_redirected_to "/settings?section=bank_evidence&bank_item=#{@item.id}&bank_authorized=1"
+    assert_equal %w[joint-hash personal-hash], @item.enable_banking_accounts.order(:uid).pluck(:uid)
+  end
 end

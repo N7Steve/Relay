@@ -180,14 +180,37 @@ class EnableBankingItem < ApplicationRecord
     result
   end
 
-  def find_session_account(account_data)
+  def match_session_accounts(accounts_data)
+    snapshots = accounts_data.map(&:with_indifferent_access)
+    primary_hashes = snapshots.filter_map { |data| data[:identification_hash].presence }
+    shared_hashes = snapshots.flat_map do |data|
+      [ data[:identification_hash], *data[:identification_hashes] ].compact_blank.uniq
+    end.tally.select { |_, count| count > 1 }.keys
+
+    matches = snapshots.map do |data|
+      [ data, find_session_account(data, shared_hashes: shared_hashes, primary_hashes: primary_hashes) ]
+    end
+    matched_ids = matches.filter_map { |_, account| account&.id }
+    if matched_ids.uniq.size != matched_ids.size
+      raise ArgumentError, "Enable Banking returned ambiguous account identification hashes"
+    end
+
+    matches
+  end
+
+  def find_session_account(account_data, shared_hashes: [], primary_hashes: [])
     primary_hash = account_data[:identification_hash].presence
-    hashes = [ primary_hash, *account_data[:identification_hashes] ].compact_blank.uniq
+    alternative_hashes = Array(account_data[:identification_hashes]) - shared_hashes
+    hashes = [ primary_hash, *alternative_hashes ].compact_blank.uniq
     return enable_banking_accounts.find_by(uid: account_data[:uid]) if hashes.empty?
 
     matches = enable_banking_accounts.where(uid: hashes).or(
       enable_banking_accounts.where("identification_hashes ?| ARRAY[:hashes]", hashes: hashes)
     ).includes(:bank_evidence_source).to_a
+    matches.reject! do |account|
+      stored_primary = account.raw_payload&.dig("identification_hash")
+      stored_primary != primary_hash && primary_hashes.include?(stored_primary)
+    end
     return matches.first unless matches.many?
 
     primary_matches = matches.select do |account|
@@ -429,14 +452,23 @@ class EnableBankingItem < ApplicationRecord
     def import_accounts_from_session(accounts_data)
       return if accounts_data.blank?
 
-      accounts_data.each do |account_data|
-        # Use identification_hash as the stable identifier across sessions
+      matches = match_session_accounts(accounts_data)
+      primary_hashes = matches.filter_map { |data, _| data[:identification_hash].presence }
+      matches.each do |data, account|
+        primary_hash = data[:identification_hash]
+        # A previous sync could have stored this account under a different
+        # account's primary hash after matching a shared alternative.
+        if account && primary_hash.present? && account.uid != primary_hash && primary_hashes.include?(account.uid)
+          account.update!(uid: primary_hash)
+        end
+      end
+
+      matches.each do |account_data, enable_banking_account|
         uid = account_data[:identification_hash] || account_data[:uid]
         next unless uid.present?
 
-        enable_banking_account = find_session_account(account_data) || enable_banking_accounts.build(uid: uid)
+        enable_banking_account ||= enable_banking_accounts.build(uid: uid)
         enable_banking_account.upsert_enable_banking_snapshot!(account_data)
-        enable_banking_account.save!
       end
     end
 end

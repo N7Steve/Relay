@@ -92,6 +92,20 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     assert_equal renewed_id, @eb_account.reload.api_account_id
   end
 
+  test "skips bank downloads to a source with a different IBAN" do
+    @eb_account.update!(iban: "ES1201820001000000000002")
+    @mock_provider.expects(:get_session).returns(status: "AUTHORIZED", accounts: [ @eb_account.api_account_id ])
+    @mock_provider.expects(:get_account_balances).never
+    @mock_provider.expects(:get_account_transactions).never
+
+    result = EnableBankingItem::Importer.new(@item, enable_banking_provider: @mock_provider).import
+
+    assert_not result[:success]
+    assert_not result[:authorization_required]
+    assert_equal I18n.t("enable_banking_items.errors.account_iban_mismatch"), result[:error]
+    assert_empty @source.records
+  end
+
   test "a transaction 401 leaves saved evidence intact and reports the partial sync even when reconnect was already set" do
     @item.update!(status: :requires_update)
     @eb_account.update!(identification_hashes: [ "shared-hash" ])

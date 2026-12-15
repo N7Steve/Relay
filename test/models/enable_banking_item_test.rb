@@ -72,7 +72,34 @@ class EnableBankingItemTest < ActiveSupport::TestCase
     @item.family.bank_evidence_sources.create!(name: "Payroll", currency: "EUR", enable_banking_account: linked)
     unlinked = @item.enable_banking_accounts.create!(uid: "mortgage-hash", name: "Mortgage", currency: "EUR")
 
-    assert_equal unlinked, @item.find_session_account(identification_hash: "mortgage-hash", identification_hashes: [ "shared-hash" ])
+    assert_equal unlinked, @item.find_session_account({ identification_hash: "mortgage-hash", identification_hashes: [ "shared-hash" ] })
+  end
+
+  test "renewal recovers a row saved under the other account's primary hash" do
+    @item.save!
+    personal = @item.enable_banking_accounts.create!(
+      uid: "joint-hash", name: "Personal", currency: "EUR", identification_hashes: %w[shared-hash personal-hash],
+      raw_payload: { identification_hash: "personal-hash" }
+    )
+    source = @item.family.bank_evidence_sources.create!(name: "Personal", currency: "EUR", enable_banking_account: personal)
+    provider = mock
+    @item.stubs(:enable_banking_provider).returns(provider)
+    provider.expects(:create_session).returns(
+      session_id: "renewed-consent",
+      accounts: [
+        { uid: "11111111-1111-1111-1111-111111111111", identification_hash: "joint-hash", identification_hashes: [ "shared-hash" ] },
+        { uid: "22222222-2222-2222-2222-222222222222", identification_hash: "personal-hash", identification_hashes: [ "shared-hash" ] }
+      ]
+    )
+
+    assert_difference "EnableBankingAccount.count", 1 do
+      @item.complete_authorization(code: "callback-code")
+    end
+
+    assert_equal personal.id, source.reload.enable_banking_account_id
+    assert_equal "personal-hash", personal.reload.uid
+    assert_equal "22222222-2222-2222-2222-222222222222", personal.api_account_id
+    assert_not @item.enable_banking_accounts.find_by!(uid: "joint-hash").linked_to_evidence?
   end
 
   test "select_auth_method prefers REDIRECT over DECOUPLED and EMBEDDED" do
