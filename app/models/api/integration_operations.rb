@@ -2,7 +2,7 @@
 
 module Api::IntegrationOperations
   def list_bank_connections(args)
-    paginate(family.enable_banking_items.ordered, args) { |row| bank_json(row) }
+    paginate(family.enable_banking_items.ordered.includes(:enable_banking_accounts), args) { |row| bank_json(row) }
   end
 
   def get_bank_connection(args)
@@ -12,6 +12,7 @@ module Api::IntegrationOperations
   def list_bank_accounts(args)
     paginate(integration_bank(args).enable_banking_accounts.includes(bank_evidence_source: :account).order(:id), args) do |row|
       source = row.bank_evidence_source
+      shared_source = source ? nil : shared_bank_evidence_source(row)
       {
         id: row.id,
         name: row.name,
@@ -23,7 +24,8 @@ module Api::IntegrationOperations
         source_id: source&.id,
         source_name: source&.name,
         account_id: source&.account_id,
-        account_name: source&.account&.name
+        account_name: source&.account&.name,
+        shared_source: shared_source && shared_bank_evidence_json(shared_source)
       }
     end
   end
@@ -172,6 +174,7 @@ module Api::IntegrationOperations
         "session_expired" => row.session_expired?,
         "needs_authorization" => row.needs_authorization?,
         "linked_account_count" => row.linked_accounts_count,
+        "shared_account_count" => row.enable_banking_accounts.count { |account| shared_bank_evidence_source(account) },
         "total_accounts_count" => row.total_accounts_count,
         "last_synced_at" => row.last_synced_at&.iso8601,
         "syncing" => row.syncing?,
@@ -185,6 +188,35 @@ module Api::IntegrationOperations
           "stats" => latest.sync_stats
         } : nil
       )
+    end
+
+    def shared_bank_evidence_source(account)
+      identity = account.evidence_identity
+      return unless identity
+
+      source = bank_evidence_by_identity[identity]
+      source if source && source.enable_banking_account.enable_banking_item_id != account.enable_banking_item_id
+    end
+
+    def bank_evidence_by_identity
+      @bank_evidence_by_identity ||= readable_bank_evidence_sources
+        .where.not(enable_banking_account_id: nil)
+        .includes(:account, enable_banking_account: :enable_banking_item)
+        .filter_map do |source|
+          identity = source.enable_banking_account.evidence_identity
+          [ identity, source ] if identity && !source.enable_banking_iban_mismatch?
+        end
+        .group_by(&:first)
+        .filter_map { |identity, matches| [ identity, matches.first.last ] if matches.one? }
+        .to_h
+    end
+
+    def shared_bank_evidence_json(source)
+      connection = source.enable_banking_item
+      { id: source.id, name: source.name, account_name: source.account&.name,
+        bank_account_name: source.enable_banking_account.name,
+        bank_item_id: connection.id, connection_name: connection.name.presence || connection.institution_display_name,
+        archived: source.archived }
     end
 
     def delegated_sync(record, type)

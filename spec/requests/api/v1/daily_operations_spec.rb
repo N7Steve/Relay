@@ -12,6 +12,14 @@ RSpec.describe 'API V1 Daily Operations', type: :request do
   let(:'X-Api-Key') { api_key.plain_key }
   let(:payload) { { arguments: {} } }
 
+  result_schemas = {
+    'get_bank_evidence_source' => 'BankEvidenceSourceDetail',
+    'get_bank_connection' => 'BankConnectionOverview',
+    'update_bank_connection' => 'BankConnectionOverview',
+    'list_bank_connections' => 'BankConnectionList',
+    'list_bank_accounts' => 'BankConnectionAccountList'
+  }
+
   Mcp::Catalog.all.each_value do |tool|
     path "/api/v1/actions/#{tool[:name]}" do
       post tool[:description] do
@@ -25,7 +33,7 @@ RSpec.describe 'API V1 Daily Operations', type: :request do
           properties: { arguments: { '$ref' => "#/components/schemas/DailyInput#{tool[:name].camelize}" } }
         }
         response '200', 'operation result' do
-          result_schema = tool[:name] == 'get_bank_evidence_source' ? 'BankEvidenceSourceDetail' : 'DailyOperationResult'
+          result_schema = result_schemas.fetch(tool[:name], 'DailyOperationResult')
           schema '$ref' => "#/components/schemas/#{result_schema}"
           run_test!
         end

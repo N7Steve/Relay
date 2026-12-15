@@ -29,6 +29,16 @@ class EnableBankingAccount < ApplicationRecord
     bank_evidence_source.present?
   end
 
+  def self.normalize_iban(value)
+    iban = value.to_s.gsub(/[[:space:]]/, "").upcase
+    iban if iban.match?(/\A[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}\z/)
+  end
+
+  def evidence_identity
+    normalized_iban = self.class.normalize_iban(iban)
+    [ normalized_iban, currency ] if normalized_iban
+  end
+
   # Associates this Enable Banking account as the reference evidence source for
   # an existing Relay account. Never creates a Relay account or touches its
   # ledger (entries, balances, valuations, or AccountProvider links).
@@ -59,7 +69,7 @@ class EnableBankingAccount < ApplicationRecord
           account: target_account,
           owner: owner || target_account.owner,
           enable_banking_account: self,
-          name: name.presence || target_account.name,
+          name: target_account.name.to_s.truncate(120, omission: ""),
           institution_name: enable_banking_item.aspsp_name.presence || institution_metadata&.dig("name") || target_account.institution_name,
           account_identifier: iban.presence,
           currency: currency.presence || target_account.currency || enable_banking_item.family.currency

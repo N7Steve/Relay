@@ -106,7 +106,7 @@ describe('BankEvidencePage', () => {
     await settle(fixture);
 
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.querySelector('h1')?.textContent).toContain('Cuenta nómina');
+    expect(element.querySelector('h1')?.textContent).toContain('BBVA nómina');
     expect(element.textContent).toContain('Cuenta nómina');
     expect(element.querySelector('.overview-balance')?.textContent).toContain('1197,60');
     expect(element.textContent).toContain('Últimos movimientos del banco');

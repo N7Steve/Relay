@@ -1,8 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, type ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api';
-import { BankEvidenceApi, type EvidenceSource, bankEvidenceRenewalRequired } from '../../core/bank-evidence';
+import { BankEvidenceApi, type EvidenceSource, bankEvidenceRenewalRequired, evidenceSourceTitle } from '../../core/bank-evidence';
 import { Icon } from '../../shared/icon';
 import {
   type BankAccount,
@@ -10,6 +10,7 @@ import {
   type EnableBankingAspsp,
   type ManagedAccount,
   SettingsAdminApi,
+  bankAccountTitle,
 } from './admin-api';
 import { ConfirmDialog } from './confirm-dialog';
 import { Feedback, SECTION_STYLES, formatDateTime, formatDay } from './shared';
@@ -44,6 +45,14 @@ const EXPIRY_WARN_DAYS = 14;
         border-top: 1px solid var(--border-primary); }
       .eb-account:first-of-type { border-top: 0; }
       .eb-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+      .eb-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+      .eb-identifier { font-family: var(--font-mono); overflow-wrap: anywhere; }
+      .eb-rename { width: min(440px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 16px;
+        color: var(--text-primary); background: var(--color-container); box-shadow: var(--shadow-xl); }
+      .eb-rename::backdrop { background: var(--bg-overlay); }
+      .eb-rename form { display: grid; gap: 14px; padding: 20px; }
+      .eb-rename h2 { font-size: 16px; font-weight: var(--font-weight-medium); }
+      .eb-rename .eb-actions { justify-content: flex-end; }
       .aspsp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; max-height: 260px; overflow: auto;
         padding: 4px 2px; }
       .aspsp-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 10px;
@@ -58,7 +67,9 @@ const EXPIRY_WARN_DAYS = 14;
       .eb-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
       textarea.form-field__input { font-family: var(--font-mono); font-size: 12px; min-height: 96px; resize: vertical; }
       @media (max-width: 720px) {
-        .eb-row, .eb-account, .eb-grid { grid-template-columns: minmax(0, 1fr); }
+        .eb-row, .eb-account { grid-template-columns: auto minmax(0, 1fr); }
+        .eb-row > .set-control, .eb-account > .eb-actions { grid-column: 2; justify-content: flex-start; }
+        .eb-grid { grid-template-columns: minmax(0, 1fr); }
         .eb-detail { margin-left: 16px; }
       }
     `,
@@ -183,7 +194,9 @@ const EXPIRY_WARN_DAYS = 14;
                   <strong>{{ conn.name || conn.aspsp_name || 'Conexión Enable Banking' }}</strong>
                   <small>
                     {{ conn.aspsp_name || 'Sin banco seleccionado' }}{{ conn.country_code ? ' · ' + conn.country_code : '' }}
-                    · {{ conn.linked_account_count }}/{{ conn.total_accounts_count ?? conn.linked_account_count }} asociadas
+                    · {{ conn.linked_account_count }} {{ conn.linked_account_count === 1 ? 'sincronizada' : 'sincronizadas' }} aquí
+                    @if (conn.shared_account_count) { · {{ conn.shared_account_count }} en otra conexión }
+                    @if (pendingAccounts(conn); as pending) { · {{ pending }} por asociar }
                     @if (conn.last_synced_at) { · última sincronización {{ dateTime(conn.last_synced_at) }} }
                     @if (conn.session_expires_at) { · caduca {{ day(conn.session_expires_at) }} }
                   </small>
@@ -200,7 +213,7 @@ const EXPIRY_WARN_DAYS = 14;
                     <button type="button" class="button button--primary button--small" [disabled]="feedback.busy() || !bankSyncEnabled()" (click)="reauthorize(conn)">
                       <relay-icon name="refresh-cw" />Reautorizar
                     </button>
-                  } @else {
+                  } @else if (conn.linked_account_count || conn.needs_authorization) {
                     <button type="button" class="button button--outline button--small" [disabled]="feedback.busy() || conn.syncing || !bankSyncEnabled()" (click)="syncConnection(conn)">
                       <relay-icon name="refresh-cw" />{{ conn.needs_authorization ? 'Comprobar acceso' : conn.latest_sync?.failed ? 'Reintentar' : 'Sincronizar' }}
                     </button>
@@ -222,38 +235,50 @@ const EXPIRY_WARN_DAYS = 14;
                   }
 
                   <form class="eb-grid" (ngSubmit)="saveConnection(conn)">
-                    <label class="form-field"><span class="form-field__label">Nombre</span>
+                    <label class="form-field"><span class="form-field__label">Nombre de la conexión</span>
                       <input class="form-field__input" name="conn_name" [(ngModel)]="connName" /></label>
                     <label class="form-field"><span class="form-field__label">Fecha inicial de descarga</span>
                       <input class="form-field__input" type="date" name="conn_start" [(ngModel)]="connStart" /></label>
                     <button type="submit" class="button button--secondary" [disabled]="feedback.busy()">Guardar</button>
                   </form>
 
-                  <span class="mini-label"><relay-icon name="wallet" />Cuentas devueltas por el banco</span>
+                  <span class="mini-label"><relay-icon name="wallet" />Cuentas autorizadas</span>
                   @for (ba of bankAccounts(); track ba.id) {
+                    @let shared = ba.shared_source;
+                    @let source = sourceFor(ba.source_id || shared?.id);
                     <div class="eb-account">
-                      <span class="set-icon" [class.tone-green]="ba.linked" [class.tone-orange]="!ba.linked">
-                        <relay-icon [name]="ba.linked ? 'link-2' : 'landmark'" />
+                      <span class="set-icon" [class.tone-green]="ba.linked" [class.tone-blue]="shared" [class.tone-gray]="!ba.linked && !shared">
+                        <relay-icon [name]="shared ? 'users' : ba.linked ? 'link-2' : 'landmark'" />
                       </span>
-                      <span class="set-text">
-                        <strong>{{ ba.name || 'Cuenta bancaria' }}</strong>
-                        <small>
-                          {{ ba.currency }}{{ ba.iban ? ' · ' + ba.iban : '' }}
-                          @if (ba.linked) {
-                            · evidencia de {{ ba.account_name || ba.source_name || 'fuente' }}
-                          } @else {
-                            · sin asociar a ninguna cuenta de Relay
+                      <div class="set-text">
+                        <span class="eb-title">
+                          <strong>{{ accountTitle(ba, source) }}</strong>
+                          @if (shared) {
+                            <span class="tag-soft tone-blue">Compartida</span>
                           }
+                        </span>
+                        <small>
+                          @if (ba.iban) { <span class="eb-identifier">{{ ba.iban }}</span> · }
+                          {{ ba.currency }}@if (ba.name) { · {{ ba.name }} }
                         </small>
-                      </span>
-                      @if (ba.linked && ba.source_id) {
+                        @if (shared) {
+                          <small>{{ shared.archived ? 'Evidencia archivada en' : 'Evidencia desde' }} <strong>{{ shared.connection_name }}</strong></small>
+                        }
+                      </div>
+                      @if (shared || (ba.linked && ba.source_id)) {
                         <span class="eb-actions">
-                          <a class="button button--outline button--small" [routerLink]="['/bank-evidence', ba.source_id]">Abrir evidencia</a>
-                          <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="unlinkBankAccount(conn, ba)">Desvincular</button>
+                          <a class="button button--outline button--small" [routerLink]="['/bank-evidence', shared?.id || ba.source_id]">Abrir evidencia</a>
+                          @if (source && source.capabilities.manage) {
+                            <button type="button" class="icon-button" [attr.aria-label]="'Cambiar nombre de ' + accountTitle(ba, source)"
+                              title="Cambiar nombre" (click)="startRename(source)"><relay-icon name="pencil-line" /></button>
+                          }
+                          @if (ba.linked) {
+                            <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="unlinkBankAccount(conn, ba)">Desvincular</button>
+                          }
                         </span>
                       } @else {
                         <span class="eb-actions">
-                          <select class="select inline-select" [attr.aria-label]="'Cuenta de Relay para ' + (ba.name || 'la cuenta')"
+                          <select class="select inline-select" [attr.aria-label]="'Cuenta de Relay para ' + accountTitle(ba, source)"
                             [(ngModel)]="linkTargets[ba.id]" [name]="'eb-target-' + ba.id">
                             <option value="">Elige cuenta de Relay…</option>
                             @for (account of writableAccounts(); track account.id) {
@@ -304,9 +329,12 @@ const EXPIRY_WARN_DAYS = 14;
             <div class="set-row" [class.tone-blue]="source.account_id" [class.tone-gray]="!source.account_id">
               <span class="set-icon"><relay-icon [name]="source.archived ? 'archive' : source.account_id ? 'link-2' : 'landmark'" /></span>
               <span class="set-text">
-                <strong>{{ source.name }}</strong>
-                <small>{{ source.account_name ?? 'Sin vincular' }}{{ source.institution_name ? ' · ' + source.institution_name : '' }}
-                  · {{ summary(source) }}</small>
+                <strong>{{ evidenceTitle(source) }}</strong>
+                <small>
+                  @if (source.account_name && source.account_name !== evidenceTitle(source)) { {{ source.account_name }} · }
+                  @if (source.institution_name) { {{ source.institution_name }} · }
+                  {{ summary(source) }}
+                </small>
               </span>
               <span class="set-control">
                 @if (source.bank_connection; as bc) {
@@ -315,6 +343,10 @@ const EXPIRY_WARN_DAYS = 14;
                   </span>
                 }
                 <a class="button button--outline button--small" [routerLink]="['/bank-evidence', source.id]">Abrir</a>
+                @if (source.capabilities.manage) {
+                  <button type="button" class="icon-button" [attr.aria-label]="'Cambiar nombre de ' + evidenceTitle(source)"
+                    title="Cambiar nombre" (click)="startRename(source)"><relay-icon name="pencil-line" /></button>
+                }
               </span>
             </div>
           } @empty {
@@ -353,6 +385,22 @@ const EXPIRY_WARN_DAYS = 14;
       }
     </section>
 
+    <dialog #renameDialog class="eb-rename" aria-labelledby="evidence-rename-title" (close)="renaming.set(null)">
+      <form (ngSubmit)="saveSourceName()">
+        <h2 id="evidence-rename-title">Cambiar nombre de la evidencia</h2>
+        <label class="form-field"><span class="form-field__label">Nombre visible</span>
+          <input class="form-field__input" name="source_name" maxlength="120" autocomplete="off" required autofocus [(ngModel)]="sourceName" />
+        </label>
+        @if (feedback.error(); as message) {
+          <relay-callout kind="danger">{{ message }}</relay-callout>
+        }
+        <div class="eb-actions">
+          <button type="button" class="button button--secondary" (click)="renameDialog.close()">Cancelar</button>
+          <button type="submit" class="button button--primary" [disabled]="feedback.busy() || !sourceName.trim()">Guardar</button>
+        </div>
+      </form>
+    </dialog>
+
     @if (disconnecting(); as conn) {
       <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Desconectar Enable Banking?" action="Desconectar"
         [busy]="feedback.busy()" [phrase]="conn.name || conn.aspsp_name || 'DESCONECTAR'"
@@ -369,6 +417,10 @@ export class BankEvidenceSection {
   protected readonly feedback = new Feedback();
   protected readonly day = formatDay;
   protected readonly dateTime = formatDateTime;
+  protected readonly evidenceTitle = evidenceSourceTitle;
+  private readonly renameDialog = viewChild.required<ElementRef<HTMLDialogElement>>('renameDialog');
+  protected readonly renaming = signal<EvidenceSource | null>(null);
+  protected sourceName = '';
 
   protected readonly sources = signal<EvidenceSource[]>([]);
   protected readonly accounts = signal<ManagedAccount[]>([]);
@@ -405,6 +457,7 @@ export class BankEvidenceSection {
   });
 
   protected readonly writableAccounts = computed(() => this.accounts().filter((account) => account.capabilities.write));
+  private readonly sourcesById = computed(() => new Map(this.sources().map((source) => [source.id, source])));
 
   /** Writable accounts without a source yet: an account has at most one. */
   protected readonly linkable = computed(() => {
@@ -638,6 +691,36 @@ export class BankEvidenceSection {
     });
   }
 
+  protected pendingAccounts(conn: BankConnection): number {
+    return Math.max(0, (conn.total_accounts_count ?? conn.linked_account_count) - conn.linked_account_count - (conn.shared_account_count ?? 0));
+  }
+
+  protected sourceFor(id?: string | null): EvidenceSource | undefined {
+    return id ? this.sourcesById().get(id) : undefined;
+  }
+
+  protected accountTitle(account: BankAccount, source?: EvidenceSource): string {
+    return source ? evidenceSourceTitle(source) : bankAccountTitle(account);
+  }
+
+  protected startRename(source: EvidenceSource): void {
+    this.feedback.error.set(null);
+    this.sourceName = evidenceSourceTitle(source);
+    this.renaming.set(source);
+    this.renameDialog().nativeElement.showModal();
+  }
+
+  protected async saveSourceName(): Promise<void> {
+    const source = this.renaming();
+    const name = this.sourceName.trim();
+    if (!source || !name) return;
+    const saved = await this.feedback.run('Nombre de evidencia guardado', async () => {
+      const updated = await this.evidence.update(source.id, { name });
+      this.sources.update((sources) => sources.map((item) => item.id === source.id ? updated : item));
+    });
+    if (saved && this.renaming() === source) this.renameDialog().nativeElement.close();
+  }
+
   protected async disconnectConnection(conn: BankConnection): Promise<void> {
     const ok = await this.feedback.run('Enable Banking desconectado. Todo el histórico de evidencia se conserva.', async () => {
       await this.admin.disconnectBank(conn.id);
@@ -680,7 +763,7 @@ export class BankEvidenceSection {
       const wanted = this.wantedAccountId();
       if (wanted) {
         for (const ba of items) {
-          if (!ba.linked && !this.linkTargets[ba.id]) this.linkTargets[ba.id] = wanted;
+          if (!ba.linked && !ba.shared_source && !this.linkTargets[ba.id]) this.linkTargets[ba.id] = wanted;
         }
       }
     } catch (err) {

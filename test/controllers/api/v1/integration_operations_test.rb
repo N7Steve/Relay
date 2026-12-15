@@ -82,6 +82,38 @@ class Api::V1::IntegrationOperationsTest < ActionDispatch::IntegrationTest
     ENV["RELAY_EXTERNAL_BANK_SYNC_ENABLED"] = previous
   end
 
+  test "a second consent advertises the same readable evidence without owning the link" do
+    original = enable_banking_items(:one)
+    iban = "ES1200010002000300040005"
+    original_account = original.enable_banking_accounts.create!(uid: "original-joint", name: "Original holder", currency: "EUR", iban: iban)
+    source = original_account.attach_to_account!(accounts(:depository), owner: @user)
+    source.update!(name: "Shared mortgage")
+    second = @user.family.enable_banking_items.create!(name: "Partner consent", country_code: "ES",
+      application_id: "application", client_certificate: "test-cert")
+    duplicate = second.enable_banking_accounts.create!(uid: "other-joint", name: "Other holder", currency: "EUR",
+      iban: "ES12 0001 0002 0003 0004 0005")
+    second.enable_banking_accounts.create!(uid: "other-currency", name: "Other currency", currency: "USD", iban: iban)
+
+    @key.update!(scopes: %w[read])
+    invoke("list_bank_accounts", bank_item_id: second.id)
+    assert_response :success
+    listed = response.parsed_body.fetch("data").index_by { |row| row.fetch("id") }.fetch(duplicate.id)
+    assert_not listed.fetch("linked")
+    assert_nil listed.fetch("source_id")
+    assert_equal [ source.id, "Shared mortgage", original.id ],
+      listed.fetch("shared_source").values_at("id", "name", "bank_item_id")
+    assert_nil response.parsed_body.fetch("data").find { |row| row["currency"] == "USD" }.fetch("shared_source")
+
+    invoke("get_bank_connection", bank_item_id: second.id)
+    assert_response :success
+    assert_equal [ 0, 1, 2 ], response.parsed_body.values_at("linked_account_count", "shared_account_count", "total_accounts_count")
+
+    source.update!(account: nil, owner: users(:family_member))
+    invoke("list_bank_accounts", bank_item_id: second.id)
+    assert_response :success
+    assert response.parsed_body.fetch("data").all? { |row| row.fetch("shared_source").nil? }
+  end
+
   test "Drive schedules use only the actor connection and authorized accounts" do
     connection = @user.create_google_drive_connection!(family: @user.family, google_subject: "subject", email: "drive@example.com", refresh_token: "PRIVATE_REFRESH", access_token: "PRIVATE_ACCESS", connected_at: Time.current)
     invoke("get_drive_connection", {})

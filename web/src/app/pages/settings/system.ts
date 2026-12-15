@@ -15,6 +15,7 @@ import {
   type SyncRecord,
   androidApkUrl,
   androidReleaseLabel,
+  bankAccountTitle,
 } from './admin-api';
 import { ConfirmDialog } from './confirm-dialog';
 import { Feedback, SECTION_STYLES, formatDateTime, formatDay } from './shared';
@@ -166,6 +167,7 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
               <span class="set-text">
                 <strong>{{ bank.name || bank.aspsp_name || 'Conexión' }}</strong>
                 <small>{{ bank.aspsp_name || 'Banco' }}{{ bank.country_code ? ' · ' + bank.country_code : '' }} · {{ bank.linked_account_count }} fuentes de evidencia
+                  @if (bank.shared_account_count) { · {{ bank.shared_account_count }} en otra conexión }
                   @if (bank.last_synced_at) { · última sincronización {{ dateTime(bank.last_synced_at) }} }
                   @if (bank.session_expires_at) { · acceso hasta {{ day(bank.session_expires_at) }} }</small>
               </span>
@@ -205,18 +207,26 @@ const SYNC_STATUS: Record<string, { label: string; tone: string }> = {
                 </form>
                 <span class="mini-label"><relay-icon name="wallet" />Cuentas del banco</span>
                 @for (item of bankAccounts(); track item.id) {
+                  @let shared = item.shared_source;
                   <div class="bank-account">
-                    <span class="set-icon" [class.tone-green]="item.linked" [class.tone-orange]="!item.linked"><relay-icon [name]="item.linked ? 'link-2' : 'landmark'" /></span>
-                    <span class="set-text">
-                      <strong>{{ item.name || 'Cuenta' }}</strong>
-                      <small>{{ item.currency }}{{ item.iban ? ' · ' + item.iban : '' }}{{ item.linked ? ' · evidencia de ' + (item.account_name || accountName(item.account_id)) : ' · sin asociar' }}</small>
+                    <span class="set-icon" [class.tone-green]="item.linked" [class.tone-blue]="shared" [class.tone-gray]="!item.linked && !shared">
+                      <relay-icon [name]="shared ? 'users' : item.linked ? 'link-2' : 'landmark'" />
                     </span>
-                    @if (item.linked) {
+                    <span class="set-text">
+                      <strong>{{ bankAccountTitle(item) }}</strong>
+                      <small>{{ item.currency }}{{ item.iban ? ' · ' + item.iban : '' }}</small>
+                      @if (shared) {
+                        <small>Compartida · {{ shared.archived ? 'Evidencia archivada en' : 'Evidencia desde' }} {{ shared.connection_name }}</small>
+                      }
+                    </span>
+                    @if (shared || item.linked) {
                       <span class="set-control">
-                        @if (item.source_id) {
-                          <a class="button button--outline button--small" [routerLink]="['/bank-evidence', item.source_id]">Evidencia</a>
+                        @if (shared?.id || item.source_id; as sourceId) {
+                          <a class="button button--outline button--small" [routerLink]="['/bank-evidence', sourceId]">Evidencia</a>
                         }
-                        <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="unlink(bank, item)">Desvincular</button>
+                        @if (item.linked) {
+                          <button type="button" class="button button--outline button--small" [disabled]="feedback.busy()" (click)="unlink(bank, item)">Desvincular</button>
+                        }
                       </span>
                     } @else {
                       <span class="set-control">
@@ -536,6 +546,8 @@ export class SystemSection {
   protected accountName(id: string | null): string {
     return this.accounts().find((account) => account.id === id)?.name ?? 'otra cuenta';
   }
+
+  protected readonly bankAccountTitle = bankAccountTitle;
 
   protected async toggle(bank: BankConnection): Promise<void> {
     if (this.expanded() === bank.id) {

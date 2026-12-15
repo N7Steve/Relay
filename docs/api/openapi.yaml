@@ -5391,6 +5391,109 @@ components:
       type: object
       description: Structured domain result; collection operations include data and
         pagination with an explicit next_page.
+    BankConnectionOverview:
+      type: object
+      required:
+      - id
+      - linked_account_count
+      - shared_account_count
+      - total_accounts_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        linked_account_count:
+          type: integer
+          description: Accounts whose evidence is fed by this connection.
+        shared_account_count:
+          type: integer
+          description: Accounts whose readable evidence is fed by another connection
+            in the same family.
+        total_accounts_count:
+          type: integer
+    BankConnectionAccount:
+      type: object
+      required:
+      - id
+      - linked
+      - shared_source
+      properties:
+        id:
+          type: string
+          format: uuid
+        linked:
+          type: boolean
+        shared_source:
+          type: object
+          nullable: true
+          required:
+          - id
+          - name
+          - bank_item_id
+          - connection_name
+          - archived
+          description: Existing evidence maintained through a different consent for
+            the same IBAN and currency.
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            account_name:
+              type: string
+              nullable: true
+            bank_account_name:
+              type: string
+              nullable: true
+            bank_item_id:
+              type: string
+              format: uuid
+            connection_name:
+              type: string
+            archived:
+              type: boolean
+    DailyOperationPagination:
+      type: object
+      required:
+      - page
+      - per_page
+      - total_count
+      - next_page
+      properties:
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total_count:
+          type: integer
+        next_page:
+          type: integer
+          nullable: true
+    BankConnectionList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            "$ref": "#/components/schemas/BankConnectionOverview"
+        pagination:
+          "$ref": "#/components/schemas/DailyOperationPagination"
+    BankConnectionAccountList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            "$ref": "#/components/schemas/BankConnectionAccount"
+        pagination:
+          "$ref": "#/components/schemas/DailyOperationPagination"
     BankEvidenceSourceDetail:
       type: object
       required:
@@ -26018,7 +26121,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/DailyOperationResult"
+                "$ref": "#/components/schemas/BankConnectionList"
         '401':
           description: missing, expired or revoked credential
           content:
@@ -26074,7 +26177,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/DailyOperationResult"
+                "$ref": "#/components/schemas/BankConnectionOverview"
         '401':
           description: missing, expired or revoked credential
           content:
@@ -26113,8 +26216,8 @@ paths:
         required: true
   "/api/v1/actions/list_bank_accounts":
     post:
-      summary: Bank accounts returned by an Enable Banking session and which bank
-        evidence source / Relay account each one is associated with.
+      summary: Bank accounts returned by an Enable Banking connection. A jointly held
+        account can report shared_source when a different connection feeds its evidence.
       tags:
       - Daily operations
       security:
@@ -26130,7 +26233,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/DailyOperationResult"
+                "$ref": "#/components/schemas/BankConnectionAccountList"
         '401':
           description: missing, expired or revoked credential
           content:
@@ -26299,7 +26402,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/DailyOperationResult"
+                "$ref": "#/components/schemas/BankConnectionOverview"
         '401':
           description: missing, expired or revoked credential
           content:

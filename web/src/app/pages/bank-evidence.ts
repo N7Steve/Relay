@@ -14,6 +14,7 @@ import {
   type EvidenceRecord,
   type EvidenceRecordDetail,
   type EvidenceSource,
+  evidenceSourceTitle,
   MAX_BATCH_ITEMS,
   chunkByDay,
   parseEvidenceCsv,
@@ -113,9 +114,10 @@ function money(value: string | null, currency: string, sign = false): string {
       <div>
         <p class="eyebrow">Evidencia bancaria</p>
         @if (source(); as current) {
-          <h1>{{ current.account_name || current.name }}</h1>
+          <h1>{{ evidenceTitle(current) }}</h1>
           <p class="muted">
             {{ current.institution_name || 'Fuente manual' }} · {{ current.currency }}
+            @if (current.account_name && current.account_name !== evidenceTitle(current)) { · {{ current.account_name }} }
             @if (current.archived) { · Archivada }
           </p>
         } @else {
@@ -509,6 +511,7 @@ export class BankEvidencePage {
   }
 
   protected readonly renewalRequired = bankEvidenceRenewalRequired;
+  protected readonly evidenceTitle = evidenceSourceTitle;
 
   protected connectionStatus(conn: BankEvidenceConnection): { label: string; icon: string; tone: 'ok' | 'warn' | 'danger' | 'muted' } {
     if (!conn.external_access_enabled) return { label: 'Acceso externo desactivado', icon: 'circle-x', tone: 'muted' };

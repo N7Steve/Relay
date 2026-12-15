@@ -2619,6 +2619,46 @@ RSpec.configure do |config|
     }
   }
   daily_schemas[:DailyOperationResult] = { type: :object, description: 'Structured domain result; collection operations include data and pagination with an explicit next_page.' }
+  daily_schemas[:BankConnectionOverview] = {
+    type: :object, required: %w[id linked_account_count shared_account_count total_accounts_count],
+    properties: {
+      id: { type: :string, format: :uuid },
+      linked_account_count: { type: :integer, description: 'Accounts whose evidence is fed by this connection.' },
+      shared_account_count: { type: :integer, description: 'Accounts whose readable evidence is fed by another connection in the same family.' },
+      total_accounts_count: { type: :integer }
+    }
+  }
+  daily_schemas[:BankConnectionAccount] = {
+    type: :object, required: %w[id linked shared_source],
+    properties: {
+      id: { type: :string, format: :uuid }, linked: { type: :boolean },
+      shared_source: {
+        type: :object, nullable: true, required: %w[id name bank_item_id connection_name archived],
+        description: 'Existing evidence maintained through a different consent for the same IBAN and currency.',
+        properties: {
+          id: { type: :string, format: :uuid }, name: { type: :string },
+          account_name: { type: :string, nullable: true }, bank_account_name: { type: :string, nullable: true },
+          bank_item_id: { type: :string, format: :uuid }, connection_name: { type: :string }, archived: { type: :boolean }
+        }
+      }
+    }
+  }
+  daily_schemas[:DailyOperationPagination] = {
+    type: :object, required: %w[page per_page total_count next_page],
+    properties: {
+      page: { type: :integer }, per_page: { type: :integer }, total_count: { type: :integer },
+      next_page: { type: :integer, nullable: true }
+    }
+  }
+  { BankConnectionList: :BankConnectionOverview, BankConnectionAccountList: :BankConnectionAccount }.each do |schema, row_schema|
+    daily_schemas[schema] = {
+      type: :object, required: %w[data pagination],
+      properties: {
+        data: { type: :array, items: { '$ref' => "#/components/schemas/#{row_schema}" } },
+        pagination: { '$ref' => '#/components/schemas/DailyOperationPagination' }
+      }
+    }
+  end
   daily_schemas[:BankEvidenceSourceDetail] = {
     type: :object,
     required: %w[id latest_balance bank_connection],

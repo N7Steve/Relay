@@ -20,7 +20,7 @@ class Mcp::IntegrationCatalog
       c.definition("get_bank_connection", bank, required: [ "bank_item_id" ], read: true,
         description: "One Enable Banking connection with consent validity, last sync status and linked bank evidence count."),
       c.definition("list_bank_accounts", bank.merge(c::PAGE), required: [ "bank_item_id" ], read: true,
-        description: "Bank accounts returned by an Enable Banking session and which bank evidence source / Relay account each one is associated with."),
+        description: "Bank accounts returned by an Enable Banking connection. A jointly held account can report shared_source when a different connection feeds its evidence."),
       c.definition("link_bank_account", bank.merge(bank_account_id: c::ID, account_id: c::ID), required: %w[bank_item_id bank_account_id account_id],
         description: "Associate an Enable Banking account as the bank evidence source for an existing Relay account. Never creates Relay accounts or alters ledger movements or balances."),
       c.definition("unlink_bank_account", bank.merge(bank_account_id: c::ID), required: %w[bank_item_id bank_account_id],

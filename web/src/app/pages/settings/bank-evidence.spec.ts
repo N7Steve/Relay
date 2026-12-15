@@ -106,4 +106,69 @@ describe('BankEvidenceSection', () => {
     expect(element.textContent).toContain('ES1201820001000000000001');
     expect(element.textContent).toContain('Asociar evidencia');
   });
+
+  it('opens the same evidence from a shared account and uses the renamed title in both places', async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
+    const backend = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(BankEvidenceSection);
+    const page = { page: 1, per_page: 100, total_count: 1, next_page: null };
+    const source = {
+      id: 'mortgage-source', name: 'TITULAR', account_id: 'mortgage', account_name: 'Hipoteca',
+      institution_name: 'Bankinter', archived: false, records_count: 0,
+      capabilities: { read: true, manage: true }, bank_connection: { bank_account_name: 'TITULAR', session_valid: true },
+    };
+    const connection = {
+      id: 'conn-shared', name: 'Mery Bankinter', aspsp_name: 'Bankinter', country_code: 'ES',
+      session_valid: true, status: 'good', linked_account_count: 1, shared_account_count: 1, total_accounts_count: 2,
+    };
+    fixture.autoDetectChanges();
+    await settle(fixture);
+    action(backend, 'list_bank_evidence_sources').flush({ data: [source], pagination: page });
+    action(backend, 'list_accounts').flush({ data: [], pagination: { ...page, total_count: 0 } });
+    await settle(fixture);
+    action(backend, 'list_bank_connections').flush({ data: [connection], pagination: page });
+    await settle(fixture);
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('1 sincronizada aquí');
+    expect(element.textContent).toContain('1 en otra conexión');
+    element.querySelector<HTMLButtonElement>('[aria-label="Opciones de Mery Bankinter"]')?.click();
+    await settle(fixture);
+    action(backend, 'list_bank_accounts').flush({
+      data: [{
+        id: 'joint', name: 'TITULAR', iban: 'ES1201820001000000000001', currency: 'EUR', linked: false,
+        shared_source: { id: source.id, name: source.name, connection_name: 'Steve Bankinter' },
+      }],
+      pagination: page,
+    });
+    await settle(fixture);
+
+    const row = element.querySelector<HTMLElement>('.eb-account')!;
+    expect(row.textContent).toContain('Compartida');
+    expect(row.textContent).toContain('Evidencia desde Steve Bankinter');
+    expect(row.querySelector('a')?.getAttribute('href')).toBe('/bank-evidence/mortgage-source');
+    expect(row.querySelector('select')).toBeNull();
+    const dialog = element.querySelector<HTMLDialogElement>('.eb-rename')!;
+    Object.defineProperties(dialog, {
+      showModal: { value: () => { dialog.open = true; } },
+      close: { value: () => { dialog.open = false; dialog.dispatchEvent(new Event('close')); } },
+    });
+    row.querySelector<HTMLButtonElement>('[aria-label="Cambiar nombre de Hipoteca"]')?.click();
+    await settle(fixture);
+    expect(dialog.open).toBe(true);
+    const input = dialog.querySelector<HTMLInputElement>('[name="source_name"]')!;
+    input.value = 'Hipoteca familiar';
+    input.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    dialog.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle(fixture);
+    const rename = action(backend, 'update_bank_evidence_source');
+    expect(rename.request.body.arguments).toMatchObject({ source_id: source.id, name: 'Hipoteca familiar' });
+    rename.flush({ ...source, name: 'Hipoteca familiar' });
+    await settle(fixture);
+    expect(dialog.open).toBe(false);
+    expect(row.textContent).toContain('Hipoteca familiar');
+    expect(element.querySelector('.set-row')?.textContent).toContain('Hipoteca familiar');
+    backend.verify();
+  });
 });

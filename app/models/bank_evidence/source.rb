@@ -45,8 +45,8 @@ class BankEvidence::Source < ApplicationRecord
   end
 
   def enable_banking_iban_mismatch?
-    source_iban = normalize_iban(account_identifier)
-    provider_iban = normalize_iban(enable_banking_account&.iban)
+    source_iban = EnableBankingAccount.normalize_iban(account_identifier)
+    provider_iban = enable_banking_account&.evidence_identity&.first
     source_iban.present? && provider_iban.present? && source_iban != provider_iban
   end
 
@@ -77,11 +77,6 @@ class BankEvidence::Source < ApplicationRecord
   end
 
   private
-    def normalize_iban(value)
-      iban = value.to_s.gsub(/[[:space:]]/, "").upcase
-      iban if iban.match?(/\A[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}\z/)
-    end
-
     def enable_banking_iban_matches
       if enable_banking_iban_mismatch?
         errors.add(:enable_banking_account, I18n.t("enable_banking_items.errors.account_iban_mismatch"))
@@ -89,12 +84,12 @@ class BankEvidence::Source < ApplicationRecord
     end
 
     def enable_banking_iban_is_linked_once
-      provider_iban = normalize_iban(enable_banking_account&.iban)
-      return if provider_iban.blank? || family.blank?
+      iban, bank_currency = enable_banking_account&.evidence_identity
+      return if iban.blank? || family.blank?
 
       other_ibans = family.bank_evidence_sources.where.not(id: id).joins(:enable_banking_account)
-        .where(enable_banking_accounts: { currency: enable_banking_account.currency }).pluck("enable_banking_accounts.iban")
-      if other_ibans.any? { |iban| normalize_iban(iban) == provider_iban }
+        .where(enable_banking_accounts: { currency: bank_currency }).pluck("enable_banking_accounts.iban")
+      if other_ibans.any? { |value| EnableBankingAccount.normalize_iban(value) == iban }
         errors.add(:enable_banking_account, I18n.t("enable_banking_items.errors.account_iban_already_linked"))
       end
     end

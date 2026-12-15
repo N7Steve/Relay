@@ -158,6 +158,12 @@ de archivos y gestión. El menú de una cuenta ofrece «Evidencia bancaria», qu
 abre su fuente o prepara la conexión para ella. Relay clásico no tiene interfaz
 para esta capa.
 
+Si una cuenta aparece en dos consentimientos, Relay reconoce coincidencias por
+IBAN y moneda dentro de la familia. En la otra conexión muestra «Compartida»
+y permite abrir la fuente que ya recibe las descargas, según los permisos del
+usuario. En Ajustes se puede cambiar el nombre visible de la evidencia. Las
+cuentas que se asocian por primera vez toman el nombre de la cuenta de Relay.
+
 ## Código y pruebas
 
 Modelos en `app/models/bank_evidence/` (`Source`, `Batch`, `Record`, `Item`,

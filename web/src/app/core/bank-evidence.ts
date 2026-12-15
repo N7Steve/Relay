@@ -82,6 +82,16 @@ export interface EvidenceSource {
   capabilities: { read: boolean; manage: boolean };
 }
 
+export function evidenceDisplayName(name?: string | null, accountName?: string | null, bankName?: string | null): string {
+  const label = name?.trim();
+  if (accountName && label && label.toLocaleLowerCase('es') === bankName?.trim().toLocaleLowerCase('es')) return accountName;
+  return label || accountName || 'Cuenta bancaria';
+}
+
+export function evidenceSourceTitle(source: EvidenceSource): string {
+  return evidenceDisplayName(source.name, source.account_name, source.bank_connection?.bank_account_name);
+}
+
 export interface EvidenceRecord {
   id: string;
   source_id: string;

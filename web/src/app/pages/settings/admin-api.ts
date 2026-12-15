@@ -1,6 +1,7 @@
 import { saveFile } from '../../core/transaction-csv';
 import { Injectable, inject } from '@angular/core';
 import { API_BASE, Api, newIdempotencyKey } from '../../core/api';
+import { evidenceDisplayName } from '../../core/bank-evidence';
 import type { Paged } from '../../core/planning';
 
 // ── Types ──────────────────────────────────────────────────────
@@ -55,6 +56,7 @@ export interface BankConnection {
   session_expired?: boolean;
   needs_authorization?: boolean;
   linked_account_count: number;
+  shared_account_count?: number;
   total_accounts_count?: number;
   last_synced_at?: string | null;
   syncing?: boolean;
@@ -81,6 +83,21 @@ export interface BankAccount {
   source_name?: string | null;
   account_id: string | null;
   account_name?: string | null;
+  shared_source?: {
+    id: string;
+    name: string;
+    account_name: string | null;
+    bank_account_name: string | null;
+    bank_item_id: string;
+    connection_name: string;
+    archived: boolean;
+  } | null;
+}
+
+export function bankAccountTitle(account: BankAccount): string {
+  const shared = account.shared_source;
+  if (shared) return evidenceDisplayName(shared.name, shared.account_name, shared.bank_account_name);
+  return evidenceDisplayName(account.source_name || account.product, account.account_name, account.name);
 }
 
 export interface EnableBankingAspsp {
