@@ -42,6 +42,14 @@ valuations. Disconnecting or detaching an Enable Banking account nullifies
 `bank_evidence_sources.enable_banking_account_id` and preserves all acquired
 history.
 
+Transactions older than 90 days are requested only within
+`EnableBankingItem::Importer::EXTENDED_HISTORY_WINDOW` of the session's
+`authorized` time. Some ASPSPs (Bankinter) allow that history only right after
+SCA, and a later request makes Enable Banking answer `401 EXPIRED_SESSION` and
+expire the whole session. Afterwards a pending backfill falls back to the
+incremental window and any start date is capped to the last 89 days. Do not
+reintroduce scheduled requests from `sync_start_date` that ignore this window.
+
 ## Provider logos
 
 A provider's logo comes from [`ProviderLogo`](../../app/components/provider_logo.rb): the

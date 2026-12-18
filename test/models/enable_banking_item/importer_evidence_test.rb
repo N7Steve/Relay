@@ -281,6 +281,28 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 1, 1), importer.send(:determine_sync_start_date, @source)
   end
 
+  test "requests older history only right after authorization so the bank keeps the session" do
+    travel_to Time.zone.local(2026, 12, 18, 3, 0) do
+      @source.ingest!(
+        [ { booked_on: "2026-11-10", amount: "10.00", direction: "debit", description: "Existing" } ],
+        submitted_by: @user, channel: "system", origin: "seed"
+      )
+      @item.update!(sync_start_date: Date.new(2026, 1, 1))
+
+      assert_equal Date.new(2026, 1, 1), sync_start_date_requested(authorized: 5.minutes.ago)
+      assert_equal Date.new(2026, 11, 3), sync_start_date_requested(authorized: 6.hours.ago)
+    end
+  end
+
+  test "limits a first download to recent history once the authorization window has closed" do
+    travel_to Time.zone.local(2026, 12, 18, 3, 0) do
+      @item.update!(sync_start_date: Date.new(2026, 1, 1))
+
+      assert_equal Date.new(2026, 9, 20), sync_start_date_requested(authorized: 6.hours.ago)
+      assert_equal Date.new(2026, 1, 1), sync_start_date_requested(authorized: nil)
+    end
+  end
+
   test "disconnecting or detaching Enable Banking preserves all acquired bank evidence" do
     @source.ingest!(
       [ { booked_on: "2026-11-05", amount: "12.50", direction: "debit", description: "CAFE CENTRAL" } ],
@@ -295,4 +317,18 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     assert_equal 1, @source.records.count
     assert_equal 1, @source.batches.count
   end
+
+  private
+    def sync_start_date_requested(authorized:)
+      requested = nil
+      provider = OpenStruct.new
+      provider.stubs(:get_session).returns(
+        { status: "AUTHORIZED", authorized: authorized&.iso8601, accounts: [ @eb_account.api_account_id ] }.compact
+      )
+      provider.stubs(:get_account_balances).returns(balances: [])
+      provider.stubs(:get_account_transactions).with { |arguments| requested = arguments[:date_from] }.returns(transactions: [])
+
+      EnableBankingItem::Importer.new(@item.reload, enable_banking_provider: provider).import
+      requested
+    end
 end

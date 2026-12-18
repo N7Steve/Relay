@@ -29,6 +29,15 @@ class EnableBankingItem::Importer
   ].freeze
   TERMINAL_SESSION_STATUSES = %w[CANCELLED CLOSED EXPIRED INVALID REVOKED].freeze
 
+  # Some ASPSPs (e.g. Bankinter) only share transactions older than 90 days
+  # shortly after Strong Customer Authentication. Asking for that history later
+  # does not just fail: Enable Banking answers 401 EXPIRED_SESSION and closes the
+  # whole session, so every scheduled sync would force a new authorization.
+  # Outside this window requests stay within the last RECENT_HISTORY_DAYS
+  # (89, so an inclusive "today minus N" range never exceeds 90 days).
+  EXTENDED_HISTORY_WINDOW = 30.minutes
+  RECENT_HISTORY_DAYS = 89
+
   attr_reader :enable_banking_item, :enable_banking_provider, :window_start_date
 
   def initialize(enable_banking_item, enable_banking_provider:, window_start_date: nil, sync: nil)
@@ -45,6 +54,7 @@ class EnableBankingItem::Importer
     @sync_error = nil
     @authorization_required = false
     @balance_access_rejected = false
+    @session_authorized_at = nil
 
     unless enable_banking_item.session_valid?
       reason = @session_id.present? ? "expired" : "missing"
@@ -59,6 +69,7 @@ class EnableBankingItem::Importer
       error_msg = @session_error || I18n.t("enable_banking_items.errors.unexpected")
       return empty_result(error_msg)
     end
+    @session_authorized_at = parse_session_time(session_data[:authorized])
 
     prepared_accounts = prepare_session_accounts(session_data)
     unless prepared_accounts
@@ -539,21 +550,40 @@ class EnableBankingItem::Importer
     end
 
     def determine_sync_start_date(source)
-      return window_start_date if window_start_date.present?
+      return limit_to_available_history(window_start_date) if window_start_date.present?
 
       user_start_date = enable_banking_item.sync_start_date
       first_booked, last_booked = source.records.pick(Arel.sql("MIN(booked_on)"), Arel.sql("MAX(booked_on)"))
 
       if last_booked.nil?
         # Initial download: configured start date or default 3 months
-        user_start_date || 3.months.ago.to_date
-      elsif user_start_date.present? && first_booked.present? && user_start_date < first_booked
-        # Backfill: user moved sync_start_date earlier than existing coverage
+        limit_to_available_history(user_start_date || 3.months.ago.to_date)
+      elsif user_start_date.present? && first_booked.present? && user_start_date < first_booked && extended_history_available?
+        # Backfill: user moved sync_start_date earlier than existing coverage.
+        # Only attempted right after authorization; a bank without movements on
+        # sync_start_date would otherwise request the full history on every sync.
         user_start_date
       else
         # Incremental sync with a 7-day overlap window; deduplication absorbs repeats
         incremental_start = last_booked - 7.days
-        user_start_date && incremental_start < user_start_date ? user_start_date : incremental_start
+        start = user_start_date && incremental_start < user_start_date ? user_start_date : incremental_start
+        limit_to_available_history(start)
       end
+    end
+
+    def extended_history_available?
+      @session_authorized_at.nil? || Time.current <= @session_authorized_at + EXTENDED_HISTORY_WINDOW
+    end
+
+    def limit_to_available_history(start_date)
+      return start_date if start_date.nil? || extended_history_available?
+
+      [ start_date, RECENT_HISTORY_DAYS.days.ago.to_date ].max
+    end
+
+    def parse_session_time(value)
+      Time.zone.parse(value.to_s) if value.present?
+    rescue ArgumentError
+      nil
     end
 end
