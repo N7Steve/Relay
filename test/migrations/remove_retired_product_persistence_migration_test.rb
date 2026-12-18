@@ -17,6 +17,7 @@ require Rails.root.join("db/migrate/20261130110000_add_native_household_transact
 require Rails.root.join("db/migrate/20261201120000_add_monthly_contribution_to_household_members")
 require Rails.root.join("db/migrate/20261211100000_create_bank_evidence")
 require Rails.root.join("db/migrate/20261212190000_link_enable_banking_to_bank_evidence")
+require Rails.root.join("db/migrate/20261218120000_add_pending_to_bank_evidence_records")
 
 class RemoveRetiredProductPersistenceMigrationTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
@@ -120,6 +121,7 @@ class RemoveRetiredProductPersistenceMigrationTest < ActiveSupport::TestCase
     ActiveRecord::Migration.suppress_messages { AddMonthlyContributionToHouseholdMembers.new.migrate(:up) }
     ActiveRecord::Migration.suppress_messages { CreateBankEvidence.new.migrate(:up) }
     ActiveRecord::Migration.suppress_messages { LinkEnableBankingToBankEvidence.new.migrate(:up) }
+    ActiveRecord::Migration.suppress_messages { AddPendingToBankEvidenceRecords.new.migrate(:up) }
     actual_columns = connection.tables.excluding("schema_migrations", "ar_internal_metadata").to_h do |table|
       [ table, connection.columns(table).map { |column| [ column.name, column.sql_type, column.default, column.null ] }.sort_by(&:first) ]
     end

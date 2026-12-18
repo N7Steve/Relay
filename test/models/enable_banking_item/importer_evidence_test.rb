@@ -162,7 +162,7 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     assert_equal({ "error" => "ASPSP_ACCOUNT_NOT_ACCESSIBLE" }, log.metadata["provider_error"])
   end
 
-  test "ingests BOOK transactions into BankEvidence, discards PDNG, deduplicates overlaps, and never touches the Relay ledger" do
+  test "ingests booked and pending transactions, replaces stale pending ones, deduplicates overlaps, and never touches the Relay ledger" do
     @item.update!(status: :requires_update)
     entries_before = Entry.count
     accounts_before = Account.count
@@ -223,11 +223,13 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
 
     assert first[:success], first[:error]
     assert @item.reload.good?
-    assert_equal 2, first[:received_count]
-    assert_equal 2, first[:inserted_count]
+    assert_equal 3, first[:received_count]
+    assert_equal 3, first[:inserted_count]
     assert_equal 0, first[:duplicate_count]
     assert_equal 1, first[:batches_created]
-    assert_equal 2, @source.records.count
+    assert_equal 3, @source.records.count
+    assert_equal [ "PENDING AUTH" ], @source.records.pending.pluck(:counterparty_name)
+    assert @source.records.pending.first.intact?
     assert_equal "system", @source.batches.last.channel
     assert_equal BigDecimal("2487.50"), @source.batches.last.balance_amount
     assert_equal Date.new(2026, 11, 6), @source.batches.last.balance_date
@@ -239,7 +241,12 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     assert_equal account_balance_before, @account.reload.balance
     assert_not @account.linked?
 
-    # Second overlapping sync: same 2 movements + 1 new movement -> deterministic deduplication
+    # The same pending authorization in the next listing stays as it is.
+    assert importer.import[:success]
+    assert_equal 3, @source.records.count
+
+    # Second overlapping sync: the pending authorization was booked (it arrives
+    # as tx-3 with its own reference), so the provisional record is replaced.
     tx_book_3 = {
       transaction_id: "tx-3",
       status: "BOOK",
@@ -259,10 +266,29 @@ class EnableBankingItem::ImporterEvidenceTest < ActiveSupport::TestCase
     assert_equal 1, second[:inserted_count]
     assert_equal 2, second[:duplicate_count]
     assert_equal 3, @source.records.count
+    assert_empty @source.records.pending
 
     # Still zero ledger side effects
     assert_equal entries_before, Entry.count
     assert_equal account_balance_before, @account.reload.balance
+  end
+
+  test "requests every status at once and falls back to booked only without discarding pending evidence" do
+    @source.ingest!([ { booked_on: "2026-11-07", amount: "9.99", direction: "debit", description: "Hold", pending: true } ], submitted_by: nil, channel: "system")
+    @mock_provider.stubs(:get_session).returns(status: "AUTHORIZED", accounts: [ @eb_account.api_account_id ])
+    @mock_provider.stubs(:get_account_balances).returns(balances: [])
+    refused = Provider::EnableBanking::EnableBankingError.new("Unsupported status", :validation_error)
+    @mock_provider.expects(:get_account_transactions).with(has_entries(transaction_status: nil)).raises(refused)
+    @mock_provider.expects(:get_account_transactions).with(has_entries(transaction_status: "BOOK")).returns(
+      transactions: [ { transaction_id: "b1", status: "BOOK", booking_date: "2026-11-08", credit_debit_indicator: "DBIT",
+        transaction_amount: { amount: "3.00", currency: "EUR" } } ]
+    )
+
+    result = EnableBankingItem::Importer.new(@item, enable_banking_provider: @mock_provider).import
+
+    assert result[:success], result[:error]
+    assert_equal [ "Hold" ], @source.records.pending.pluck(:description)
+    assert_equal 2, @source.records.count
   end
 
   test "backfills older history when sync_start_date is moved earlier than stored coverage" do

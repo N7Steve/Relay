@@ -68,6 +68,10 @@ class BankEvidence::Ingestion
         (start_on && date < start_on) || (end_on && date > end_on)
       end
       errors << "items #{outside.first(10).join(', ')} are booked outside the declared period" if outside.any?
+      # Only the bank sync can replace pending lines later, so only it may send them.
+      if @provenance[:channel] != "system" && items.any?(&:pending?)
+        errors << "pending movements are accepted only from the bank synchronization"
+      end
       amount, date = @provenance.values_at(:balance_amount, :balance_date)
       errors << "balance_amount and balance_date go together" if amount.nil? != date.nil?
       errors

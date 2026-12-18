@@ -1,4 +1,4 @@
-import { type EvidenceItem, chunkByDay, cleanFilters, normalizeDay, normalizeDecimal, parseCsvRows, parseEvidenceCsv, parseEvidenceJson } from './bank-evidence';
+import { type EvidenceItem, type EvidenceSource, bankBalanceGap, chunkByDay, cleanFilters, normalizeDay, normalizeDecimal, parseCsvRows, parseEvidenceCsv, parseEvidenceJson } from './bank-evidence';
 
 describe('bank evidence files', () => {
   it('normalizes bank amounts and days without guessing the sign away', () => {
@@ -67,5 +67,32 @@ describe('bank evidence files', () => {
       min_amount: '1.50',
       start_date: '2026-11-01',
     });
+  });
+});
+
+describe('bank balance gap', () => {
+  const source = (amount: string, synced: string | null = null): EvidenceSource => ({
+    id: 'src', name: 'Bankinter', institution_name: null, account_identifier: null, currency: 'EUR', archived: false,
+    account_id: 'acc', account_name: null, owner_id: null, last_ingested_at: null, created_at: '2026-12-01', records_count: 1,
+    first_booked_on: null, last_booked_on: null, capabilities: { read: true, manage: true },
+    latest_balance: { amount, date: '2026-12-18', currency: 'EUR', origin: 'batch' },
+    bank_connection: synced ? ({ last_synced_at: synced } as EvidenceSource['bank_connection']) : null,
+  });
+  const today = new Date(2026, 11, 18, 15, 0);
+
+  it('shows the bank balance only when it differs from Relay', () => {
+    const asset = { balance_cents: 900_000, currency: 'EUR', classification: 'asset' as const };
+    expect(bankBalanceGap(asset, source('9000.00'), today)).toBeNull();
+    const gap = bankBalanceGap(asset, source('8500', new Date(2026, 11, 18, 13, 56).toISOString()), today);
+    expect(gap?.amount).toContain('8500,00');
+    expect(gap?.when).toBe('hoy, 13:56');
+    expect(bankBalanceGap(asset, source('8500'), today)?.when).toBe('hoy');
+    expect(bankBalanceGap({ ...asset, currency: 'USD' }, source('8500'), today)).toBeNull();
+  });
+
+  it('compares debt by magnitude whatever sign the bank uses', () => {
+    const card = { balance_cents: 12_345, currency: 'EUR', classification: 'liability' as const };
+    expect(bankBalanceGap(card, source('-123.45'), today)).toBeNull();
+    expect(bankBalanceGap(card, source('-150'), today)).not.toBeNull();
   });
 });

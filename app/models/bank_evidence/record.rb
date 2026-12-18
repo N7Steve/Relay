@@ -1,5 +1,8 @@
 # A bank movement exactly as the bank reported it. Records are evidence: they
 # are never edited, and they are deleted only together with their source.
+# The exception is a pending record (an authorization the bank has not booked
+# yet): the Enable Banking sync deletes it once the bank stops listing it as
+# pending, because it was booked or cancelled (see #discard_stale_pending).
 # They keep no link to Relay entries; matching them is left to the reader.
 class BankEvidence::Record < ApplicationRecord
   belongs_to :family
@@ -9,6 +12,8 @@ class BankEvidence::Record < ApplicationRecord
   before_update { raise ActiveRecord::ReadOnlyRecord, "Bank evidence records are immutable" }
   before_destroy { raise ActiveRecord::ReadOnlyRecord, "Bank evidence is removed only with its source" }
 
+  scope :pending, -> { where(pending: true) }
+  scope :booked, -> { where(pending: false) }
   scope :chronological, -> { order(:booked_on, :created_at, :id) }
   scope :reverse_chronological, -> { order(booked_on: :desc, created_at: :desc, id: :desc) }
 
@@ -39,6 +44,6 @@ class BankEvidence::Record < ApplicationRecord
 
   # The stored fields still produce the digest computed at ingestion.
   def intact?
-    BankEvidence::Item.content_digest(attributes.slice(*BankEvidence::Item::DIGEST_FIELDS), raw_payload) == content_digest
+    BankEvidence::Item.content_digest(attributes.slice(*BankEvidence::Item::DIGEST_FIELDS, "pending"), raw_payload) == content_digest
   end
 end

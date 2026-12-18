@@ -1,16 +1,20 @@
 # Translates one Enable Banking (PSD2) transaction into the canonical
 # BankEvidence::Item contract, keeping the original as `raw`.
 #
-# Only a format translation: it opens no connection and is independent of
-# the Enable Banking sync, which keeps importing into Relay accounts as
-# before. A future evidence connector can feed its payloads through it.
-# Pending (PDNG) transactions are not evidence of a booked movement: nil.
+# Only a format translation: it opens no connection. Pending (PDNG)
+# authorizations become items with `pending: true`; without a booking date
+# they take their value or transaction date, or `today` when the bank gives none.
 module BankEvidence::EnableBankingFormat
   module_function
 
-  def item(transaction)
+  def pending?(transaction)
     data = transaction.to_h.with_indifferent_access
-    return if data[:status].to_s.upcase == "PDNG" || data[:_pending] == true
+    data[:status].to_s.upcase == "PDNG" || data[:_pending] == true
+  end
+
+  def item(transaction, today = Date.current)
+    data = transaction.to_h.with_indifferent_access
+    pending = pending?(data)
 
     amount_text = (data.dig(:transaction_amount, :amount).presence || data[:amount]).to_s.strip
     credit = case data[:credit_debit_indicator].to_s.upcase
@@ -25,7 +29,7 @@ module BankEvidence::EnableBankingFormat
     balance = data.dig(:balance_after_transaction, :balance_amount, :amount)
 
     {
-      "booked_on" => date(data[:booking_date].presence || data[:value_date].presence || data[:transaction_date]),
+      "booked_on" => date(data[:booking_date].presence || data[:value_date].presence || data[:transaction_date]) || (today.iso8601 if pending),
       "value_date" => date(data[:value_date]),
       "amount" => amount_text.delete_prefix("-").delete_prefix("+").presence,
       "direction" => credit ? "credit" : "debit",
@@ -41,6 +45,7 @@ module BankEvidence::EnableBankingFormat
       "original_amount" => fx.dig(:instructed_amount, :amount).presence&.to_s&.delete_prefix("-"),
       "original_currency" => (fx.dig(:instructed_amount, :currency).presence || fx[:source_currency].presence)&.to_s&.upcase,
       "exchange_rate" => rate(fx[:exchange_rate]),
+      "pending" => (true if pending),
       "raw" => transaction.to_h
     }.compact
   end

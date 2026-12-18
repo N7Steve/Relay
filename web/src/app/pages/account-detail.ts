@@ -3,6 +3,7 @@ import { Title } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../core/api';
 import { fetchBalances } from '../core/balances';
+import { BankEvidenceApi, type BankBalanceGap, bankBalanceGap } from '../core/bank-evidence';
 import { type Account, Finance } from '../core/finance';
 import { formatMoney, isoDate, minorUnits } from '../core/format';
 import { toCents } from '../core/planning';
@@ -119,6 +120,9 @@ const CHART_TITLES: Record<string, string> = {
     .chart-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
     .chart-value[data-tone='positive'] { color: var(--amount-in); }
     .chart-value[data-tone='negative'] { color: var(--amount-out); }
+    .bank-gap { display: inline-flex; align-items: flex-start; gap: 5px; margin-top: 4px; font-size: 12px; color: var(--color-warning); text-decoration: none; }
+    .bank-gap relay-icon { flex: none; margin-top: 1px; }
+    .bank-gap:hover span { text-decoration: underline; }
     .performance-skeleton { display: inline-block; width: 9rem; height: 28px; }
     .performance-note { margin: 0; padding: 0 16px 12px; font-size: 12.5px; }
   `,
@@ -215,6 +219,13 @@ const CHART_TITLES: Record<string, string> = {
             <div>
               <p class="chart-title">{{ chartTitle() }}</p>
               <p class="chart-value privacy-sensitive">{{ balance() }}</p>
+              @if (bankGap(); as gap) {
+                <a class="bank-gap" routerLink="/settings" [queryParams]="{ section: 'bank_evidence', account_id: current.id }"
+                  title="Relay no coincide con el último saldo que informó el banco">
+                  <relay-icon name="triangle-alert" />
+                  <span>Saldo real más reciente en el banco: <span class="privacy-sensitive">{{ gap.amount }}</span>@if (gap.when) { ({{ gap.when }})}. Hace falta sincronizar.</span>
+                </a>
+              }
               @if (trend(); as change) {
                 <p class="trend" [attr.data-tone]="change.tone">
                   <span class="privacy-sensitive">{{ change.value }}</span>
@@ -356,6 +367,7 @@ export class AccountDetailPage {
   private readonly tx = inject(Transactions);
   private readonly accounts = inject(AccountsApi);
   private readonly admin = inject(SettingsAdminApi);
+  private readonly evidence = inject(BankEvidenceApi);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   protected readonly finance = inject(Finance);
@@ -394,6 +406,9 @@ export class AccountDetailPage {
   protected readonly chartTitle = computed(() => CHART_TITLES[this.account()?.account_type ?? ''] ?? 'Saldo');
   protected readonly rangeLabel = computed(() => RANGES.find((option) => option.value === this.range())?.label ?? '');
   protected readonly comparison = computed(() => RANGES.find((option) => option.value === this.range())?.comparison ?? '');
+  /** The bank's latest balance when it disagrees with Relay's (null: in step or no bank evidence). */
+  protected readonly bankGap = signal<BankBalanceGap | null>(null);
+
   protected readonly balance = computed(() => {
     const account = this.account();
     return account ? formatMoney(account.balance_cents, account.currency) : '';
@@ -477,6 +492,12 @@ export class AccountDetailPage {
       this.tx.revision();
       if (!currency) return;
       untracked(() => void this.loadBalances(id, range, currency));
+    });
+    effect(() => {
+      const account = this.account();
+      this.tx.revision();
+      if (!account) return;
+      untracked(() => void this.loadBankGap(account));
     });
     effect(() => {
       const id = this.id();
@@ -585,6 +606,20 @@ export class AccountDetailPage {
       else this.flash(state?.syncing ? 'La sincronización sigue en segundo plano' : 'Saldos actualizados');
       void this.refresh();
     }, 2000);
+  }
+
+  private bankGapRequest = 0;
+
+  private async loadBankGap(account: Account): Promise<void> {
+    const request = ++this.bankGapRequest;
+    try {
+      const [linked] = await this.evidence.sources({ account_id: account.id });
+      const source = linked ? await this.evidence.source(linked.id) : null;
+      if (request === this.bankGapRequest) this.bankGap.set(source ? bankBalanceGap(account, source) : null);
+    } catch {
+      // Optional hint: without access to the evidence the card just shows Relay's balance.
+      if (request === this.bankGapRequest) this.bankGap.set(null);
+    }
   }
 
   private async loadDetails(id: string): Promise<void> {

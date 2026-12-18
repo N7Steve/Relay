@@ -105,6 +105,7 @@ function money(value: string | null, currency: string, sign = false): string {
     .conn-badge--ok { color: var(--color-success); background-color: color-mix(in oklab, var(--color-success) 13%, transparent); }
     .conn-badge--warn { color: var(--color-warning); background-color: color-mix(in oklab, var(--color-warning) 13%, transparent); }
     .conn-badge--danger { color: var(--color-destructive); background-color: color-mix(in oklab, var(--color-destructive) 13%, transparent); }
+    .record-pending { padding: 0 6px; margin-right: 4px; font-size: 11px; }
     .conn-badge--muted { color: var(--text-secondary); background-color: var(--color-surface-inset); }
     .conn-controls { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--border-primary); }
     details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
@@ -258,7 +259,10 @@ function money(value: string | null, currency: string, sign = false): string {
               <time>{{ day(record.booked_on) }}</time>
               <span class="text">
                 <strong>{{ record.counterparty_name || record.description || record.remittance_information || 'Sin concepto' }}</strong>
-                <small>{{ secondary(record) }}</small>
+                <small>
+                  @if (record.pending) { <span class="conn-badge conn-badge--warn record-pending">En espera</span> }
+                  {{ secondary(record) }}
+                </small>
               </span>
               <span class="amount" [class.amount--credit]="record.direction === 'credit'">
                 {{ record.direction === 'credit' ? '+' : '−' }}{{ amount(record.amount, record.currency) }}

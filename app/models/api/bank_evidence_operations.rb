@@ -206,7 +206,7 @@ module Api::BankEvidenceOperations
         bank_reference: record.bank_reference, bank_transaction_code: record.bank_transaction_code,
         merchant_category_code: record.merchant_category_code, balance_after: bank_evidence_decimal(record.balance_after),
         original_amount: bank_evidence_decimal(record.original_amount), original_currency: record.original_currency,
-        exchange_rate: bank_evidence_decimal(record.exchange_rate), identity_key: record.identity_key,
+        exchange_rate: bank_evidence_decimal(record.exchange_rate), pending: record.pending, identity_key: record.identity_key,
         content_digest: record.content_digest, recorded_at: record.created_at.iso8601 }
     end
 

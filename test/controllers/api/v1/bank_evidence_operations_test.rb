@@ -48,6 +48,7 @@ class Api::V1::BankEvidenceOperationsTest < ActionDispatch::IntegrationTest
     invoke("search_bank_evidence", source_id: source["id"], search: "nomina", per_page: 1)
     credit = response.parsed_body["data"].sole
     assert_equal [ "credit", "1200.0", "-1200.0" ], credit.values_at("direction", "amount", "ledger_amount")
+    assert_equal false, credit["pending"]
 
     invoke("get_bank_evidence_record", record_id: credit["id"])
     assert_response :success, response.body
@@ -213,6 +214,16 @@ class Api::V1::BankEvidenceOperationsTest < ActionDispatch::IntegrationTest
     assert_nil latest["error"]
     assert_equal({ "outcome" => "partial", "authorization_required" => false, "overlapping" => true,
       "account_result" => { "outcome" => "failed", "http_status" => 401, "received_count" => 0 } }, latest["stats"])
+  end
+
+  test "search marks pending authorizations from the bank sync" do
+    source = @admin.family.bank_evidence_sources.create!(name: "Synced", currency: "EUR", account: @account, owner: @admin)
+    source.ingest!([ { "booked_on" => "2026-12-17", "amount" => "29.99", "direction" => "debit", "description" => "YouTube", "pending" => true } ],
+      submitted_by: nil, channel: "system")
+
+    invoke("search_bank_evidence", source_id: source.id)
+    assert_response :success, response.body
+    assert_equal [ true ], response.parsed_body["data"].map { |row| row["pending"] }
   end
 
   private

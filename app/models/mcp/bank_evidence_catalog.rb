@@ -33,7 +33,8 @@ class Mcp::BankEvidenceCatalog
         description: "Search original bank movements by booked date, absolute amount, direction, currency and text (description, counterparty, " \
           "remittance, reference). Without source_id or account_id it searches every readable source. Each record has amount (absolute), " \
           "direction (credit = money in, debit = money out) and ledger_amount with Relay's sign (positive = outflow), so it compares " \
-          "directly with search_transactions. Newest first unless order=asc. #{LAYER}"),
+          "directly with search_transactions. pending = true marks an authorization the bank has not booked yet: it is real spending, and the " \
+          "bank sync deletes it once it is booked (arriving as a booked record) or cancelled. Newest first unless order=asc. #{LAYER}"),
       c.definition("get_bank_evidence_record", { record_id: c::ID }, required: [ "record_id" ], read: true,
         description: "One bank movement with its original raw payload, the batch that brought it (channel, origin, submitter) and an integrity check of its content digest."),
       c.definition("list_bank_evidence_batches", c::PAGE.merge(source_id: c::ID), required: [ "source_id" ], read: true,

@@ -14,11 +14,15 @@ require "digest"
 #   later with more detail is still recognised.
 # - content_digest: SHA-256 of every stored field, raw payload included, to
 #   verify a record was not altered and to report duplicates that differ.
+#
+# `pending` marks a provisional movement the bank has not booked yet. It joins
+# both keys only when true, so booked lines keep the keys they always had and
+# a pending line never absorbs (or is absorbed by) its booked counterpart.
 class BankEvidence::Item
   FIELDS = %w[
     booked_on value_date amount direction currency description counterparty_name counterparty_account
     remittance_information bank_reference bank_transaction_code merchant_category_code balance_after
-    original_amount original_currency exchange_rate raw
+    original_amount original_currency exchange_rate pending raw
   ].freeze
   DIRECTIONS = %w[credit debit].freeze
   TEXT_LIMITS = {
@@ -26,7 +30,7 @@ class BankEvidence::Item
     "bank_reference" => 255, "bank_transaction_code" => 64, "merchant_category_code" => 8
   }.freeze
   IDENTITY_FIELDS = %w[booked_on direction amount currency bank_reference counterparty_name description remittance_information].freeze
-  DIGEST_FIELDS = (FIELDS - %w[raw]).freeze
+  DIGEST_FIELDS = (FIELDS - %w[raw pending]).freeze
   MAX_RAW_BYTES = 32.kilobytes
   MAX_INTEGER_DIGITS = 15
   KEY_VERSION = "v1".freeze
@@ -47,6 +51,10 @@ class BankEvidence::Item
 
   def booked_on
     attributes["booked_on"]
+  end
+
+  def pending?
+    attributes["pending"] == true
   end
 
   def identity_base
@@ -78,7 +86,9 @@ class BankEvidence::Item
   class << self
     def identity_base(attributes)
       values = canonical_values(attributes)
-      IDENTITY_FIELDS.map { |field| field.in?(%w[booked_on direction amount currency]) ? values[field] : values[field]&.downcase }.to_json
+      base = IDENTITY_FIELDS.map { |field| field.in?(%w[booked_on direction amount currency]) ? values[field] : values[field]&.downcase }
+      base << "pending" if attributes["pending"] == true
+      base.to_json
     end
 
     def identity_key(base, occurrence)
@@ -87,7 +97,9 @@ class BankEvidence::Item
 
     def content_digest(attributes, raw_payload)
       values = canonical_values(attributes)
-      Digest::SHA256.hexdigest([ KEY_VERSION, DIGEST_FIELDS.map { |field| values[field] }, raw_payload ].to_json)
+      parts = [ KEY_VERSION, DIGEST_FIELDS.map { |field| values[field] }, raw_payload ]
+      parts << "pending" if attributes["pending"] == true
+      Digest::SHA256.hexdigest(parts.to_json)
     end
 
     # Strings in a stable form: ISO dates and plain decimals ("45.1", "-3.0").
@@ -139,6 +151,7 @@ class BankEvidence::Item
       result["balance_after"] = decimal(data["balance_after"], "balance_after", scale: 4)
       result["original_amount"] = decimal(data["original_amount"], "original_amount", scale: 4, absolute: true)
       result["original_currency"] = data["original_currency"].present? ? currency(data["original_currency"], "original_currency") : nil
+      result["pending"] = boolean(data["pending"], "pending")
       result["exchange_rate"] = decimal(data["exchange_rate"], "exchange_rate", scale: 10, positive: true, integer_digits: 9)
       @raw_payload = raw(data["raw"])
       result
@@ -181,6 +194,14 @@ class BankEvidence::Item
       @errors << "#{@label}.#{field} must not be negative (use direction)" if absolute && number.negative?
       @errors << "#{@label}.#{field} must be positive" if positive && !number.positive?
       number.zero? ? BigDecimal("0") : number
+    end
+
+    def boolean(value, field)
+      return false if value.nil?
+      return value if value == true || value == false
+
+      @errors << "#{@label}.#{field} must be true or false"
+      false
     end
 
     def currency(value, field)

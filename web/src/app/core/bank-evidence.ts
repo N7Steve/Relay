@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Api } from './api';
+import { dayLabel, formatMoney, isoDate, minorUnits } from './format';
 
 /**
  * Bank evidence: the original movements a bank reported, kept apart from
@@ -116,6 +117,8 @@ export interface EvidenceRecord {
   original_amount: string | null;
   original_currency: string | null;
   exchange_rate: string | null;
+  /** Authorization the bank has not booked yet; the sync replaces it once booked or cancelled. */
+  pending?: boolean;
   identity_key: string;
   content_digest: string;
   recorded_at: string;
@@ -435,4 +438,42 @@ export function chunkByDay(items: EvidenceItem[], size = MAX_BATCH_ITEMS): Evide
   }
   if (current.length) chunks.push(current);
   return chunks;
+}
+
+export interface BankBalanceGap {
+  /** Latest balance the bank reported, formatted. */
+  amount: string;
+  /** When it was observed: the last sync time, or the bank's balance date. */
+  when: string | null;
+  sourceId: string;
+}
+
+/**
+ * The bank's latest reported balance when it differs from Relay's balance for
+ * the linked account, or null when they agree or there is nothing comparable.
+ * A liability is compared by magnitude: banks report card debt with either sign.
+ */
+export function bankBalanceGap(
+  account: { balance_cents: number; currency: string; classification: 'asset' | 'liability' },
+  source: EvidenceSource,
+  today = new Date(),
+): BankBalanceGap | null {
+  const balance = source.latest_balance;
+  if (!balance || balance.currency !== account.currency) return null;
+  const units = minorUnits(balance.currency);
+  const bankCents = Math.round(Number(balance.amount) * units);
+  if (!Number.isFinite(bankCents)) return null;
+  const relay = account.classification === 'liability' ? Math.abs(account.balance_cents) : account.balance_cents;
+  const bank = account.classification === 'liability' ? Math.abs(bankCents) : bankCents;
+  if (relay === bank) return null;
+
+  const synced = source.bank_connection?.last_synced_at;
+  let when: string | null = null;
+  if (synced) {
+    const at = new Date(synced);
+    when = `${dayLabel(isoDate(at), today).toLocaleLowerCase('es')}, ${at.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+  } else if (balance.date) {
+    when = dayLabel(balance.date, today).toLocaleLowerCase('es');
+  }
+  return { amount: formatMoney(bankCents, balance.currency), when, sourceId: source.id };
 }

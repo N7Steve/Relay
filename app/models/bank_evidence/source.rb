@@ -53,7 +53,7 @@ class BankEvidence::Source < ApplicationRecord
   def latest_balance_observation
     batch_amount, batch_date = batches.where.not(balance_amount: nil)
       .order(Arel.sql("balance_date DESC NULLS LAST"), created_at: :desc, id: :desc).pick(:balance_amount, :balance_date)
-    record_amount, record_date = records.where(currency: currency).where.not(balance_after: nil)
+    record_amount, record_date = records.booked.where(currency: currency).where.not(balance_after: nil)
       .reverse_chronological.pick(:balance_after, :booked_on)
     observation = if record_date && (!batch_date || record_date > batch_date)
       { amount: record_amount, date: record_date, currency: currency, origin: "record" }
@@ -68,6 +68,13 @@ class BankEvidence::Source < ApplicationRecord
     end
 
     observation
+  end
+
+  # Deletes the pending records the bank no longer lists as pending (booked or
+  # cancelled). `current_digests` are the content digests of the pending items
+  # of a complete fetch; those records stay, so resending them is a duplicate.
+  def discard_stale_pending!(current_digests)
+    records.pending.where.not(content_digest: current_digests.to_a).delete_all
   end
 
   # Records the items as one batch, all or nothing. Lines already kept are

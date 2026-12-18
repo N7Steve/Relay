@@ -28502,11 +28502,14 @@ paths:
         source_id or account_id it searches every readable source. Each record has
         amount (absolute), direction (credit = money in, debit = money out) and ledger_amount
         with Relay''s sign (positive = outflow), so it compares directly with search_transactions.
-        Newest first unless order=asc. Bank evidence is factual history of what the
-        bank reported, separate from Relay''s ledger: it never creates, changes or
-        conditions Relay movements, balances or reports, and keeps no correspondence
-        with them. Relay stays the accounting authority; reconcile by comparing with
-        search_transactions and propose ledger changes with the usual tools.'
+        pending = true marks an authorization the bank has not booked yet: it is real
+        spending, and the bank sync deletes it once it is booked (arriving as a booked
+        record) or cancelled. Newest first unless order=asc. Bank evidence is factual
+        history of what the bank reported, separate from Relay''s ledger: it never
+        creates, changes or conditions Relay movements, balances or reports, and keeps
+        no correspondence with them. Relay stays the accounting authority; reconcile
+        by comparing with search_transactions and propose ledger changes with the
+        usual tools.'
       tags:
       - Daily operations
       security:

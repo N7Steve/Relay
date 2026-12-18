@@ -422,17 +422,23 @@ class EnableBankingItem::Importer
       counts = { received_count: 0, inserted_count: 0, duplicate_count: 0, differing_count: 0, batches_created: 0 }
       start_date = determine_sync_start_date(source)
 
-      all_transactions, complete = fetch_paginated_transactions(
-        enable_banking_account,
-        start_date: start_date,
-        transaction_status: "BOOK",
-        psu_headers: enable_banking_item.build_psu_headers
-      )
+      all_transactions, complete, pending_listed = fetch_all_transactions(enable_banking_account, start_date)
       counts[:fetched_count] = all_transactions.size
 
-      # Some banks return authorizations even for a BOOK request or ignore date_from.
-      booked = all_transactions.reject { |tx| tx.with_indifferent_access[:status].to_s.upcase == "PDNG" }
-      items = filter_transactions_by_date(booked, start_date).filter_map { |tx| BankEvidence::EnableBankingFormat.item(tx) }
+      # Pending authorizations are real spending for Relay: they are kept as
+      # provisional evidence. They skip the date filter because the bank lists
+      # them as pending today, whatever date they carry. Some ASPSPs ignore date_from.
+      pending, booked = all_transactions.partition { |tx| BankEvidence::EnableBankingFormat.pending?(tx) }
+      items = (filter_transactions_by_date(booked, start_date) + pending).filter_map { |tx| BankEvidence::EnableBankingFormat.item(tx) }
+      pending_items = items.select { |item| item["pending"] }
+      counts[:pending_count] = pending_items.size
+
+      # A complete listing is the bank's current set of pending movements: the
+      # ones it no longer lists were booked (and arrive as booked) or cancelled.
+      if complete && pending_listed
+        digests = pending_items.map { |item| BankEvidence::Item.new(item, default_currency: source.currency).content_digest }
+        counts[:pending_discarded_count] = source.discard_stale_pending!(digests)
+      end
 
       chunks = chunk_items_by_day(items)
       label = "Enable Banking (#{enable_banking_item.aspsp_name.presence || enable_banking_item.name})"
@@ -491,6 +497,23 @@ class EnableBankingItem::Importer
 
       chunks << current if current.any?
       chunks
+    end
+
+    # Booked and pending movements in one request (no status filter), so pending
+    # authorizations cost no extra call against the bank's daily access limit.
+    # An ASPSP that refuses the unfiltered request falls back to BOOK only; that
+    # listing says nothing about pending movements (third value false).
+    def fetch_all_transactions(enable_banking_account, start_date)
+      psu_headers = enable_banking_item.build_psu_headers
+      transactions, complete = fetch_paginated_transactions(enable_banking_account, start_date: start_date,
+        transaction_status: nil, psu_headers: psu_headers)
+      [ transactions, complete, true ]
+    rescue Provider::EnableBanking::EnableBankingError => e
+      raise unless [ :validation_error, :bad_request ].include?(e.error_type) && !e.wrong_transactions_period?
+
+      transactions, complete = fetch_paginated_transactions(enable_banking_account, start_date: start_date,
+        transaction_status: "BOOK", psu_headers: psu_headers)
+      [ transactions, complete, false ]
     end
 
     def fetch_paginated_transactions(enable_banking_account, start_date:, transaction_status:, psu_headers: {})

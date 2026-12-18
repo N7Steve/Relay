@@ -136,6 +136,24 @@ class BankEvidence::IngestionTest < ActiveSupport::TestCase
     end
   end
 
+  test "pending lines come only from the bank sync, never absorb booked twins and leave booked keys unchanged" do
+    coffee = line("2026-11-02", "2.40", "debit", description: "CAFE")
+    booked_key = ingest([ coffee ]).records.first.identity_key
+
+    error = assert_raises(BankEvidence::Invalid) { ingest([ coffee.merge("pending" => true) ]) }
+    assert_includes error.errors.join, "pending movements are accepted only from the bank synchronization"
+
+    batch = @source.ingest!([ coffee.merge("pending" => true), coffee ], submitted_by: nil, channel: "system")
+    assert_equal [ 2, 1, 1 ], batch.slice(:received_count, :inserted_count, :duplicate_count).values
+    pending = @source.records.pending.sole
+    assert pending.intact?
+    assert_equal booked_key, @source.records.booked.sole.identity_key
+
+    assert_equal 0, @source.discard_stale_pending!([ pending.content_digest ])
+    assert_equal 1, @source.discard_stale_pending!([])
+    assert_equal 1, @source.records.count
+  end
+
   private
     def line(date, amount, direction, **fields)
       { "booked_on" => date, "amount" => amount, "direction" => direction }.merge(fields.stringify_keys)

@@ -24,7 +24,7 @@ class BankEvidence::EnableBankingFormatTest < ActiveSupport::TestCase
     assert BankEvidence::Item.new(item, default_currency: "EUR").valid?
   end
 
-  test "credits name the debtor, sign decides a missing indicator and pending lines are not evidence" do
+  test "credits name the debtor, sign decides a missing indicator and pending lines are provisional evidence" do
     credit = BankEvidence::EnableBankingFormat.item("booking_date" => "2026-11-01T10:00:00Z", "credit_debit_indicator" => "CRDT",
       "transaction_amount" => { "amount" => "1200", "currency" => "EUR" }, "debtor_name" => "ACME SL", "entry_reference" => "ER-9")
     assert_equal [ "2026-11-01", "credit", "ACME SL", "ER-9" ], credit.values_at("booked_on", "direction", "counterparty_name", "bank_reference")
@@ -32,6 +32,11 @@ class BankEvidence::EnableBankingFormatTest < ActiveSupport::TestCase
     signed = BankEvidence::EnableBankingFormat.item("booking_date" => "2026-11-01", "transaction_amount" => { "amount" => "-3.20", "currency" => "EUR" })
     assert_equal [ "3.20", "debit" ], signed.values_at("amount", "direction")
 
-    assert_nil BankEvidence::EnableBankingFormat.item("status" => "PDNG", "booking_date" => "2026-11-01")
+    pending = BankEvidence::EnableBankingFormat.item("status" => "PDNG", "booking_date" => "2026-11-01", "transaction_amount" => { "amount" => "-9.99", "currency" => "EUR" })
+    assert_equal [ "2026-11-01", true ], pending.values_at("booked_on", "pending")
+    assert_not BankEvidence::EnableBankingFormat.item("status" => "BOOK", "booking_date" => "2026-11-01", "transaction_amount" => { "amount" => "1", "currency" => "EUR" }).key?("pending")
+
+    undated = BankEvidence::EnableBankingFormat.item({ "status" => "PDNG", "transaction_amount" => { "amount" => "5", "currency" => "EUR" } }, Date.new(2026, 12, 18))
+    assert_equal "2026-12-18", undated["booked_on"]
   end
 end

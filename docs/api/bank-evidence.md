@@ -19,12 +19,17 @@ observado, no un registro contable.
   y alimentarla.
 - **Acumulativa e inmutable.** Los registros y lotes no se editan nunca. Solo
   se borran eliminando la fuente completa (acción explícita, con confirmación).
+  Excepción: los movimientos en espera de Enable Banking (`pending: true`) son
+  provisionales; cada sincronización completa borra los que el banco ya no
+  lista como pendientes (contabilizados, que llegan como registro nuevo, o
+  cancelados).
   Borrar o desvincular la cuenta conserva la evidencia (`account_id` pasa a
   `NULL`).
 - **Enable Banking como proveedor de evidencia.** Enable Banking actúa
   exclusivamente como conector de esta capa de evidencia bancaria: nunca crea
   cuentas financieras nuevas ni modifica movimientos, saldos, valoraciones o
-  cálculos de Relay. Las transacciones contabilizadas (`BOOK`) se traducen con
+  cálculos de Relay. Las transacciones contabilizadas (`BOOK`) y en espera
+  (`PDNG`, en la misma petición sin filtro de estado) se traducen con
   `BankEvidence::EnableBankingFormat` y se ingieren mediante el mismo contrato
   canónico (`channel: "system"`), preservando procedencia, inmutabilidad y
   deduplicación determinista. Desconectar o desvincular el banco conserva todo
@@ -104,7 +109,8 @@ fuente), `value_date`, `description`, `counterparty_name`,
 `counterparty_account`, `remittance_information`, `bank_reference`,
 `bank_transaction_code`, `merchant_category_code`, `balance_after` (con signo),
 `original_amount`, `original_currency`, `exchange_rate` y `raw` (objeto, hasta
-32 KiB). Solo movimientos contabilizados: los pendientes no son evidencia.
+32 KiB). La ingestión manual solo admite movimientos contabilizados; `pending`
+lo marca únicamente la sincronización bancaria.
 
 Relay web acepta CSV con cabecera canónica (coma, punto y coma o tabulador;
 fechas `YYYY-MM-DD` o `DD/MM/AAAA`; importes `1.234,56` o `1234.56`) o JSON.

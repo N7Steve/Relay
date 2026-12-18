@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_12_190000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_18_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -301,6 +301,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_190000) do
     t.string "merchant_category_code"
     t.decimal "original_amount", precision: 19, scale: 4
     t.string "original_currency"
+    t.boolean "pending", default: false, null: false
     t.text "raw_payload"
     t.text "remittance_information"
     t.uuid "source_id", null: false
@@ -313,6 +314,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_190000) do
     t.index ["source_id", "booked_on", "created_at", "id"], name: "index_bank_evidence_records_on_source_id_chronology"
     t.index ["source_id", "content_digest"], name: "index_bank_evidence_records_on_source_id_and_content_digest"
     t.index ["source_id", "identity_key"], name: "index_bank_evidence_records_on_source_id_and_identity_key", unique: true
+    t.index ["source_id"], name: "index_bank_evidence_records_pending_by_source", where: "pending"
     t.check_constraint "amount >= 0::numeric", name: "bank_evidence_records_amount_absolute"
     t.check_constraint "direction::text = ANY (ARRAY['credit'::character varying::text, 'debit'::character varying::text])", name: "bank_evidence_records_direction"
   end

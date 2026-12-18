@@ -82,7 +82,10 @@ so operators can inspect it in the super-admin `/settings/debug` UI.
 
 ## Provider metadata and import protection
 
-Enable Banking fetches BOOK only and discards PDNG authorizations. Historical
+Enable Banking fetches booked and pending (PDNG) movements in one unfiltered
+request (falling back to BOOK if the ASPSP refuses it). Pending ones become
+provisional bank evidence (`pending: true`) that each complete sync replaces;
+Relay has no posting status of its own and treats them as real. Historical
 provider flags remain available solely for settlement matching and backups.
 There is no bank posting status in financial reports or transaction inputs.
 `Entry.import_protected` governs
@@ -126,7 +129,9 @@ Relay no ofrece estado bancario pendiente. Todos los movimientos existentes
 participan en saldos, informes y previsiones con sus exclusiones habituales,
 aunque conserven `posting_status` o flags históricos en `extra`. El MCP y la
 API compartida rechazan `posting_status`; se retira `syncs_include_pending`.
-Enable Banking solicita solo BOOK y descarta autorizaciones PDNG. Los metadatos
+Enable Banking (desde el 18 diciembre 2026) solicita BOOK y PDNG juntos; los
+PDNG quedan como evidencia provisional que la siguiente sincronización completa
+sustituye. Los metadatos
 históricos se conservan para restauraciones
 y reconciliación de duplicados, sin excluir movimientos por estado bancario.
 No se altera la confirmación de Agenda, transferencias ni propuestas MCP.
