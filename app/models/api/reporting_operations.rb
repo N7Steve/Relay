@@ -227,9 +227,15 @@ module Api::ReportingOperations
   def get_financial_overview(args)
     months_count = args.fetch("months", 3)
     today = Date.current
-    current_month_start = today.beginning_of_month
+    # The family's month start day (e.g. the 25th) defines "this month", as in Informes.
+    current_month_start = family.custom_month_start_for(today)
     current_period = Period.custom(start_date: current_month_start, end_date: today)
-    previous_period = current_period.previous
+    # Same elapsed days of the previous family month, capped at its end.
+    previous_month_start = current_month_start.prev_month
+    previous_period = Period.custom(
+      start_date: previous_month_start,
+      end_date: [ previous_month_start + (today - current_month_start), family.custom_month_end_for(previous_month_start) ].min
+    )
 
     finance_accounts = report_accounts({}, include_tax_advantaged: true)
     cash_accounts = report_accounts({})
@@ -244,14 +250,17 @@ module Api::ReportingOperations
     current_adjusted_savings = current_totals.income - current_adjusted
 
     recent_months = (0...months_count).map { |offset| current_month_start.prev_month(offset) }.reverse.map do |month_start|
-      month_end = [ month_start.end_of_month, today ].min
+      full_end = family.custom_month_end_for(month_start)
+      month_end = [ full_end, today ].min
       period = Period.custom(start_date: month_start, end_date: month_end)
       totals = activity.totals(period: period)
       adjusted = shared.calculate_adjusted_expenses(period)
       net_savings = totals.income.amount - totals.expenses.amount
       {
-        month: month_start.iso8601,
-        partial: month_end < month_start.end_of_month,
+        month: overview_display_month(month_start).iso8601,
+        start_date: period.start_date.iso8601,
+        end_date: period.end_date.iso8601,
+        partial: month_end < full_end,
         income: totals.income.amount.to_d.to_s("F"),
         expenses: totals.expenses.amount.to_d.to_s("F"),
         adjusted_expenses: adjusted.amount.to_d.to_s("F"),
@@ -290,7 +299,7 @@ module Api::ReportingOperations
       []
     end
 
-    agenda = ScheduledPayment::Agenda.new(family: family, user: user, month: current_month_start.iso8601)
+    agenda = ScheduledPayment::Agenda.new(family: family, user: user, month: today.beginning_of_month.iso8601)
     recent_insights = if user.preview_features_enabled? && access.complete_account_visibility?
       family.insights.for_product_frontend.visible.ordered.order(:id).limit(5).map { |row| insight_json(row) }
     else
@@ -528,6 +537,13 @@ module Api::ReportingOperations
         { category_id: category.id, name: category.name, color: category.color, icon: category.lucide_icon,
           total: total.to_s("F"), count: entries.length }
       end.sort_by { |sub| [ -sub[:total].to_d, sub[:name], sub[:category_id] ] }
+    end
+
+    # Calendar month a family month represents: periods starting after the
+    # 15th are named after the month they end in (25 Nov – 24 Dec is December).
+    def overview_display_month(period_start)
+      month = period_start.beginning_of_month
+      family.month_start_day > 15 ? month.next_month : month
     end
 
     def report_period(args, max_days: 3660)

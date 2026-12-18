@@ -354,6 +354,30 @@ class Api::V1::ReportingOperationsTest < ActionDispatch::IntegrationTest
     assert_equal [ "Weekend" ], row.dig("transaction", "tag_names")
   end
 
+  test "financial overview follows the family month start day" do
+    @user.family.update!(month_start_day: 25)
+    account = accounts(:depository)
+    travel_to Date.new(2026, 12, 18) do
+      invoke("get_financial_overview", months: 2)
+      before = response.parsed_body
+      account.entries.create!(name: "Salary", date: Date.new(2026, 11, 26), amount: -1000, currency: "USD", entryable: Transaction.new)
+      account.entries.create!(name: "Old salary", date: Date.new(2026, 11, 20), amount: -500, currency: "USD", entryable: Transaction.new)
+
+      invoke("get_financial_overview", months: 2)
+      assert_response :success, response.body
+      current = response.parsed_body.fetch("current_month")
+      assert_equal({ "start_date" => "2026-11-25", "end_date" => "2026-12-18" }, current.fetch("period"))
+      assert_equal({ "start_date" => "2026-10-25", "end_date" => "2026-11-17" }, current.fetch("previous_period"))
+      assert_equal 1000, current.dig("income", "amount").to_d - before.dig("current_month", "income", "amount").to_d
+
+      months = response.parsed_body.fetch("recent_months")
+      assert_equal %w[2026-11-01 2026-12-01], months.map { |row| row.fetch("month") }
+      assert_equal %w[2026-10-25 2026-11-25], months.map { |row| row.fetch("start_date") }
+      assert_equal [ false, true ], months.map { |row| row.fetch("partial") }
+      assert_equal [ 500, 1000 ], months.each_with_index.map { |row, i| row.fetch("income").to_d - before.dig("recent_months", i, "income").to_d }
+    end
+  end
+
   private
     def invoke(name, args)
       post "/api/v1/actions/#{name}", params: { arguments: args }, headers: { "X-Api-Key" => @key.display_key }, as: :json

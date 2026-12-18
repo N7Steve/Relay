@@ -3,7 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../core/api';
 import { ACCOUNT_TYPE_STYLE, Finance, type MoneyValue, groupTotal } from '../core/finance';
-import { dayLabel, formatMoney, isoDate, minorUnits } from '../core/format';
+import { dayLabel, formatMoney, isoDate, minorUnits, parseDate } from '../core/format';
 import { type FinancialOverview, Overview, percentChange } from '../core/overview';
 import {
   type AgendaOccurrence,
@@ -666,7 +666,7 @@ export class HomePage {
         expenses: (Number(row.expenses) / max) * 100,
         net,
         netLabel: netLabel.replace(/,\d+(?=\s)/, ''),
-        title: `${row.month.slice(0, 7)} · ahorro ${netLabel}`,
+        title: `${row.start_date} – ${row.end_date} · ahorro ${netLabel}`,
       };
     });
   });
@@ -826,12 +826,17 @@ export class HomePage {
     const now = new Date();
     const start = monthStart(now);
     void this.loadRecent();
-    void this.overviewApi
-      .load(6)
-      .then((data) => this.overview.set(data))
-      .catch(() => undefined);
-    void this.reports
-      .spendingTrend({ type: 'monthly', start, end: now })
+    // The overview resolves the family's month start day (e.g. the 25th); the spending
+    // trend follows that period, falling back to the calendar month if it is unavailable.
+    const overview = this.overviewApi.load(6).then(
+      (data) => {
+        this.overview.set(data);
+        return parseDate(data.current_month.period.start_date);
+      },
+      () => start,
+    );
+    void overview
+      .then((periodStart) => this.reports.spendingTrend({ type: 'monthly', start: periodStart, end: now }))
       .then((trend) => this.spending.set(trend))
       .catch(() => this.spendingError.set(true));
     try {

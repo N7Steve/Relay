@@ -3,7 +3,10 @@ import { Api } from './api';
 import type { MoneyAmount } from './planning';
 
 export interface OverviewMonth {
+  /** Calendar month the family period is named after (YYYY-MM-01). */
   month: string;
+  start_date: string;
+  end_date: string;
   partial: boolean;
   income: string;
   expenses: string;
