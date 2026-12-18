@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { errorMessage } from '../core/api';
 import { Transactions, categoryOptions } from '../core/transactions';
 import { Icon } from './icon';
 
@@ -109,7 +110,21 @@ export interface PickerOption {
             </button>
           </li>
         } @empty {
-          <li class="picker-empty muted small">Sin resultados.</li>
+          @if (!creatable()) {
+            <li class="picker-empty muted small">Sin resultados.</li>
+          }
+        }
+        @if (creatable(); as name) {
+          <li>
+            <button type="button" role="option" class="picker-option" [class.active]="active() === filtered().length"
+              [attr.aria-selected]="false" [disabled]="creating()" (mouseenter)="active.set(filtered().length)" (click)="create.emit(name)">
+              <span class="picker-dot" [style.--pill]="neutral"><relay-icon [name]="creating() ? 'loader-circle' : 'plus'" [class.spin]="creating()" /></span>
+              <span class="truncate">{{ createLabel() }} «{{ name }}»</span>
+            </button>
+          </li>
+        }
+        @if (createError(); as message) {
+          <li class="picker-empty"><p class="alert alert--error" role="alert">{{ message }}</p></li>
         }
       </ul>
     </div>
@@ -121,9 +136,16 @@ export class OptionPicker {
   readonly selectedId = input<string | null>(null);
   readonly label = input('Elegir');
   readonly placeholder = input('Buscar…');
+  /** When set, a search with no exact match offers this action with the typed text (e.g. "Añadir comercio"). */
+  readonly createLabel = input<string | null>(null);
+  readonly creating = input(false);
+  readonly createError = input<string | null>(null);
   readonly picked = output<string | null>();
   readonly closed = output<void>();
+  /** The trimmed search text, when the create action is chosen. The host closes the picker once done. */
+  readonly create = output<string>();
 
+  protected readonly neutral = NEUTRAL;
   protected readonly query = signal('');
   protected readonly active = signal(0);
   protected readonly broken = signal(new Set<string>());
@@ -134,6 +156,14 @@ export class OptionPicker {
     const query = searchable(this.query().trim());
     if (!query) return this.options();
     return this.options().filter((option) => searchable(`${option.name} ${option.keywords ?? ''}`).includes(query));
+  });
+
+  /** The typed name to create, when creating is enabled and no option already has that name. */
+  protected readonly creatable = computed(() => {
+    const name = this.query().trim();
+    if (!this.createLabel() || !name) return null;
+    const wanted = searchable(name);
+    return this.options().some((option) => option.id && searchable(option.name) === wanted) ? null : name;
   });
 
   constructor() {
@@ -150,7 +180,7 @@ export class OptionPicker {
   }
 
   protected onKey(event: KeyboardEvent): void {
-    const count = this.filtered().length;
+    const count = this.filtered().length + (this.creatable() ? 1 : 0);
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       this.active.update((index) => Math.min(count - 1, index + 1));
@@ -160,7 +190,9 @@ export class OptionPicker {
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const option = this.filtered()[this.active()];
+      const name = this.creatable();
       if (option) this.choose(option.id);
+      else if (name && !this.creating()) this.create.emit(name);
     }
   }
 
@@ -211,7 +243,8 @@ export class CategoryPicker {
   host: { style: 'display: contents' },
   template: `
     <relay-option-picker [anchor]="anchor()" [options]="options()" [selectedId]="selectedId()" label="Elegir comercio"
-      placeholder="Buscar comercio…" (picked)="picked.emit($event)" (closed)="closed.emit()" />
+      placeholder="Buscar comercio…" createLabel="Añadir comercio" [creating]="creating()" [createError]="createError()"
+      (picked)="picked.emit($event)" (closed)="closed.emit()" (create)="create($event)" />
   `,
 })
 export class MerchantPicker {
@@ -227,9 +260,27 @@ export class MerchantPicker {
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
       .map((merchant) => ({ id: merchant.id, name: merchant.name, color: merchantTone(merchant.name), logo: merchant.logo_url })),
   ]);
+  protected readonly creating = signal(false);
+  protected readonly createError = signal<string | null>(null);
 
   constructor() {
     void this.tx.loadReferences().catch(() => undefined);
+  }
+
+  /** Creates a household merchant with the searched name and picks it. */
+  protected async create(name: string): Promise<void> {
+    if (this.creating()) return;
+    this.creating.set(true);
+    this.createError.set(null);
+    try {
+      const merchant = await this.tx.createMerchant(name);
+      this.picked.emit(merchant.id);
+      this.closed.emit();
+    } catch (err) {
+      this.createError.set(errorMessage(err));
+    } finally {
+      this.creating.set(false);
+    }
   }
 }
 

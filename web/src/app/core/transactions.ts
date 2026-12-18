@@ -275,6 +275,14 @@ export class Transactions {
     this.revision.update((value) => value + 1);
   }
 
+  /** A household merchant with just a name; added to `merchants` so pickers offer it at once. */
+  async createMerchant(name: string): Promise<Merchant> {
+    const created = await this.api.post<Merchant>('/merchants', { merchant: { name } });
+    const merchant = { id: created.id, name: created.name, logo_url: created.logo_url ?? null };
+    this.merchants.update((merchants) => [...merchants.filter((item) => item.id !== merchant.id), merchant]);
+    return merchant;
+  }
+
   /** Categories and tags, loaded once per session. */
   loadReferences(): Promise<void> {
     this.references ??= Promise.all([
