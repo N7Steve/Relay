@@ -19,6 +19,7 @@ require Rails.root.join("db/migrate/20261211100000_create_bank_evidence")
 require Rails.root.join("db/migrate/20261212190000_link_enable_banking_to_bank_evidence")
 require Rails.root.join("db/migrate/20261218120000_add_pending_to_bank_evidence_records")
 require Rails.root.join("db/migrate/20261219100000_create_curation_knowledge_and_consolidations")
+require Rails.root.join("db/migrate/20261219150000_add_pending_corrections_to_review_points")
 
 class RemoveRetiredProductPersistenceMigrationTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
@@ -125,6 +126,7 @@ class RemoveRetiredProductPersistenceMigrationTest < ActiveSupport::TestCase
     ActiveRecord::Migration.suppress_messages { AddPendingToBankEvidenceRecords.new.migrate(:up) }
     ActiveRecord::Migration.suppress_messages { CreateCurationKnowledgeAndConsolidations.new.migrate(:up) }
     assert_equal 0, connection.select_value("SELECT COUNT(*) FROM knowledge_entries"), "upgrades never seed personal knowledge"
+    ActiveRecord::Migration.suppress_messages { AddPendingCorrectionsToReviewPoints.new.migrate(:up) }
     actual_columns = connection.tables.excluding("schema_migrations", "ar_internal_metadata").to_h do |table|
       [ table, connection.columns(table).map { |column| [ column.name, column.sql_type, column.default, column.null ] }.sort_by(&:first) ]
     end

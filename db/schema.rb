@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_19_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -63,6 +63,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_100000) do
     t.string "channel", default: "web", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "corrections_snapshot"
+    t.integer "corrections_count"
+    t.datetime "superseded_at"
+    t.datetime "reviewed_at"
     t.index ["account_id", "created_at"], name: "index_account_review_points_on_account_id_and_created_at"
     t.index ["created_by_id"], name: "index_account_review_points_on_created_by_id"
     t.check_constraint "channel::text = ANY (ARRAY['web'::character varying, 'api'::character varying, 'mcp'::character varying, 'system'::character varying]::text[])", name: "account_review_points_channel"
@@ -1242,6 +1246,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_100000) do
     t.jsonb "authority", default: {}, null: false
     t.datetime "created_at", null: false
     t.string "credential_name", null: false
+    t.jsonb "curation_baseline"
     t.uuid "family_id", null: false
     t.datetime "finished_at"
     t.jsonb "operations", default: [], null: false

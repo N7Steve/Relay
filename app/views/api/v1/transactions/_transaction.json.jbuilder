@@ -43,6 +43,10 @@ json.editable_fields edit_policy.editable_fields
 json.deletable edit_policy.deletable?
 json.locked_by edit_policy.locked_by
 json.household_contribution edit_policy.locked?("household_contribution")
+# The latest consolidation covering the movement's date: editing stays
+# possible, but that consolidation will be reported as affected.
+consolidated_as_of = @consolidated_through ? @consolidated_through[account.id] : account.consolidations.maximum(:as_of)
+json.consolidated_through(consolidated_as_of && transaction.entry.date <= consolidated_as_of ? consolidated_as_of : nil)
 
 # Account information
 json.account do

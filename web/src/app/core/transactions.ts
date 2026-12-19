@@ -68,6 +68,8 @@ export interface Transaction {
   deletable?: boolean;
   locked_by?: LockedBy | null;
   household_contribution?: boolean;
+  /** The account's latest consolidation when it covers this movement; editing stays possible but affects it. */
+  consolidated_through?: string | null;
   account: { id: string; name: string; account_type: string };
   category: CategoryRef | null;
   merchant: { id: string; name: string; logo_url: string | null } | null;

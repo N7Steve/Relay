@@ -85,6 +85,32 @@ class Api::V1::CurationOperationsTest < ActionDispatch::IntegrationTest
 
     invoke("list_review_points", account_id: @account.id)
     assert_equal 1, response.parsed_body["data"].sole.dig("changes", "modified_count")
+    assert_equal "open", response.parsed_body["data"].sole["corrections_status"]
+  end
+
+  test "a new review point keeps unanalyzed corrections until an agent reports them reviewed" do
+    invoke("create_review_point", account_id: @account.id, idempotency_key: "p1")
+    first = response.parsed_body["id"]
+    @entry.update!(name: "Remuneración cuenta nómina")
+
+    invoke("create_review_point", account_id: @account.id, idempotency_key: "p2")
+    assert_response :success, response.body
+    assert_equal [ first ], response.parsed_body["pending_review"].map { |row| row["id"] }
+
+    invoke("get_context")
+    assert_equal [ { "account_id" => @account.id, "review_points" => 1 } ], response.parsed_body.dig("curation", "pending_corrections")
+    invoke("get_curation_changes", account_id: @account.id)
+    assert_empty response.parsed_body.dig("changes", "modified"), "the open point starts after the corrections"
+    pending = response.parsed_body["pending_review"].sole
+    assert_equal [ first, "pending_review", 1 ], [ pending["id"], pending["corrections_status"], pending.dig("changes", "modified_count") ]
+    invoke("get_curation_changes", account_id: @account.id, review_point_id: first)
+    assert_equal "Remuneración cuenta nómina", response.parsed_body.dig("changes", "modified").sole["changes"].sole["after"]
+
+    invoke("create_review_point", account_id: @account.id, corrections_reviewed: true, idempotency_key: "p3")
+    assert_response :success, response.body
+    assert_empty response.parsed_body["pending_review"]
+    invoke("get_context")
+    assert_empty response.parsed_body.dig("curation", "pending_corrections")
   end
 
   test "consolidations are declared at Relay's balance and report later edits" do

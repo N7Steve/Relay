@@ -56,6 +56,11 @@ class Api::DailyOperations
       knowledge: readable_knowledge.group(:status).count.then { |counts|
         { validated: counts.fetch("validated", 0), hypotheses: counts.fetch("hypothesis", 0),
           usage: "Semantic conventions for interpreting and curating movements. Read them with search_knowledge before preparing a sync." }
+      },
+      curation: {
+        pending_corrections: Account::ReviewPoint.pending_review.where(account_id: access.accounts.select(:id)).group(:account_id).count
+          .map { |account_id, count| { account_id: account_id, review_points: count } },
+        usage: "Accounts with user corrections not yet analyzed. Applying a proposal keeps them; learn from them with get_curation_changes."
       } }
   end
 

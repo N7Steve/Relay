@@ -6,6 +6,9 @@ class Current < ActiveSupport::CurrentAttributes
   # Lets rules add the tags they were configured with whoever applies them;
   # see PersonallyTaggable#tag_ids=.
   attribute :unrestricted_tagging
+  # The curation state an applying MCP proposal recorded before its first
+  # operation; see Mcp::ChangeSet#record_curation_baseline!.
+  attribute :curation_baseline
 
   delegate :family, to: :user, allow_nil: true
 

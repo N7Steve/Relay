@@ -3282,6 +3282,13 @@ components:
           type: boolean
           description: Whether the movement is part of a recorded household contribution,
             including either leg of an Agenda transfer
+        consolidated_through:
+          type: string
+          format: date
+          nullable: true
+          description: Date of the account's latest consolidation when it covers this
+            movement. Editing is still allowed; that consolidation is then reported
+            as affected
         classification:
           type: string
         account:
@@ -12020,6 +12027,8 @@ components:
         notes:
           type: string
           maxLength: 2000
+        corrections_reviewed:
+          type: boolean
         idempotency_key:
           type: string
           minLength: 1
@@ -29598,13 +29607,15 @@ paths:
         required: true
   "/api/v1/actions/create_review_point":
     post:
-      summary: Record the current curated state of an account's movements (names,
+      summary: 'Record the current curated state of an account''s movements (names,
         categories, merchants, tags, amounts, groupings) from start_date to today,
-        so later corrections can be read with get_curation_changes. Add it as the
-        LAST operation of a sync proposal (it then captures the state right after
-        the approved changes) and after reviewing corrections. Defaults to the day
-        after the latest consolidation, or 90 days. It changes no movement and is
-        not a consolidation.
+        so later corrections can be read with get_curation_changes. Relay already
+        creates one by itself for every account an applied proposal changed, so a
+        sync proposal does not need it. The previous point keeps the user''s corrections
+        as pending review; pass corrections_reviewed: true only when you analyzed
+        them all (get_curation_changes, including pending_review) in this session.
+        Defaults to the day after the latest consolidation, or 90 days. It changes
+        no movement and is not a consolidation.'
       tags:
       - Daily operations
       security:
@@ -29659,8 +29670,10 @@ paths:
         required: true
   "/api/v1/actions/list_review_points":
     post:
-      summary: Review points of an account, newest first, with how many movements
-        were modified, deleted or added since each.
+      summary: 'Review points of an account, newest first, with how many movements
+        were modified, deleted or added since each. corrections_status: open (the
+        latest, compared with the live ledger), pending_review (superseded with corrections
+        not yet analyzed, kept as they stood) or reviewed.'
       tags:
       - Daily operations
       security:
@@ -29716,10 +29729,12 @@ paths:
   "/api/v1/actions/get_curation_changes":
     post:
       summary: 'What changed in an account''s movements since a review point (the
-        latest by default): before and after of each curated field, deleted movements
-        and added ones. Use it when the user asks you to learn from their corrections:
-        extract reusable conventions and propose knowledge entries or updates. A single
-        correction is not a rule; ask when unsure.'
+        open one by default): before and after of each curated field, deleted movements
+        and added ones. pending_review lists earlier points whose corrections were
+        never analyzed; read each by review_point_id. Use it when the user asks you
+        to learn from their corrections: extract reusable conventions and propose
+        knowledge entries or updates. A single correction is not a rule; ask when
+        unsure.'
       tags:
       - Daily operations
       security:

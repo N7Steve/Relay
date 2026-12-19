@@ -54,6 +54,24 @@ class Api::V1::TransactionsControllerTest < ActionDispatch::IntegrationTest
     assert response_data["pagination"].key?("total_pages")
   end
 
+  test "movements covered by a consolidation say so without becoming read-only" do
+    account = Account.create_and_sync({ name: "Consolidated checking", balance: 100, currency: "USD", accountable_type: "Depository",
+      owner: @user, family: @family }, opening_balance_date: 10.days.ago.to_date)
+    covered = account.entries.create!(name: "Covered", date: 5.days.ago.to_date, amount: 10, currency: "USD", entryable: Transaction.new)
+    later = account.entries.create!(name: "Later", date: 1.day.ago.to_date, amount: 5, currency: "USD", entryable: Transaction.new)
+    Account::Consolidation.create!(account: account, as_of: 3.days.ago.to_date, balance: 90, currency: "USD", created_by: @user, channel: "web")
+
+    get api_v1_transactions_url, params: { account_id: account.id }, headers: api_headers(@api_key)
+    assert_response :success
+    by_id = response.parsed_body["transactions"].index_by { |row| row["id"] }
+    assert_equal 3.days.ago.to_date.iso8601, by_id[covered.entryable_id]["consolidated_through"]
+    assert_nil by_id[later.entryable_id]["consolidated_through"]
+    assert_includes by_id[covered.entryable_id]["editable_fields"], "name"
+
+    get api_v1_transaction_url(covered.entryable_id), headers: api_headers(@api_key)
+    assert_equal 3.days.ago.to_date.iso8601, response.parsed_body["consolidated_through"]
+  end
+
   test "index avoids per-transaction transfer queries" do
     from_account = @family.accounts.first
     to_account = @family.accounts.second || @family.accounts.create!(

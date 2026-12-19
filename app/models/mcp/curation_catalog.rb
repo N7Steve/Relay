@@ -41,17 +41,23 @@ class Mcp::CurationCatalog
           "expected_version rejects the change if someone edited the entry after you read it."),
       c.definition("delete_knowledge_entry", { entry_id: c::ID }, required: %w[entry_id], destructive: true,
         description: "Delete a knowledge entry that is wrong or superseded. Movements are not affected."),
-      c.definition("create_review_point", { account_id: c::ID, start_date: c::DATE, notes: text.call(2000) }, required: %w[account_id],
+      c.definition("create_review_point", { account_id: c::ID, start_date: c::DATE, notes: text.call(2000), corrections_reviewed: c::BOOLEAN },
+        required: %w[account_id],
         description: "Record the current curated state of an account's movements (names, categories, merchants, tags, amounts, groupings) " \
-          "from start_date to today, so later corrections can be read with get_curation_changes. Add it as the LAST operation of a sync " \
-          "proposal (it then captures the state right after the approved changes) and after reviewing corrections. Defaults to the day " \
-          "after the latest consolidation, or 90 days. It changes no movement and is not a consolidation."),
+          "from start_date to today, so later corrections can be read with get_curation_changes. Relay already creates one by itself " \
+          "for every account an applied proposal changed, so a sync proposal does not need it. The previous point keeps the user's " \
+          "corrections as pending review; pass corrections_reviewed: true only when you analyzed them all (get_curation_changes, " \
+          "including pending_review) in this session. Defaults to the day after the latest consolidation, or 90 days. It changes no " \
+          "movement and is not a consolidation."),
       c.definition("list_review_points", c::PAGE.merge(account_id: c::ID), required: %w[account_id], read: true,
-        description: "Review points of an account, newest first, with how many movements were modified, deleted or added since each."),
+        description: "Review points of an account, newest first, with how many movements were modified, deleted or added since each. " \
+          "corrections_status: open (the latest, compared with the live ledger), pending_review (superseded with corrections not yet " \
+          "analyzed, kept as they stood) or reviewed."),
       c.definition("get_curation_changes", { account_id: c::ID, review_point_id: c::ID, limit: { type: "integer", minimum: 0, maximum: 200 } },
         required: %w[account_id], read: true,
-        description: "What changed in an account's movements since a review point (the latest by default): before and after of each curated " \
-          "field, deleted movements and added ones. Use it when the user asks you to learn from their corrections: extract reusable " \
+        description: "What changed in an account's movements since a review point (the open one by default): before and after of each " \
+          "curated field, deleted movements and added ones. pending_review lists earlier points whose corrections were never analyzed; " \
+          "read each by review_point_id. Use it when the user asks you to learn from their corrections: extract reusable " \
           "conventions and propose knowledge entries or updates. A single correction is not a rule; ask when unsure."),
       c.definition("list_consolidations", c::PAGE.merge(account_id: c::ID, changes_limit: { type: "integer", minimum: 0, maximum: 100 }),
         required: %w[account_id], read: true,

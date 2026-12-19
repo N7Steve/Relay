@@ -148,7 +148,10 @@ class Mcp::ChangeSet < ApplicationRecord
           end
           operation = operations.fetch(index)
           access = Api::Access.for_mcp_approval!(self, actor: user)
-          verify_starting_state! if status == "approved" && operations.none? { |row| row["status"] == "applied" }
+          if status == "approved" && operations.none? { |row| row["status"] == "applied" }
+            verify_starting_state!
+            record_curation_baseline!(access)
+          end
           args = resolve_references(operation.fetch("arguments"))
           # A separate replay namespace prevents pre-existing REST operations
           # from being mistaken for execution of this approved proposal.
@@ -157,7 +160,7 @@ class Mcp::ChangeSet < ApplicationRecord
           else
             args["idempotency_key"] = "mcp-approved:#{operation.fetch('id')}"
           end
-          result = Current.set(session: access.user.sessions.build) do
+          result = Current.set(session: access.user.sessions.build, curation_baseline: curation_baseline) do
             Time.use_zone(family.timezone) do
               Api::DailyOperations.new(access: access).call(operation.fetch("name"), args)
             end
@@ -173,6 +176,7 @@ class Mcp::ChangeSet < ApplicationRecord
       end
       break unless continue
     end
+    capture_review_points!
   rescue ActiveRecord::Deadlocked
     # PostgreSQL rolled back this operation. Let Active Job retry it, keeping
     # completed operations intact and rechecking authority on the next attempt.
@@ -194,6 +198,35 @@ class Mcp::ChangeSet < ApplicationRecord
     end
     DebugLogEntry.capture(message: "MCP approved proposal failed", category: "mcp", level: "error", source: self.class.name, family: family,
       metadata: { change_set_id: id, error_class: error.class.name })
+    # Operations applied before the failure are the proposal's work too.
+    capture_review_points!
+  end
+
+  # Once a proposal has finished applying, every account whose curated
+  # movements it changed gets a review point, so the user's audit that follows
+  # can be read later with get_curation_changes. The agent need not remember
+  # it. The point it supersedes keeps the corrections the user had made before
+  # the proposal (the baseline), never the proposal's own changes.
+  def capture_review_points!
+    baseline = curation_baseline
+    return unless baseline && status.in?(%w[applied failed])
+
+    access = Api::Access.for_mcp_approval!(self, actor: user)
+    before = baseline.fetch("tokens", {})
+    after = Account::CurationState.tokens(before.keys)
+    since = Time.zone.parse(baseline.fetch("since"))
+    Account.where(id: before.keys.select { |account_id| after[account_id] != before[account_id] }).find_each do |account|
+      next unless access.allowed?(account, :annotate)
+
+      latest = account.review_points.active.first
+      next if latest && latest.created_at >= since && latest.unchanged?
+
+      Account::ReviewPoint.capture!(account: account, created_by: user, channel: "system", baseline: baseline)
+    end
+    update!(curation_baseline: nil)
+  rescue StandardError => error
+    DebugLogEntry.capture(message: "MCP proposal review points were not captured", category: "mcp", level: "warn", source: self.class.name,
+      family: family, metadata: { change_set_id: id, error_class: error.class.name })
   end
 
   # Keeps the latest verification of this proposal: its report and the ledger
@@ -269,6 +302,18 @@ class Mcp::ChangeSet < ApplicationRecord
   end
 
   private
+    # Before the first operation: the curation state of every account the
+    # proposal could touch, and the ledger of each open review point that
+    # holds corrections, so neither is confused with the proposal's work.
+    def record_curation_baseline!(access)
+      account_ids = access.accounts.pluck(:id)
+      rows = Account::ReviewPoint.active.where(account_id: account_ids).includes(:account).each_with_object({}) do |point, found|
+        current = point.live_rows
+        found[point.account_id] = current unless Account::CurationSnapshot.digest(current) == Account::CurationSnapshot.digest(point.snapshot)
+      end
+      update!(curation_baseline: { "since" => Time.current.iso8601(6), "tokens" => Account::CurationState.tokens(account_ids), "rows" => rows })
+    end
+
     # A verified proposal never applies over a ledger that moved after its
     # verification: the user would approve figures that no longer hold.
     def verify_starting_state!

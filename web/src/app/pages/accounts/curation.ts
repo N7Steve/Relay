@@ -170,10 +170,13 @@ import { Callout } from '../settings/ui';
               <div class="row">
                 <div class="row-line">
                   <strong>{{ dateTime(point.created_at) }}</strong>
-                  <span class="small">{{ point.created_by_name ?? '' }}{{ point.channel === 'mcp' ? ' · asistente' : '' }}</span>
+                  <span class="small">{{ point.channel === 'system' ? 'Automático tras aplicar una propuesta' : (point.created_by_name ?? '') }}{{ point.channel === 'mcp' ? ' · asistente' : '' }}</span>
                   <span class="value small">{{ reviewSummary(point) }}</span>
                 </div>
                 <span class="small">Movimientos del {{ date(point.window_start) }} al {{ date(point.window_end) }}{{ point.notes ? ' · ' + point.notes : '' }}</span>
+                @if (reviewStatus(point); as status) {
+                  <span class="small"><relay-icon [name]="status.icon" />{{ status.label }}</span>
+                }
                 @if (reviewTotal(point)) {
                   @if (expanded() === point.id) {
                     @if (expandedChanges(); as changes) {
@@ -187,7 +190,7 @@ import { Callout } from '../settings/ui';
                 }
               </div>
             } @empty {
-              <p class="hint">Sin puntos de revisión. El asistente añade uno al final de cada sincronización.</p>
+              <p class="hint">Sin puntos de revisión. Relay añade uno cada vez que se aplica una propuesta que cambia los movimientos de la cuenta.</p>
             }
           </div>
         }
@@ -268,6 +271,14 @@ export class AccountCuration implements OnInit {
   protected reviewTotal(point: ReviewPoint): number {
     const changes = point.changes;
     return changes ? changes.modified_count + changes.deleted_count + changes.added_count : 0;
+  }
+
+  /** Whether the corrections of a superseded point were already analyzed by an assistant. */
+  protected reviewStatus(point: ReviewPoint): { icon: string; label: string } | null {
+    if (!this.reviewTotal(point)) return null;
+    if (point.corrections_status === 'pending_review') return { icon: 'triangle-alert', label: 'Correcciones pendientes de analizar' };
+    if (point.corrections_status === 'reviewed') return { icon: 'badge-check', label: 'Correcciones analizadas' };
+    return null;
   }
 
   protected reviewSummary(point: ReviewPoint): string {

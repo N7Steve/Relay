@@ -100,6 +100,8 @@ class Api::V1::PlanningOperationsTest < ActionDispatch::IntegrationTest
       assert_response :success, response.body
       @occurrence_id = response.parsed_body.fetch("id")
       assert_predicate ScheduledPaymentEntry.find(@occurrence_id).entry.transaction, :shared_expense?
+      assert_equal ScheduledPaymentEntry.find(@occurrence_id).entry.entryable_id, response.parsed_body.fetch("transaction_id"),
+        "the confirmation names the movement it created, so a proposal can annotate it"
       invoke("confirm_scheduled_date", confirm)
       assert_response :success
     end

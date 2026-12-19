@@ -1563,6 +1563,8 @@ RSpec.configure do |config|
               locked_by: { type: :string, nullable: true, enum: [ 'loan_contract', 'scheduled', 'household_contribution', nil ],
                            description: "Who keeps the rest closed: a contract-managed loan (its instalment, interest and prepayments, both legs), Agenda (a confirmed occurrence keeps its name and date; only its amount can be corrected) or Relay's naming of a household contribution" },
               household_contribution: { type: :boolean, description: 'Whether the movement is part of a recorded household contribution, including either leg of an Agenda transfer' },
+              consolidated_through: { type: :string, format: :date, nullable: true,
+                                      description: "Date of the account's latest consolidation when it covers this movement. Editing is still allowed; that consolidation is then reported as affected" },
               classification: { type: :string },
               account: { '$ref' => '#/components/schemas/Account' },
               category: { '$ref' => '#/components/schemas/Category', nullable: true },

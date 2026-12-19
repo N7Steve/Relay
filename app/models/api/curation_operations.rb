@@ -91,8 +91,9 @@ module Api::CurationOperations
     record = account(args.fetch("account_id"), :annotate)
     start_date = args["start_date"] && date(args["start_date"])
     invalid!("start_date cannot be in the future") if start_date && start_date > Date.current
-    point = Account::ReviewPoint.capture!(account: record, created_by: user, channel: access.channel, start_date: start_date, notes: args["notes"])
-    review_point_json(point)
+    point = Account::ReviewPoint.capture!(account: record, created_by: user, channel: access.channel, start_date: start_date, notes: args["notes"],
+      corrections_reviewed: args["corrections_reviewed"] == true, baseline: Current.curation_baseline)
+    review_point_json(point).merge(pending_review: pending_review_json(record))
   end
 
   def list_review_points(args)
@@ -112,8 +113,9 @@ module Api::CurationOperations
     else
       record.review_points.newest_first.first
     end
-    invalid!("This account has no review point yet; create one after the next sync") unless point
-    review_point_json(point).merge(changes: point.changes(viewer: user, limit: args.fetch("limit", 100)))
+    invalid!("This account has no review point yet; one is created when a sync proposal is applied") unless point
+    review_point_json(point).merge(changes: point.changes(viewer: user, limit: args.fetch("limit", 100)),
+      pending_review: pending_review_json(record, except: point))
   end
 
   def verify_proposal(args)
@@ -183,10 +185,19 @@ module Api::CurationOperations
     def review_point_json(point, with_counts: false)
       json = { id: point.id, account_id: point.account_id, window_start: point.window_start.iso8601, window_end: point.window_end.iso8601,
         entries_count: point.entries_count, notes: point.notes, created_by_name: point.created_by&.display_name, channel: point.channel,
-        created_at: point.created_at.iso8601 }
+        created_at: point.created_at.iso8601, corrections_status: point.corrections_status, superseded_at: point.superseded_at&.iso8601,
+        reviewed_at: point.reviewed_at&.iso8601 }
       return json unless with_counts
 
       json.merge(changes: point.changes(viewer: user, limit: 0).slice(:modified_count, :deleted_count, :added_count))
+    end
+
+    # Earlier points whose corrections still await an agent's analysis, oldest
+    # first: read each with get_curation_changes and its review_point_id.
+    def pending_review_json(account, except: nil)
+      points = account.review_points.pending_review.order(:created_at, :id).includes(:created_by)
+      points = points.where.not(id: except.id) if except
+      points.map { |point| review_point_json(point, with_counts: true) }
     end
 
     def proposal_for_verification(args)

@@ -67,15 +67,21 @@ comercio o la contraparte), un tema (`identification`, `classification`,
 ## Ciclo de aprendizaje supervisado
 
 1. El usuario pide sincronizar una cuenta.
-2. El agente lee el conocimiento (`search_knowledge`) y la última consolidación.
+2. El agente lee el conocimiento (`search_knowledge`), la última consolidación y
+   si quedan correcciones sin analizar (`get_context` → `curation`,
+   `get_curation_changes` → `pending_review`).
 3. Prepara una propuesta que cuadra matemáticamente, aunque algunos movimientos
    queden pendientes de verificación semántica, y la verifica con
-   `verify_proposal`. Como última operación añade `create_review_point`.
-4. El usuario aprueba y después audita directamente en Relay.
+   `verify_proposal`.
+4. El usuario aprueba. Al terminar de aplicarse la propuesta, Relay crea un
+   punto de revisión (canal `system`) en cada cuenta cuya curación cambió; el
+   agente no tiene que recordarlo. Después el usuario audita en Relay.
 5. A petición del usuario, el agente lee `get_curation_changes` (antes/después de
-   cada campo, eliminados y añadidos desde el último punto de revisión).
+   cada campo, eliminados y añadidos desde el punto abierto, más los puntos
+   anteriores con correcciones pendientes).
 6. Extrae convenciones generalizables y propone entradas o mejoras de
-   conocimiento, cerrando con un nuevo `create_review_point`.
+   conocimiento, cerrando con `create_review_point` y
+   `corrections_reviewed: true`.
 7. Los agentes futuros parten de ese conocimiento.
 
 Una corrección puntual no se convierte automáticamente en regla: el agente
@@ -86,6 +92,29 @@ consolidación o los últimos 90 días (lo más reciente), hasta hoy; admite
 `start_date` y como máximo dos años. Los movimientos creados después del punto
 aparecen como añadidos. Las etiquetas son personales: solo se comparan y se
 muestran las del usuario que consulta.
+
+### Correcciones pendientes de analizar
+
+Cada cuenta tiene como mucho un punto **abierto** (`corrections_status: open`),
+que se compara con el libro vivo. Al crear uno nuevo, el abierto queda
+**sustituido** y conserva sus correcciones tal como estaban
+(`corrections_snapshot`), de modo que ninguna sincronización posterior las
+mezcla ni las borra:
+
+- Sin correcciones, pasa directamente a `reviewed`.
+- Con correcciones, queda `pending_review` hasta que un agente que las haya
+  analizado cree un punto con `corrections_reviewed: true`.
+- Al aplicar una propuesta, Relay guarda antes de la primera operación el estado
+  de curación de las cuentas (`mcp_change_sets.curation_baseline`): las
+  correcciones se congelan tal como estaban antes de la propuesta y los cambios
+  de la propia propuesta nunca se toman por correcciones del usuario. Un
+  `create_review_point` incluido en la propuesta usa la misma referencia.
+- Si la propuesta falla a mitad, también se crean los puntos de las cuentas que
+  alcanzó a cambiar, por el mismo motivo.
+
+`get_context` resume por cuenta los puntos `pending_review`;
+`get_curation_changes` los lista en `pending_review` y cada uno se lee con su
+`review_point_id`.
 
 ## Consolidaciones
 
@@ -108,7 +137,8 @@ muestran las del usuario que consulta.
   que también cubre, está afectada). `consolidated_through` es la última fecha
   intacta. El saldo comparado es el materializado; mientras la cuenta recalcula
   se indica `recalculating`. `verify_proposal` avisa cuando una propuesta toca
-  movimientos consolidados.
+  movimientos consolidados, y la API de movimientos expone
+  `consolidated_through` para que Relay web avise al editar uno (sin bloquear).
 - **Cuadrada no es consolidada.** Una cuenta está matemáticamente cuadrada
   cuando su saldo coincide con el objetivo (`verify_proposal` con `targets`); está
   consolidada cuando el usuario lo declara.
@@ -160,7 +190,9 @@ cuyo estado cambió y las de los objetivos.
 - **Cuenta → Consolidación y revisión** (menú de la cuenta, y la marca bajo el
   saldo): estado de consolidación con el detalle de cambios, alta con el saldo
   verificado y su origen, historial, y puntos de revisión con las correcciones
-  posteriores.
+  posteriores (pendientes de analizar o ya analizadas).
+- **Editor de movimientos**: aviso no bloqueante cuando el movimiento pertenece
+  a un período consolidado.
 - **Ajustes → Cambios pendientes**: tarjeta «Verificación de saldos».
 - **Ajustes → MCP** enlaza a Conocimiento y deja las instrucciones
   personalizadas para la forma de operar.
@@ -195,7 +227,10 @@ aunque contenga referencias `pending:`).
   que la verificación coincide con lo que ocurrirá al aprobar.
 - **Token financiero, no de curación.** La guarda de estado de partida solo
   considera lo que mueve saldos, para no invalidar una propuesta porque el
-  usuario renombre un movimiento mientras la revisa.
+  usuario renombre un movimiento mientras la revisa. Para decidir en qué
+  cuentas crear el punto de revisión automático se usa otro token
+  (`Account::CurationState`) que sí incluye nombres, notas, categorías,
+  comercios, etiquetas y vínculos.
 - **Conceptos y `ILIKE` en lugar de búsqueda vectorial.** El volumen es pequeño
   y los conceptos bancarios son textos literales; un índice GIN sobre el array
   basta. Se puede añadir más adelante si se demuestra la necesidad.
@@ -223,10 +258,6 @@ aunque contenga referencias `pending:`).
 
 ## Mejoras futuras
 
-- Crear automáticamente el punto de revisión al aplicar una propuesta de
-  sincronización, si los agentes olvidan añadirlo.
-- Mostrar en el editor de movimientos un aviso cuando la fecha pertenece a un
-  período consolidado.
 - Proponer desde Relay web, con un clic, convertir una corrección repetida en
   una hipótesis de conocimiento.
 - Métricas de uso del conocimiento (qué entradas se reconocen más) para podar

@@ -192,6 +192,10 @@ export interface ReviewPoint {
   created_by_name: string | null;
   channel: string;
   created_at: string;
+  /** open: compared with the live ledger; pending_review/reviewed: superseded, with its corrections kept as they stood. */
+  corrections_status?: 'open' | 'pending_review' | 'reviewed';
+  superseded_at?: string | null;
+  reviewed_at?: string | null;
   changes?: { modified_count: number; deleted_count: number; added_count: number };
 }
 

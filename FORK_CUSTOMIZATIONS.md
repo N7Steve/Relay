@@ -12,11 +12,19 @@ son genéricas y agnósticas respecto al usuario; el conocimiento es personal de
 cada usuario (las globales lo son para ese usuario), se puebla por la API/MCP y
 nunca desde migraciones, y distingue validadas de hipótesis; las consolidaciones solo se aceptan si el saldo nativo
 coincide al céntimo, conservan historial y avisan sin bloquear; los puntos de
-revisión son fotos, no un registro de decisiones; `verify_proposal` ensaya con
+revisión son fotos, no un registro de decisiones; Relay los crea al aplicar
+una propuesta en cada cuenta cuya curación cambió y el punto sustituido conserva
+las correcciones aún no analizadas tal como estaban antes de la propuesta;
+`verify_proposal` ensaya con
 el adaptador compartido dentro de una transacción siempre revertida y la
-aprobación rechaza aplicar sobre un libro que cambió tras verificar. Nada
-depende de la evidencia bancaria ni de conexiones. Migración
-`20261219100000_create_curation_knowledge_and_consolidations.rb`.
+aprobación rechaza aplicar sobre un libro que cambió tras verificar. Durante una
+sincronización el agente confirma ocurrencias de la agenda con coincidencia
+inequívoca (también retenciones pendientes), nunca crea movimientos sueltos para
+ellas y nunca activa gastos compartidos por inferencia. Relay web avisa sin
+bloquear al editar un movimiento consolidado. Nada depende de la evidencia
+bancaria ni de conexiones. Migraciones
+`20261219100000_create_curation_knowledge_and_consolidations.rb` y
+`20261219150000_add_pending_corrections_to_review_points.rb`.
 
 ## Evidencia bancaria — 11 de diciembre de 2026
 

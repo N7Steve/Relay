@@ -363,8 +363,11 @@ module Api::PlanningOperations
       @schedule_agenda ||= ScheduledPayment::Agenda.new(family: family, user: user)
     end
 
+    # transaction_id (and transfer_transaction_id) name the movements a
+    # confirmation created, for update_transaction or a pending reference.
     def occurrence_json(record)
       record.as_json(only: %w[id scheduled_payment_id scheduled_date status entry_id transfer_entry_id rejection_reason])
+        .merge("transaction_id" => record.entry&.entryable_id, "transfer_transaction_id" => record.transfer_entry&.entryable_id)
     end
 
     def planning_goals

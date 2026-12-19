@@ -154,6 +154,12 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
         @if (notice(); as message) {
           <p class="alert alert--ok txd-alert" role="status"><relay-icon name="circle-check" />{{ message }}</p>
         }
+        @if (current()?.consolidated_through; as consolidated) {
+          <p class="alert alert--info txd-alert" role="note">
+            <relay-icon name="triangle-alert" />Pertenece a un período consolidado (hasta el {{ dateLabel(consolidated) }}). Puedes editarlo, pero la
+            consolidación quedará marcada como afectada.
+          </p>
+        }
 
         <div class="txd-body">
           <section class="txd-card">

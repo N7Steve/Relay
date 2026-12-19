@@ -44,18 +44,24 @@ class Account::CurationSnapshot
     Digest::SHA256.hexdigest(JSON.generate(rows.map { |row| row.slice(*COMPARED_FIELDS, "entry_id") }))
   end
 
-  # Compares stored rows with the live ledger in the same window. Tags are
-  # personal: only the viewer's own tags are compared and named.
-  def initialize(account:, rows:, from:, to:, viewer:)
+  def self.no_changes
+    { modified_count: 0, deleted_count: 0, added_count: 0, modified: [], deleted: [], added: [], truncated: false }
+  end
+
+  # Compares stored rows with the live ledger in the same window, or with
+  # current_rows, a later stored picture of it. Tags are personal: only the
+  # viewer's own tags are compared and named.
+  def initialize(account:, rows:, from:, to:, viewer:, current_rows: nil)
     @account = account
     @rows = rows
     @from = from
     @to = to
     @viewer = viewer
+    @current_rows = current_rows
   end
 
   def changes(limit: nil)
-    current = self.class.rows(@account, from: @from, to: @to).index_by { |row| row["entry_id"] }
+    current = (@current_rows || self.class.rows(@account, from: @from, to: @to)).index_by { |row| row["entry_id"] }
     before = @rows.index_by { |row| row["entry_id"] }
     modified = before.filter_map do |id, row|
       now = current[id]
@@ -126,6 +132,6 @@ class Account::CurationSnapshot
     end
 
     def merchant_names
-      @merchant_names ||= Merchant.where(id: @rows.filter_map { |row| row["merchant_id"] }).pluck(:id, :name).to_h
+      @merchant_names ||= Merchant.where(id: (@rows + Array(@current_rows)).filter_map { |row| row["merchant_id"] }).pluck(:id, :name).to_h
     end
 end

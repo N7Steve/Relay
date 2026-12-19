@@ -23,7 +23,7 @@ class McpControllerTest < ActionDispatch::IntegrationTest
     assert_equal "2025-11-25", response.parsed_body.dig("result", "protocolVersion")
     instructions = response.parsed_body.dig("result", "instructions")
     assert_includes instructions, "All MCP writes create pending proposals."
-    assert_includes instructions, "## 3. Exclusión de la agenda"
+    assert_includes instructions, "## 3. Agenda en la sincronización"
     assert_includes instructions, @user.mcp_custom_instructions
     rpc("tools/list")
     assert_response :success
