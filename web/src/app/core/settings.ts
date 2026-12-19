@@ -169,6 +169,35 @@ export interface PendingChange {
   groups: PendingChangeGroup[];
   /** Only from GET /pending_changes/:id: why execution stopped. */
   failure_message?: string | null;
+  /** Only from GET /pending_changes/:id: the assistant's balance verification, if any. */
+  verification?: PendingChangeVerification | null;
+}
+
+/** verify_proposal as recorded on the proposal (Api::V1::PendingChangesController#verification_json). */
+export interface PendingChangeVerification {
+  verified_at: string | null;
+  /** The operations have not changed since the verification. */
+  current: boolean;
+  /** Movements of a verified account changed since: approval would apply nothing. */
+  ledger_changed: boolean;
+  complete: boolean;
+  balanced: boolean | null;
+  accounts: {
+    account_id: string;
+    name: string;
+    currency: string;
+    date: string;
+    balance_before: string | null;
+    balance_after: string | null;
+    net_change: string | null;
+    target_balance: string | null;
+    difference: string | null;
+    balanced: boolean | null;
+    error: string | null;
+    strategy_note?: string;
+  }[];
+  warnings: { account_name: string | null; as_of: string; message: string }[];
+  failed_operations: { name: string; status: string; error?: string; reason?: string }[];
 }
 
 export interface Backup {

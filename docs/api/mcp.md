@@ -11,20 +11,28 @@ recupera el asistente integrado o proveedores retirados.
 sin modificar el dominio hasta aprobarlas en **Ajustes → Cambios pendientes**.
 El MCP no puede aprobarlas. Ver [contrato de propuestas y aprobación](mcp-pending-changes.md).
 
-## Instrucciones operativas de esta instalación
+## Instrucciones operativas
 
-Las [instrucciones MCP](../../config/mcp/instructions.md) contienen el flujo
-personal aprobado de normalización y conciliación: exclusión de Agenda,
-compras ambiguas pendientes de describir, cobros de María, devoluciones,
-transferencias y comprobación del saldo por cuenta. Son reglas de esta
-instalación y se entregan a todos sus usuarios MCP autenticados; no contienen
-extractos, saldos ni identificadores bancarios.
+Las [instrucciones MCP](../../config/mcp/instructions.md) son genéricas y
+agnósticas respecto al usuario: explican cómo operar (propuestas, exclusión de
+Agenda, duplicados, devoluciones, transferencias, verificación de saldos,
+consulta y ampliación del conocimiento, aprendizaje de correcciones y
+consolidación). Se entregan a todos los usuarios MCP autenticados y no
+contienen convenciones personales, extractos, saldos ni identificadores
+bancarios.
 
 `initialize` las entrega en `instructions`. Para ambos protocolos, la herramienta
 `get_context` también las devuelve en `operating_instructions`; su descripción
 MCP indica consultarlas antes de preparar cambios. Esto cubre los clientes
 `2026-07-28`, que no usan la inicialización clásica. La API REST conserva su
 contexto original y su catálogo compartido, sin las instrucciones MCP.
+
+Las instrucciones explican **cómo operar**. Lo que significan los movimientos
+de cada usuario (conceptos bancarios, comercios, devoluciones, agrupaciones,
+cobros de personas concretas) vive en su **conocimiento semántico** personal,
+que el agente consulta con `search_knowledge` y amplía mediante propuestas; ver
+[curación supervisada](curation.md). `get_context` incluye en `knowledge` el
+número de entradas validadas e hipótesis del usuario autenticado.
 
 Cada usuario puede añadir o borrar sus **Instrucciones personalizadas** en
 **Ajustes → Preferencias → MCP**, en Relay web o en el clásico. Relay añade
@@ -179,9 +187,10 @@ modelos, SQL o métodos.
 | Integraciones y administración | 60 operaciones de perfil, familia, seguridad, banco, Drive, acceso externo y trabajos; [autoridad y presencia humana](integrations-administration.md) |
 | Cierre de cobertura | 8 consultas/operaciones adicionales de contexto, movimientos, transferencias, valores locales e insights; [auditoría y release](mcp-release.md) |
 | Cuentas del hogar | `get_household`, `set_household_members`, `get_household_report`, `list_household_contributions`, `list_household_contribution_candidates`, `record_household_contribution`, `delete_household_contribution`, `set_transaction_household_split`; [reglas financieras](../llm-guides/financial-effects.md#cuentas-del-hogar) |
+| Curación supervisada | `search_knowledge`, `get_knowledge_entry`, `create_knowledge_entry`, `update_knowledge_entry`, `delete_knowledge_entry`, `create_review_point`, `list_review_points`, `get_curation_changes`, `list_consolidations`, `create_consolidation`, `delete_consolidation`, `verify_proposal`; conocimiento semántico, correcciones del usuario, consolidaciones y ensayo determinista de propuestas. [Contrato](curation.md) |
 | Evidencia bancaria | `list_bank_evidence_sources`, `get_bank_evidence_source`, `search_bank_evidence`, `get_bank_evidence_record`, `list_bank_evidence_batches`, `create_bank_evidence_source`, `update_bank_evidence_source`, `delete_bank_evidence_source`, `ingest_bank_evidence`; movimientos originales del banco, independientes del libro. [Contrato](bank-evidence.md) |
 
-El catálogo de dominio contiene 274 herramientas. El transporte MCP añade
+El catálogo de dominio contiene 286 herramientas. El transporte MCP añade
 `get_pending_changes` para seguimiento, sin ruta REST de aprobación.
 Los informes reutilizan los
 motores financieros de la web; la planificación conserva propiedad, permisos,

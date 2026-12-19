@@ -60,7 +60,28 @@ class Api::V1::PendingChangesController < Api::V1::BaseController
       }
       return json unless full
 
-      json.merge(failure_message: change_set.overview.dig(:failure, "error_message"))
+      json.merge(failure_message: change_set.overview.dig(:failure, "error_message"), verification: verification_json(change_set))
+    end
+
+    # The agent's balance verification, as recorded, and whether it still
+    # holds: the operations it covered and the ledger it started from.
+    def verification_json(change_set)
+      return nil if change_set.verification.blank?
+
+      report = change_set.verification.fetch("report", {})
+      readable = Api::Access.new(user: current_resource_owner, scopes: %w[read]).accounts.pluck(:id).to_set
+      changed = change_set.status == "pending" ? change_set.changed_since_verification : []
+      {
+        verified_at: report["verified_at"],
+        current: change_set.verification_current?,
+        ledger_changed: changed.any?,
+        complete: report["complete"],
+        balanced: report["balanced"],
+        accounts: Array(report["accounts"]).select { |row| readable.include?(row["account_id"]) }
+          .map { |row| row.slice("account_id", "name", "currency", "date", "balance_before", "balance_after", "net_change", "target_balance", "difference", "balanced", "error", "strategy_note") },
+        warnings: Array(report["warnings"]).select { |row| readable.include?(row["account_id"]) }.map { |row| row.slice("account_name", "as_of", "message") },
+        failed_operations: Array(report["operations"]).select { |row| row["status"].in?(%w[failed not_simulable]) }.map { |row| row.slice("name", "status", "error", "reason") }
+      }
     end
 
     def group_json(group, full: false)

@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { PollTimer } from '../../core/poll';
 import { LayoutPrefs } from '../../core/prefs';
@@ -408,7 +409,7 @@ interface McpInstructions {
 @Component({
   selector: 'relay-settings-preferences',
   host: { '[class.is-loading]': '!ready()' },
-  imports: [FormsModule, Icon, SettingsHead, CardHead, Callout, SettingsSkeleton],
+  imports: [FormsModule, RouterLink, Icon, SettingsHead, CardHead, Callout, SettingsSkeleton],
   styles: [
     SECTION_STYLES,
     `
@@ -564,6 +565,8 @@ interface McpInstructions {
         <section class="card">
           <relay-card-head icon="bot" tone="indigo" title="MCP"
             subtitle="Explica a los agentes conectados a tu usuario cómo gestionas tus cuentas y cómo concilias los movimientos." [divided]="true" />
+          <relay-callout kind="info">Para enseñar qué significan tus movimientos (conceptos bancarios, comercios, devoluciones, agrupaciones) usa
+            <a routerLink="/knowledge">Conocimiento</a>: entradas consultables que los asistentes leen antes de sincronizar y amplían al revisar tus correcciones.</relay-callout>
           <form class="mcp-form" (ngSubmit)="saveInstructions()">
             <label class="form-field">
               <span class="form-field__label">Instrucciones personalizadas</span>

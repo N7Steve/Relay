@@ -1,0 +1,233 @@
+# Curación supervisada: conocimiento, revisión, consolidación y verificación
+
+Entregado el 19 de diciembre de 2026. Permite que los agentes aprendan de las
+auditorías y correcciones del usuario, acumulen conocimiento persistente y
+sincronicen las cuentas con más autonomía, sin perder el control humano.
+
+**Principio rector:** Relay es la fuente de verdad financiera. Nada de esta capa
+depende de Enable Banking, de una conexión bancaria activa ni de la evidencia
+bancaria: el conocimiento es texto autónomo y los saldos objetivo pueden venir
+de una API, un extracto, una captura o el propio usuario.
+
+## Piezas
+
+| Pieza | Modelo | Qué es | Qué no es |
+| --- | --- | --- | --- |
+| Conocimiento semántico | `KnowledgeEntry` (`knowledge_entries`) | Entradas de texto de un usuario que explican cómo interpretar, nombrar, clasificar y agrupar sus movimientos | Instrucciones de operación, reglas automáticas, un motor de reglas o conocimiento compartido de la instalación |
+| Punto de revisión | `Account::ReviewPoint` (`account_review_points`) | Foto de la curación de una cuenta tras una sincronización o auditoría, para ver después qué corrigió el usuario | Un registro de decisiones, ni una declaración de que la cuenta está bien |
+| Consolidación | `Account::Consolidation` (`account_consolidations`) | Declaración del usuario de que saldo y curación son correctos hasta una fecha, con su saldo verificado | Un bloqueo de edición |
+| Verificación de propuestas | `ProposalVerification` (PORO) | Ensayo determinista de operaciones con las reglas nativas, que se revierte siempre | Una simulación aproximada del modelo de IA ni un generador de ajustes |
+
+`Account::CurationSnapshot` es el componente común: guarda en JSON los campos
+curados de los movimientos de una ventana de fechas (fecha, importe, moneda,
+nombre, notas, exclusión, categoría, comercio, etiquetas, tipo, transferencia y
+división) y los compara con el libro vivo. `Account::LedgerState` resume en un
+token el estado que afecta a los saldos (existencia, fechas, importes, monedas y
+estructura de división); los cambios de nombre o categoría no lo alteran.
+`Account::BalanceProbe` mide el saldo de fin de día con `Account::Recalculator`
+dentro de un savepoint que se revierte.
+
+## Conocimiento semántico
+
+Separado de las [instrucciones MCP](../../config/mcp/instructions.md), que son
+genéricas, comunes a todos los usuarios y explican cómo operar. El conocimiento
+es **personal**: cada entrada pertenece a un usuario (`user_id`, obligatorio) y
+solo ese usuario, o un agente que actúa en su nombre, la lee o la cambia. Cada
+entrada tiene título, explicación, ejemplos
+opcionales, hasta 20 conceptos reconocibles (textos del concepto bancario, el
+comercio o la contraparte), un tema (`identification`, `classification`,
+`grouping`, `refunds`, `transfers`, `balances`, `other`) y un ámbito: global
+(todas las cuentas de su propietario, nunca de otros usuarios) o una cuenta.
+
+- **Validada / hipótesis.** Una validada es una convención confirmada por el
+  usuario y prevalece sobre los criterios conservadores por defecto de las
+  instrucciones (nunca sobre las garantías de operación). Una hipótesis es una
+  pista que no se aplica como regla. Lo que escribe una persona en Relay nace
+  validado; lo que propone un agente nace como hipótesis salvo que indique otra
+  cosa con la confirmación del usuario. `validated_at` registra la validación.
+- **Búsqueda sin vectores.** `search_knowledge` filtra por texto libre
+  (`query`), por cuenta (incluye las globales), estado y tema. `recognize`
+  recibe textos como conceptos bancarios y devuelve las entradas cuyos
+  conceptos aparecen dentro de ellos, sin distinguir mayúsculas.
+- **Duplicidades y contradicciones.** Al crear, consultar o modificar se
+  devuelven las entradas del mismo usuario que comparten algún concepto, en
+  cualquier ámbito.
+  No se bloquea: el agente debe mejorar la existente o preguntar. La versión
+  optimista (`expected_version`, `lock_version`) impide sobrescribir una edición
+  posterior del usuario.
+- **Permisos.** Solo las entradas propias. Las de una cuenta exigen además
+  poder leerla (y anotarla para crear o modificar); si se pierde el acceso a la
+  cuenta, sus entradas dejan de verse. Ser administrador no da acceso al
+  conocimiento de otros miembros. Borrar el usuario borra su conocimiento.
+- **Sin siembra en código.** Ninguna migración ni archivo del repositorio
+  contiene convenciones personales: cada usuario (o su agente, por MCP con
+  aprobación) puebla su propio conocimiento. Una instalación nueva y cada
+  usuario nuevo empiezan con el conocimiento vacío.
+
+## Ciclo de aprendizaje supervisado
+
+1. El usuario pide sincronizar una cuenta.
+2. El agente lee el conocimiento (`search_knowledge`) y la última consolidación.
+3. Prepara una propuesta que cuadra matemáticamente, aunque algunos movimientos
+   queden pendientes de verificación semántica, y la verifica con
+   `verify_proposal`. Como última operación añade `create_review_point`.
+4. El usuario aprueba y después audita directamente en Relay.
+5. A petición del usuario, el agente lee `get_curation_changes` (antes/después de
+   cada campo, eliminados y añadidos desde el último punto de revisión).
+6. Extrae convenciones generalizables y propone entradas o mejoras de
+   conocimiento, cerrando con un nuevo `create_review_point`.
+7. Los agentes futuros parten de ese conocimiento.
+
+Una corrección puntual no se convierte automáticamente en regla: el agente
+propone, explica y pregunta; la entrada se aplica solo cuando está validada.
+
+El punto de revisión cubre por defecto desde el día siguiente a la última
+consolidación o los últimos 90 días (lo más reciente), hasta hoy; admite
+`start_date` y como máximo dos años. Los movimientos creados después del punto
+aparecen como añadidos. Las etiquetas son personales: solo se comparan y se
+muestran las del usuario que consulta.
+
+## Consolidaciones
+
+- **Límite temporal inequívoco.** `as_of` es inclusivo: entran todos los
+  movimientos con fecha igual o anterior, sea cual sea su estado bancario. Los
+  movimientos que Relay registra para retenciones pendientes forman parte del
+  saldo disponible, que es el que se declara. Cuando la retención se contabiliza
+  se actualiza el mismo movimiento, sin duplicarlo.
+- **Solo si cuadra.** Relay recalcula su saldo nativo de ese día y rechaza la
+  consolidación si no coincide al céntimo con el declarado. Se registra el
+  origen del saldo (`manual`, `statement`, `bank_api`, `screenshot`,
+  `bank_evidence`, `other`) y notas.
+- **Historial.** Se conservan todas; se pueden eliminar por error sin tocar
+  movimientos ni saldos. Cada consolidación guarda la foto de su ventana: desde
+  el día siguiente a la consolidación anterior (o todo el historial si es la
+  primera).
+- **Avisos retroactivos sin bloqueo.** `list_consolidations` informa por punto
+  `intact`, `affected` (cambió algún movimiento de su ventana o el saldo de su
+  fecha, con el detalle) o `affected_by_earlier` (una consolidación anterior,
+  que también cubre, está afectada). `consolidated_through` es la última fecha
+  intacta. El saldo comparado es el materializado; mientras la cuenta recalcula
+  se indica `recalculating`. `verify_proposal` avisa cuando una propuesta toca
+  movimientos consolidados.
+- **Cuadrada no es consolidada.** Una cuenta está matemáticamente cuadrada
+  cuando su saldo coincide con el objetivo (`verify_proposal` con `targets`); está
+  consolidada cuando el usuario lo declara.
+
+## Verificación matemática de propuestas
+
+`verify_proposal` ensaya operaciones con el mismo adaptador compartido
+(`Api::DailyOperations`), los permisos y validaciones del actor y las reglas
+nativas, dentro de una transacción que siempre se revierte. Cada operación
+tiene su savepoint: la primera que falla detiene el ensayo como detendría una
+propuesta aprobada. Después recalcula con `Account::Recalculator` las cuentas
+cuyo estado cambió y las de los objetivos.
+
+- **Entrada.** La propuesta MCP abierta de la conexión (`open_proposal: true`) o
+  una concreta (`change_set_id`), más `operations` adicionales `{ name,
+  arguments }` que pueden referenciarla con `pending:<change_id>:<campo>`, y
+  `targets` `{ account_id, balance, date }` (saldo disponible; fecha de hoy por
+  defecto). Sin operaciones, solo comprueba si las cuentas cuadran.
+- **Salida por cuenta.** Saldo inicial y final al cierre de la fecha, impacto
+  neto, objetivo, diferencia exacta y si cuadra; estrategia (`forward` o
+  `reverse`, con nota: en historial inverso el saldo actual está anclado y los
+  movimientos desplazan los saldos anteriores). Aritmética `BigDecimal` en
+  Ruby y decimales como cadenas. Nunca se proponen ajustes.
+- **Alcance.** Transacciones, transferencias entre cuentas (con comisiones),
+  borrados, ediciones, divisiones, agrupaciones, fusiones de duplicados,
+  devoluciones, organización y agenda. No se ensayan las operaciones con efectos
+  fuera de la base de datos (sincronizaciones, importaciones, archivos, banco,
+  Drive, credenciales): aparecen como `not_simulable` y el ensayo no es
+  completo. Las operaciones de conocimiento, revisión y consolidación se
+  marcan `skipped` porque no afectan al libro.
+- **Sin efectos.** Ni movimientos, ni saldos, ni registros de idempotencia, ni
+  syncs; los jobs de la aplicación se encolan tras el commit
+  (`ApplicationJob.enqueue_after_transaction_commit`) y la reversión los
+  descarta. Requiere scope de escritura porque ejecuta la lógica de escritura.
+- **Estado de partida.** Verificar una propuesta abierta guarda en
+  `mcp_change_sets.verification` el informe, el resumen de sus operaciones y el
+  token de estado de cada cuenta medida. Antes de aplicar la primera operación,
+  la aprobación compara esos tokens: si los movimientos de alguna cuenta
+  cambiaron (altas, bajas, fechas o importes), la propuesta falla sin aplicar
+  nada y pide una nueva verificación. Si se añaden operaciones después, la
+  verificación queda marcada como desactualizada. La revisión de Cambios
+  pendientes muestra la tabla de saldos, los avisos y si sigue vigente.
+
+## Relay web
+
+- **Conocimiento** (`/knowledge`, en la barra lateral): listado con filtros
+  por texto, estado, tema y ámbito; alta, edición, validación y borrado; aviso
+  de entradas que comparten conceptos.
+- **Cuenta → Consolidación y revisión** (menú de la cuenta, y la marca bajo el
+  saldo): estado de consolidación con el detalle de cambios, alta con el saldo
+  verificado y su origen, historial, y puntos de revisión con las correcciones
+  posteriores.
+- **Ajustes → Cambios pendientes**: tarjeta «Verificación de saldos».
+- **Ajustes → MCP** enlaza a Conocimiento y deja las instrucciones
+  personalizadas para la forma de operar.
+
+## Herramientas
+
+| Herramienta | Tipo | Permiso |
+| --- | --- | --- |
+| `search_knowledge`, `get_knowledge_entry` | Lectura | Lectura |
+| `create_knowledge_entry`, `update_knowledge_entry`, `delete_knowledge_entry` | Escritura | Solo el propietario; anotación de la cuenta si es específica |
+| `create_review_point` | Escritura | Anotación |
+| `list_review_points`, `get_curation_changes` | Lectura | Lectura de la cuenta |
+| `list_consolidations` | Lectura | Lectura de la cuenta |
+| `create_consolidation`, `delete_consolidation` | Escritura | Escritura (owner/full_control) |
+| `verify_proposal` | Lectura (ensayo) | Scope de escritura; cada operación vuelve a comprobar sus permisos |
+
+Por MCP, las escrituras son propuestas que el usuario aprueba en Relay, como
+el resto del catálogo. `verify_proposal` se ejecuta al momento (no se difiere
+aunque contenga referencias `pending:`).
+
+## Decisiones de arquitectura
+
+- **Fotos en lugar de historial de cambios.** Relay no tenía versionado de
+  movimientos (solo `locked_attributes` con fechas, sin valores anteriores). Una
+  foto JSON por punto de revisión o consolidación da antes/después, eliminados y
+  añadidos sin instrumentar cada escritura ni guardar decisiones individuales.
+  Las claves `*_id` se remapean en las copias completas.
+- **Ensayo real revertido en lugar de cálculo paralelo.** Reproducir las reglas
+  contables (anclas, conciliaciones, historial inverso, comisiones, divisiones,
+  intereses de préstamos) fuera del motor sería frágil. Ejecutar las mismas
+  operaciones y el mismo recálculo dentro de una transacción revertida garantiza
+  que la verificación coincide con lo que ocurrirá al aprobar.
+- **Token financiero, no de curación.** La guarda de estado de partida solo
+  considera lo que mueve saldos, para no invalidar una propuesta porque el
+  usuario renombre un movimiento mientras la revisa.
+- **Conceptos y `ILIKE` en lugar de búsqueda vectorial.** El volumen es pequeño
+  y los conceptos bancarios son textos literales; un índice GIN sobre el array
+  basta. Se puede añadir más adelante si se demuestra la necesidad.
+- **Sin vínculos con la evidencia bancaria.** Ni las consolidaciones ni el
+  conocimiento referencian registros de evidencia; `bank_evidence` es solo un
+  origen declarado del saldo.
+
+## Limitaciones conocidas
+
+- Las fotos guardan los nombres de categoría y comercio del momento; las
+  etiquetas se nombran con las actuales (una etiqueta borrada deja de compararse).
+- El estado de una consolidación usa saldos materializados: durante un recálculo
+  puede no reflejar todavía el último cambio (se indica `recalculating`).
+- Borrar una consolidación intermedia deja sin vigilar su ventana salvo por la
+  comparación de saldo de las posteriores.
+- La guarda de estado de partida no detecta cambios solo de etiquetas, nombres o
+  categorías, por diseño. Una edición posterior del usuario en el mismo campo
+  que una operación aprobada sigue siendo sustituida por la operación (contrato
+  previo de propuestas).
+- En cuentas de inversión el ensayo usa las posiciones materializadas; las
+  operaciones de valores se ensayan, pero el valor de mercado depende de los
+  precios guardados.
+- `verify_proposal` mide un saldo por cuenta y fecha; para varias fechas, varias
+  llamadas.
+
+## Mejoras futuras
+
+- Crear automáticamente el punto de revisión al aplicar una propuesta de
+  sincronización, si los agentes olvidan añadirlo.
+- Mostrar en el editor de movimientos un aviso cuando la fecha pertenece a un
+  período consolidado.
+- Proponer desde Relay web, con un clic, convertir una corrección repetida en
+  una hipótesis de conocimiento.
+- Métricas de uso del conocimiento (qué entradas se reconocen más) para podar
+  las obsoletas.

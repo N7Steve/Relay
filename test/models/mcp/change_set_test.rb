@@ -29,4 +29,43 @@ class Mcp::ChangeSetTest < ActiveSupport::TestCase
     set.apply!
     assert_equal "applied", set.reload.status
   end
+
+  test "a verified proposal applies only over the ledger it was verified against" do
+    Mcp::Configuration.stubs(:enabled?).returns(true)
+    user = users(:family_admin)
+    account = Account.create_and_sync({ name: "Verified checking", balance: 100, currency: "USD", accountable_type: "Depository",
+      owner: user, family: user.family }, opening_balance_date: 10.days.ago.to_date)
+    key = ApiKey.create!(user: user, name: "Agent", scopes: %w[read_write], source: "web", display_key: "verify_#{SecureRandom.hex(12)}")
+    access = Api::Access.new(user: user, scopes: key.scopes, credential: key)
+    stage = ->(name, idempotency_key) do
+      receipt = Mcp::ChangeSet.stage!(access: access, name: "create_transaction", arguments: { account_id: account.id, name: name,
+        date: Date.current.iso8601, amount: "10", idempotency_key: idempotency_key })
+      Mcp::ChangeSet.find(receipt[:change_set_id])
+    end
+
+    set = stage.call("Proposed", "verified-1")
+    report = ProposalVerification.new(access: access, change_set: set, targets: [ { "account_id" => account.id, "balance" => "90" } ]).call
+    assert report[:balanced]
+    assert set.record_verification!(report)
+    assert set.verification_current?
+    account.entries.create!(name: "Edited meanwhile", date: Date.current, amount: 1, currency: "USD", entryable: Transaction.new)
+    assert_equal [ account.id ], set.changed_since_verification
+
+    set.approve!(actor: user, token: set.review_token)
+    assert_no_difference -> { account.entries.count } do
+      set.apply!
+    end
+    assert_equal "failed", set.reload.status
+    assert_includes set.operations.first["error_message"], "changed after this proposal was verified"
+
+    verified = stage.call("Proposed again", "verified-2")
+    verified.record_verification!(ProposalVerification.new(access: access, change_set: verified).call)
+    stage.call("Added later", "verified-3")
+    assert_not verified.reload.verification_current?, "operations added after the verification make it stale"
+    verified.approve!(actor: user, token: verified.review_token)
+    assert_difference -> { account.entries.count }, 2 do
+      verified.apply!
+    end
+    assert_equal "applied", verified.reload.status
+  end
 end

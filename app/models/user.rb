@@ -25,6 +25,8 @@ class User < ApplicationRecord
   has_many :imports, dependent: :nullify
   has_many :sessions, dependent: :destroy
   has_many :api_keys, dependent: :destroy
+  # Semantic knowledge for agents is personal: global entries are global for this user.
+  has_many :knowledge_entries, dependent: :delete_all
   has_many :api_operations, class_name: "Api::Operation", dependent: :destroy
   has_many :mcp_change_sets, class_name: "Mcp::ChangeSet", dependent: :destroy
   has_many :requested_family_exports, class_name: "FamilyExport", foreign_key: :requested_by_id, dependent: :nullify

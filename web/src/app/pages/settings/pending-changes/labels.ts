@@ -23,6 +23,9 @@ const TYPES: Record<string, [string, string]> = {
   settings: ['cambio de perfil o ajustes', 'cambios de perfil o ajustes'],
   organization: ['cambio de organización', 'cambios de organización'],
   movements: ['cambio financiero', 'cambios financieros'],
+  knowledge: ['entrada de conocimiento', 'entradas de conocimiento'],
+  consolidations: ['consolidación', 'consolidaciones'],
+  review_points: ['punto de revisión', 'puntos de revisión'],
 };
 
 const ACTIONS: Record<string, string> = {
@@ -85,6 +88,13 @@ const FIELDS: Record<string, string> = {
   status: 'Estado',
   confirm_date: 'Fecha de confirmación',
   reason: 'Motivo',
+  body: 'Explicación',
+  examples: 'Ejemplos',
+  concepts: 'Conceptos reconocibles',
+  topic: 'Tema',
+  as_of: 'Consolidada hasta',
+  balance: 'Saldo verificado',
+  balance_source: 'Origen del saldo',
 };
 
 const OPERATIONS: Record<string, string> = {
@@ -101,6 +111,12 @@ const OPERATIONS: Record<string, string> = {
   restore_scheduled_entry: 'Restaurar ocurrencia',
   revert_future_scheduled_entry: 'Devolver ocurrencia a programada',
   purge_pending_scheduled_entry: 'Eliminar ocurrencia pendiente',
+  create_knowledge_entry: 'Nueva entrada de conocimiento',
+  update_knowledge_entry: 'Mejorar o validar conocimiento',
+  delete_knowledge_entry: 'Eliminar conocimiento',
+  create_review_point: 'Marcar punto de revisión tras la sincronización',
+  create_consolidation: 'Declarar la cuenta consolidada',
+  delete_consolidation: 'Eliminar consolidación',
 };
 
 /** Agenda enums reuse the Agenda labels (classic Settings::PendingChangesHelper::ENUM_LABELS). */
@@ -116,6 +132,25 @@ const ENUMS: Record<string, Record<string, string>> = {
     active: 'Activo',
     paused: 'Pausado',
     completed: 'Completado',
+    validated: 'Validada',
+    hypothesis: 'Hipótesis',
+  },
+  topic: {
+    identification: 'Identificación',
+    classification: 'Clasificación',
+    grouping: 'Agrupación',
+    refunds: 'Devoluciones y reembolsos',
+    transfers: 'Transferencias',
+    balances: 'Saldos',
+    other: 'Otros',
+  },
+  balance_source: {
+    manual: 'Comprobado a mano',
+    statement: 'Extracto',
+    bank_api: 'App o API del banco',
+    screenshot: 'Captura de pantalla',
+    bank_evidence: 'Evidencia bancaria',
+    other: 'Otro',
   },
 };
 

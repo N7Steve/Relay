@@ -22,6 +22,7 @@ class Mcp::ChangeSet::Summary
             "tag_ids" => entry.transaction.visible_tag_ids(actor), "account_id" => entry.account_id) } ]
       end
     @schedules = load_schedules(actor)
+    @knowledge = load_knowledge(actor, access)
     @labels = {
       "account_id" => @accounts.transform_values { |account| account[:name] },
       "category_id" => actor.family.categories.pluck(:id, :name).to_h,
@@ -65,16 +66,18 @@ class Mcp::ChangeSet::Summary
       {
         type: type, action: Mcp::ChangeSet.action_for(name), currency: currency,
         accounts: account_ids.map { |id| account_label(id, change_set) },
-        names: type.in?(%w[categories merchants tags rules accounts goals agenda]) ? Array(args["name"] || args["title"] || schedule&.dig(:snapshot, "title")).reject { |value| value.start_with?("pending:") } : [],
+        names: type.in?(%w[categories merchants tags rules accounts goals agenda knowledge]) ? Array(args["name"] || args["title"] || schedule&.dig(:snapshot, "title")).reject { |value| value.start_with?("pending:") } : [],
         amount: currency.present? ? amount&.abs : nil, state: state,
         details: details_for(operation, change_set, transaction, state)
       }
     end
 
+    KNOWLEDGE_FIELDS = %w[title body examples concepts topic status].freeze
+
     # Explicit display fields avoid exposing upload tokens, passwords or other
     # secrets from the much wider administration/process tool arguments.
     REVIEW_FIELDS = (Mcp::Catalog::TRANSACTION.keys.map(&:to_s) + %w[account_id source_account_id destination_account_id title color icon] +
-      SCHEDULE_FIELDS + %w[confirm_date reason contributor_id purpose user_ids]).uniq.freeze
+      SCHEDULE_FIELDS + %w[confirm_date reason contributor_id purpose user_ids] + KNOWLEDGE_FIELDS + %w[as_of balance balance_source]).uniq.freeze
 
     def details_for(operation, change_set, transaction, state)
       args = operation.fetch("arguments")
@@ -90,7 +93,7 @@ class Mcp::ChangeSet::Summary
     def detail(operation, change_set, transaction, state)
       args = operation.fetch("arguments")
       schedule = @schedules[args["scheduled_payment_id"]]
-      before = transaction&.fetch(:snapshot) || schedule_snapshot(schedule, args)
+      before = transaction&.fetch(:snapshot) || schedule_snapshot(schedule, args) || @knowledge[args["entry_id"]]
       organization_field = { "merchant_id" => "merchant_id", "category_id" => "category_id", "tag_id" => "tag_ids" }.find { |key, _| args.key?(key) }
       if !before && organization_field && operation["name"].match?(/\A(update|delete)_(merchant|category|tag)\z/)
         key, label_key = organization_field
@@ -99,7 +102,7 @@ class Mcp::ChangeSet::Summary
       end
       fields = args.slice(*REVIEW_FIELDS)
       fields["currency"] ||= transaction&.fetch(:currency) || schedule&.dig(:snapshot, "currency") || args["currency"] || @accounts[args["account_id"]]&.fetch(:currency) if fields.key?("amount")
-      if operation["name"].in?(%w[delete_transaction bulk_delete_transactions delete_scheduled_payment])
+      if operation["name"].in?(%w[delete_transaction bulk_delete_transactions delete_scheduled_payment delete_knowledge_entry])
         fields = before || {}
       end
       # A schedule snapshot is complete: fields it lacks (confirmation date,
@@ -107,7 +110,7 @@ class Mcp::ChangeSet::Summary
       missing = before && schedule && !transaction ? nil : { unavailable: true }
       changes = fields.map do |field, value|
         { field: field, before: before && before.key?(field) ? display_value(field, before[field], change_set) : (operation["name"].start_with?("create_") ? nil : missing),
-          after: operation["name"].in?(%w[delete_transaction bulk_delete_transactions delete_scheduled_payment]) ? nil : display_value(field, value, change_set) }
+          after: operation["name"].in?(%w[delete_transaction bulk_delete_transactions delete_scheduled_payment delete_knowledge_entry]) ? nil : display_value(field, value, change_set) }
       end
       { name: before&.fetch("name", nil) || before&.fetch("title", nil) || args["name"] || args["title"],
         operation: operation.fetch("name"), state: state, changes: changes,
@@ -139,6 +142,9 @@ class Mcp::ChangeSet::Summary
         return "transactions"
       end
       case name
+      when /knowledge/ then "knowledge"
+      when /consolidation/ then "consolidations"
+      when /review_point/ then "review_points"
       when /categor/ then "categories"
       when /merchant/ then "merchants"
       when /tag/ then "tags"
@@ -168,6 +174,18 @@ class Mcp::ChangeSet::Summary
         [ record.id, { snapshot: record.attributes.slice(*SCHEDULE_FIELDS).merge("amount" => amount, "tag_ids" => record.visible_tag_ids(actor),
           "start_date" => record.start_date&.iso8601, "end_date" => record.end_date&.iso8601),
           occurrences: occurrences.values.select { |row| row.scheduled_payment_id == record.id } } ]
+      end
+    end
+
+    # The reviewer's own knowledge entries, for their current values.
+    def load_knowledge(actor, access)
+      ids = @change_sets.flat_map { |set| set.operations.map { |row| row.dig("arguments", "entry_id") } }
+        .select { |id| id.is_a?(String) && UuidFormat.valid?(id) }.uniq
+      return {} if ids.empty?
+
+      entries = actor.knowledge_entries.where(family_id: actor.family_id, id: ids)
+      entries.where(account_id: nil).or(entries.where(account_id: access.accounts.select(:id))).to_h do |entry|
+        [ entry.id, entry.attributes.slice(*KNOWLEDGE_FIELDS).merge("account_id" => entry.account_id) ]
       end
     end
 

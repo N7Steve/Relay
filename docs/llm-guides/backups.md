@@ -29,6 +29,8 @@ customizations; budgets and budget sharing; rules, runs and notification deliver
 deduplication; Agenda series, tags and occurrences; goals, account allocations
 and pledges; documents and statements; bank evidence sources, batches and
 records (raw payloads kept verbatim, digests verifiable after restoring);
+each user's semantic knowledge, consolidation points and review points (their movement
+snapshots remapped to the restored ids);
 supported family and member preferences
 and insights; Enable Banking connections and account payloads; and Google Drive
 export configurations. Previously connected accounts retain local financial

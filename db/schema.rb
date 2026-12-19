@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_18_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -22,6 +22,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_18_120000) do
   create_enum "goal_pledge_kind", ["transfer", "manual_save"]
   create_enum "goal_pledge_status", ["open", "matched", "cancelled", "expired"]
 
+  create_table "account_consolidations", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "account_id", null: false
+    t.date "as_of", null: false
+    t.decimal "balance", precision: 19, scale: 4, null: false
+    t.string "currency", null: false
+    t.string "balance_source", default: "manual", null: false
+    t.text "notes"
+    t.date "window_start"
+    t.jsonb "snapshot", default: [], null: false
+    t.integer "entries_count", default: 0, null: false
+    t.uuid "created_by_id"
+    t.string "channel", default: "web", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id", "as_of", "created_at"], name: "idx_on_account_id_as_of_created_at_fe5e44a771"
+    t.index ["created_by_id"], name: "index_account_consolidations_on_created_by_id"
+    t.check_constraint "balance_source::text = ANY (ARRAY['manual'::character varying, 'statement'::character varying, 'bank_api'::character varying, 'screenshot'::character varying, 'bank_evidence'::character varying, 'other'::character varying]::text[])", name: "account_consolidations_balance_source"
+    t.check_constraint "channel::text = ANY (ARRAY['web'::character varying, 'api'::character varying, 'mcp'::character varying, 'system'::character varying]::text[])", name: "account_consolidations_channel"
+  end
+
   create_table "account_providers", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "account_id", null: false
     t.datetime "created_at", null: false
@@ -30,6 +50,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_18_120000) do
     t.datetime "updated_at", null: false
     t.index ["account_id", "provider_type"], name: "index_account_providers_on_account_and_provider_type", unique: true
     t.index ["provider_type", "provider_id"], name: "index_account_providers_on_provider_type_and_provider_id", unique: true
+  end
+
+  create_table "account_review_points", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "account_id", null: false
+    t.date "window_start", null: false
+    t.date "window_end", null: false
+    t.jsonb "snapshot", default: [], null: false
+    t.integer "entries_count", default: 0, null: false
+    t.text "notes"
+    t.uuid "created_by_id"
+    t.string "channel", default: "web", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id", "created_at"], name: "index_account_review_points_on_account_id_and_created_at"
+    t.index ["created_by_id"], name: "index_account_review_points_on_created_by_id"
+    t.check_constraint "channel::text = ANY (ARRAY['web'::character varying, 'api'::character varying, 'mcp'::character varying, 'system'::character varying]::text[])", name: "account_review_points_channel"
   end
 
   create_table "account_shares", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1084,6 +1120,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_18_120000) do
     t.index ["token_digest"], name: "index_invite_codes_on_token_digest", unique: true, where: "(token_digest IS NOT NULL)"
   end
 
+  create_table "knowledge_entries", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "family_id", null: false
+    t.uuid "user_id", null: false
+    t.uuid "account_id"
+    t.string "title", null: false
+    t.text "body", null: false
+    t.text "examples"
+    t.string "concepts", default: [], null: false, array: true
+    t.string "topic", default: "other", null: false
+    t.string "status", default: "hypothesis", null: false
+    t.datetime "validated_at"
+    t.string "last_channel", default: "web", null: false
+    t.integer "lock_version", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_knowledge_entries_on_account_id"
+    t.index ["concepts"], name: "index_knowledge_entries_on_concepts", using: :gin
+    t.index ["family_id"], name: "index_knowledge_entries_on_family_id"
+    t.index ["user_id", "account_id"], name: "index_knowledge_entries_on_user_id_and_account_id"
+    t.check_constraint "last_channel::text = ANY (ARRAY['web'::character varying, 'api'::character varying, 'mcp'::character varying, 'system'::character varying]::text[])", name: "knowledge_entries_channel"
+    t.check_constraint "status::text = ANY (ARRAY['validated'::character varying, 'hypothesis'::character varying]::text[])", name: "knowledge_entries_status"
+    t.check_constraint "topic::text = ANY (ARRAY['identification'::character varying, 'classification'::character varying, 'grouping'::character varying, 'refunds'::character varying, 'transfers'::character varying, 'balances'::character varying, 'other'::character varying]::text[])", name: "knowledge_entries_topic"
+  end
+
   create_table "loan_prepayments", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.decimal "amount", precision: 19, scale: 4, null: false
     t.datetime "created_at", null: false
@@ -1188,6 +1248,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_18_120000) do
     t.string "status", default: "pending", null: false
     t.datetime "updated_at", null: false
     t.uuid "user_id", null: false
+    t.jsonb "verification"
     t.index ["family_id"], name: "index_mcp_change_sets_on_family_id"
     t.index ["user_id", "status", "created_at"], name: "index_mcp_change_sets_on_user_id_and_status_and_created_at"
     t.index ["user_id"], name: "index_mcp_change_sets_on_user_id"
@@ -1742,7 +1803,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_18_120000) do
     t.check_constraint "sign_count >= 0", name: "chk_webauthn_credentials_sign_count_non_negative"
   end
 
+  add_foreign_key "account_consolidations", "accounts", on_delete: :cascade
+  add_foreign_key "account_consolidations", "users", column: "created_by_id", on_delete: :nullify
   add_foreign_key "account_providers", "accounts", on_delete: :cascade
+  add_foreign_key "account_review_points", "accounts", on_delete: :cascade
+  add_foreign_key "account_review_points", "users", column: "created_by_id", on_delete: :nullify
   add_foreign_key "account_shares", "accounts"
   add_foreign_key "account_shares", "users"
   add_foreign_key "account_statements", "accounts", column: "suggested_account_id", on_delete: :nullify
@@ -1827,6 +1892,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_18_120000) do
   add_foreign_key "insights", "families"
   add_foreign_key "invitations", "families"
   add_foreign_key "invitations", "users", column: "inviter_id"
+  add_foreign_key "knowledge_entries", "accounts", on_delete: :cascade
+  add_foreign_key "knowledge_entries", "families", on_delete: :cascade
+  add_foreign_key "knowledge_entries", "users", on_delete: :cascade
   add_foreign_key "loan_prepayments", "entries", on_delete: :nullify
   add_foreign_key "loan_prepayments", "loans", on_delete: :cascade
   add_foreign_key "loan_rate_bonuses", "loans", on_delete: :cascade

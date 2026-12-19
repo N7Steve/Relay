@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../core/api';
 import { fetchBalances } from '../core/balances';
 import { BankEvidenceApi, type BankBalanceGap, bankBalanceGap } from '../core/bank-evidence';
+import { type ConsolidationList, Curation, consolidationHeadline } from '../core/curation';
 import { type Account, Finance } from '../core/finance';
 import { formatMoney, isoDate, minorUnits } from '../core/format';
 import { toCents } from '../core/planning';
@@ -16,6 +17,7 @@ import { type BalancePoint, BalanceChart, trimLeadingFlat } from '../shared/bala
 import { Icon } from '../shared/icon';
 import { TransactionList } from '../shared/transaction-list';
 import { AccountFormDialog } from './accounts/account-form';
+import { AccountCuration } from './accounts/curation';
 import { AccountsApi, type AccountWithDetails, type PortfolioPerformance } from './accounts/api';
 import { AccountHoldings } from './accounts/holdings';
 import { AccountShareDialog, type ShareTarget } from './accounts/share-dialog';
@@ -113,6 +115,7 @@ const CHART_TITLES: Record<string, string> = {
     AccountHoldings,
     AccountTrades,
     AccountValuations,
+    AccountCuration,
     ConfirmDialog,
     TabIndicator,
   ],
@@ -123,6 +126,10 @@ const CHART_TITLES: Record<string, string> = {
     .bank-gap { display: inline-flex; align-items: flex-start; gap: 5px; margin-top: 4px; font-size: 12px; color: var(--color-warning); text-decoration: none; }
     .bank-gap relay-icon { flex: none; margin-top: 1px; }
     .bank-gap:hover span { text-decoration: underline; }
+    .consolidation-mark { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 0; border: 0; background: none; cursor: pointer;
+      font-size: 12px; color: var(--text-secondary); }
+    .consolidation-mark[data-tone='warning'] { color: var(--color-warning); }
+    .consolidation-mark:hover span { text-decoration: underline; }
     .performance-skeleton { display: inline-block; width: 9rem; height: 28px; }
     .performance-note { margin: 0; padding: 0 16px 12px; font-size: 12.5px; }
   `,
@@ -173,6 +180,12 @@ const CHART_TITLES: Record<string, string> = {
                   <relay-icon name="file-up" />{{ type === 'TradeImport' ? 'Importar operaciones' : 'Importar movimientos' }}
                 </a>
               }
+              <button type="button" role="menuitem" (click)="menuOpen.set(false); curating.set(true)">
+                <relay-icon name="shield-check" />Consolidación y revisión
+              </button>
+              <a role="menuitem" routerLink="/knowledge" [queryParams]="{ account_id: current.id }">
+                <relay-icon name="lightbulb" />Conocimiento
+              </a>
               <a role="menuitem" routerLink="/settings" [queryParams]="{ section: 'bank_evidence', account_id: current.id }">
                 <relay-icon name="landmark" />Evidencia bancaria
               </a>
@@ -225,6 +238,11 @@ const CHART_TITLES: Record<string, string> = {
                   <relay-icon name="triangle-alert" />
                   <span>Saldo real más reciente en el banco: <span class="privacy-sensitive">{{ gap.amount }}</span>@if (gap.when) { ({{ gap.when }})}. Hace falta sincronizar.</span>
                 </a>
+              }
+              @if (consolidationMark(); as mark) {
+                <button type="button" class="consolidation-mark" [attr.data-tone]="mark.tone" (click)="curating.set(true)">
+                  <relay-icon [name]="mark.tone === 'warning' ? 'triangle-alert' : 'badge-check'" /><span>{{ mark.label }}</span>
+                </button>
               }
               @if (trend(); as change) {
                 <p class="trend" [attr.data-tone]="change.tone">
@@ -337,6 +355,9 @@ const CHART_TITLES: Record<string, string> = {
         <relay-account-valuations [account]="current" [details]="info" [asDialog]="true" [startWithNew]="balances() === 'new'"
           (changed)="refresh()" (dismissed)="balances.set(null)" />
       }
+      @if (curating()) {
+        <relay-account-curation [account]="current" (changed)="loadConsolidation(current.id)" (dismissed)="curating.set(false)" />
+      }
       @if (sharing() && shareTarget(); as target) {
         <relay-account-share animate.leave="motion-dialog-leave" [account]="target" (changed)="refresh()" (closed)="sharing.set(false)" />
       }
@@ -368,6 +389,7 @@ export class AccountDetailPage {
   private readonly accounts = inject(AccountsApi);
   private readonly admin = inject(SettingsAdminApi);
   private readonly evidence = inject(BankEvidenceApi);
+  private readonly curation = inject(Curation);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   protected readonly finance = inject(Finance);
@@ -408,6 +430,13 @@ export class AccountDetailPage {
   protected readonly comparison = computed(() => RANGES.find((option) => option.value === this.range())?.comparison ?? '');
   /** The bank's latest balance when it disagrees with Relay's (null: in step or no bank evidence). */
   protected readonly bankGap = signal<BankBalanceGap | null>(null);
+  /** Consolidation points of the account, for the mark under the balance (null: none or not loaded). */
+  private readonly consolidation = signal<ConsolidationList | null>(null);
+  protected readonly consolidationMark = computed(() => {
+    const headline = consolidationHeadline(this.consolidation());
+    return headline.tone === 'none' ? null : headline;
+  });
+  protected readonly curating = signal(false);
 
   protected readonly balance = computed(() => {
     const account = this.account();
@@ -501,6 +530,11 @@ export class AccountDetailPage {
     });
     effect(() => {
       const id = this.id();
+      this.tx.revision();
+      untracked(() => void this.loadConsolidation(id));
+    });
+    effect(() => {
+      const id = this.id();
       const range = this.range();
       const show = this.performanceView();
       this.tx.revision();
@@ -516,6 +550,8 @@ export class AccountDetailPage {
         this.editing.set(false);
         this.sharing.set(false);
         this.balances.set(null);
+        this.curating.set(false);
+        this.consolidation.set(null);
         this.performance.set(null);
         this.confirming.set(null);
         this.notice.set(null);
@@ -606,6 +642,19 @@ export class AccountDetailPage {
       else this.flash(state?.syncing ? 'La sincronización sigue en segundo plano' : 'Saldos actualizados');
       void this.refresh();
     }, 2000);
+  }
+
+  private consolidationRequest = 0;
+
+  /** Optional mark: without consolidations (or access) the card just shows the balance. */
+  protected async loadConsolidation(id: string): Promise<void> {
+    const request = ++this.consolidationRequest;
+    try {
+      const list = await this.curation.consolidations(id);
+      if (request === this.consolidationRequest) this.consolidation.set(list);
+    } catch {
+      if (request === this.consolidationRequest) this.consolidation.set(null);
+    }
   }
 
   private bankGapRequest = 0;

@@ -26,6 +26,7 @@ class Family::Backup
     ExchangeRate Loan::RatePeriod Loan::RateBonus Loan::RateRevision Loan::Prepayment ReferenceRate
   ] + PROVIDERS.flat_map { |prefix| [ "#{prefix}Item", "#{prefix}Account" ] } + %w[
     BankEvidence::Source BankEvidence::Batch BankEvidence::Record
+    KnowledgeEntry Account::Consolidation Account::ReviewPoint
   ]).freeze
 
   EXCLUDED_FAMILY_TABLES = {
@@ -48,6 +49,8 @@ class Family::Backup
     "AccountShare" => [ "Account", "account_id" ],
     "HouseholdMember" => [ "Account", "account_id" ],
     "HouseholdContribution" => [ "Account", "account_id" ],
+    "Account::Consolidation" => [ "Account", "account_id" ],
+    "Account::ReviewPoint" => [ "Account", "account_id" ],
     "BudgetShare" => [ "User", "owner_id" ],
     "BudgetCategory" => [ "Budget", "budget_id" ],
     "Rule::Condition" => [ "Rule", "rule_id" ],

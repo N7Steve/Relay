@@ -120,6 +120,18 @@ previsualizaciones destructivas automáticamente. Una edición posterior del usu
 puede invalidar una operación o ser sustituida por una edición explícitamente
 aprobada; no se añade versionado de registros en esta entrega.
 
+## Verificación y estado de partida
+
+`verify_proposal` (con `open_proposal: true` o `change_set_id`) ensaya la
+propuesta con las reglas nativas dentro de una transacción revertida y guarda el
+resultado en la propuesta: saldos antes y después por cuenta, objetivos,
+diferencias y el token de estado financiero de cada cuenta medida. La revisión
+web lo muestra en «Verificación de saldos». Antes de aplicar la primera
+operación aprobada se comparan esos tokens: si cambió algún movimiento que
+afecta al saldo de una cuenta verificada, la propuesta falla sin aplicar nada.
+Añadir operaciones después marca la verificación como desactualizada. Ver
+[curación supervisada](curation.md).
+
 ## Alcance y despliegue
 
 La API REST y la interfaz web conservan sus escrituras nativas inmediatas. La

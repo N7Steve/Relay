@@ -4,6 +4,20 @@ Este documento identifica la funcionalidad propia de este fork frente al reposit
 
 > Este inventario describe diferencias funcionales, no implica que debamos conservar ciegamente cada línea. Si `upstream` incorpora una solución equivalente, se debe comparar el comportamiento y retirar la duplicación de forma consciente.
 
+## Curación supervisada — 19 de diciembre de 2026
+
+Conocimiento semántico, puntos de revisión, consolidaciones y verificación de
+propuestas ([contrato](docs/api/curation.md)). Preservar: las instrucciones MCP
+son genéricas y agnósticas respecto al usuario; el conocimiento es personal de
+cada usuario (las globales lo son para ese usuario), se puebla por la API/MCP y
+nunca desde migraciones, y distingue validadas de hipótesis; las consolidaciones solo se aceptan si el saldo nativo
+coincide al céntimo, conservan historial y avisan sin bloquear; los puntos de
+revisión son fotos, no un registro de decisiones; `verify_proposal` ensaya con
+el adaptador compartido dentro de una transacción siempre revertida y la
+aprobación rechaza aplicar sobre un libro que cambió tras verificar. Nada
+depende de la evidencia bancaria ni de conexiones. Migración
+`20261219100000_create_curation_knowledge_and_consolidations.rb`.
+
 ## Evidencia bancaria — 11 de diciembre de 2026
 
 Capa independiente de movimientos bancarios originales ([contrato](docs/api/bank-evidence.md)):

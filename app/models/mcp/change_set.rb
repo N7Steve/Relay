@@ -148,6 +148,7 @@ class Mcp::ChangeSet < ApplicationRecord
           end
           operation = operations.fetch(index)
           access = Api::Access.for_mcp_approval!(self, actor: user)
+          verify_starting_state! if status == "approved" && operations.none? { |row| row["status"] == "applied" }
           args = resolve_references(operation.fetch("arguments"))
           # A separate replay namespace prevents pre-existing REST operations
           # from being mistaken for execution of this approved proposal.
@@ -195,6 +196,33 @@ class Mcp::ChangeSet < ApplicationRecord
       metadata: { change_set_id: id, error_class: error.class.name })
   end
 
+  # Keeps the latest verification of this proposal: its report and the ledger
+  # state of every account it measured. Only the owner's open proposal records one.
+  def record_verification!(report)
+    with_lock do
+      return false unless status == "pending"
+
+      tokens = report.fetch(:accounts).to_h { |row| [ row.fetch(:account_id), row.fetch(:state_token) ] }
+      update!(verification: { "operations_digest" => ProposalVerification.operations_digest(operations),
+        "state_tokens" => tokens, "report" => report.as_json })
+    end
+    true
+  end
+
+  # Whether the stored verification still describes these operations.
+  def verification_current?
+    verification.present? && verification["operations_digest"] == ProposalVerification.operations_digest(operations)
+  end
+
+  # Accounts whose balance-relevant movements changed since the verification.
+  def changed_since_verification
+    tokens = verification&.fetch("state_tokens", nil)
+    return [] if tokens.blank?
+
+    current = Account::LedgerState.tokens(tokens.keys)
+    tokens.keys.reject { |id| current[id] == tokens[id] }
+  end
+
   def overview
     { id: id, status: status, created_at: created_at.iso8601, counts: operation_counts,
       applied: operations.count { |operation| operation["status"] == "applied" },
@@ -220,6 +248,7 @@ class Mcp::ChangeSet < ApplicationRecord
 
   def self.domain_for(name)
     case name
+    when /knowledge|review_point|consolidation|verify_proposal/ then "knowledge"
     when /household/ then "accounts"
     when /profile|preferences/ then "settings"
     when /import|statement|attachment|backup|file/ then "files"
@@ -240,6 +269,17 @@ class Mcp::ChangeSet < ApplicationRecord
   end
 
   private
+    # A verified proposal never applies over a ledger that moved after its
+    # verification: the user would approve figures that no longer hold.
+    def verify_starting_state!
+      changed = changed_since_verification
+      return if changed.empty?
+
+      names = Account.where(id: changed).pluck(:name).sort.join(", ")
+      raise Api::Input::Invalid, "Movements of #{names.presence || 'a verified account'} changed after this proposal was verified. " \
+        "Nothing was applied; ask the assistant to verify it again."
+    end
+
     def self.verifier
       Rails.application.message_verifier("mcp_change_set_review")
     end

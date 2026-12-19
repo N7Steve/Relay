@@ -115,7 +115,7 @@ class McpControllerTest < ActionDispatch::IntegrationTest
     end
     assert_response :success
     result = response.parsed_body.fetch("result")
-    assert_includes result.dig("structuredContent", "operating_instructions"), "Reembolso de gastos — María"
+    assert_includes result.dig("structuredContent", "operating_instructions"), "## Instrucciones y conocimiento"
     assert_includes result.dig("structuredContent", "operating_instructions"), @user.mcp_custom_instructions
     assert_equal result.fetch("structuredContent"), JSON.parse(result.fetch("content").first.fetch("text"))
 

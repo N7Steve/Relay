@@ -116,6 +116,11 @@ Bank evidence (Ajustes › Evidencia bancaria, `/bank-evidence/:id`, and the
 «Evidencia bancaria» entry of an account's menu) browses and feeds the original
 bank movements kept apart from the ledger; see [bank evidence](../api/bank-evidence.md).
 
+Conocimiento (`/knowledge`, in the rail) manages the semantic knowledge that
+assistants read; an account's menu opens «Consolidación y revisión» (consolidation
+points, review points and the corrections since), and a proposal's review shows
+its balance verification. See [supervised curation](../api/curation.md).
+
 Write operations in `/api/v1/actions` require an `idempotency_key`; the web
 client's `Api.write` adds a fresh one per user action (reads must not send it).
 Loan pages edit the contract (rate periods, revisions, prepayments) through

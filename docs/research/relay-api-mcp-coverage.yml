@@ -714,6 +714,30 @@
         "test/models/bank_evidence/ingestion_test.rb"
       ]
     },
+    "CU-01": {
+      "title": "curación supervisada: conocimiento, revisión, consolidación y verificación",
+      "disposition": "implemented",
+      "tools": [
+        "create_consolidation",
+        "create_knowledge_entry",
+        "create_review_point",
+        "delete_consolidation",
+        "delete_knowledge_entry",
+        "get_curation_changes",
+        "get_knowledge_entry",
+        "list_consolidations",
+        "list_review_points",
+        "search_knowledge",
+        "update_knowledge_entry",
+        "verify_proposal"
+      ],
+      "evidence": [
+        "test/controllers/api/v1/curation_operations_test.rb",
+        "test/models/proposal_verification_test.rb",
+        "test/models/account/consolidation_test.rb",
+        "test/models/account/review_point_test.rb"
+      ]
+    },
     "AD-01": {
       "title": "configuración, diagnóstico y trabajos",
       "disposition": "mixed",

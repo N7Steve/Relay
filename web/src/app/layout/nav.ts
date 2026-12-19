@@ -24,6 +24,8 @@ export const RAIL: readonly NavItem[] = [
   { label: 'Inversiones', icon: 'chart-line', path: '/investments', classic: '/accounts', ready: true },
   { label: 'Préstamos', icon: 'hand-coins', path: '/loans', classic: '/accounts', ready: true },
   { label: 'Hogar', icon: 'house', path: '/household', classic: '/household', ready: true },
+  // Semantic knowledge for the assistants; Relay web only (classic has no equivalent).
+  { label: 'Conocimiento', icon: 'lightbulb', path: '/knowledge', classic: '/', ready: true },
 ];
 
 /** The settings shortcut at the bottom of the rail. */

@@ -5,7 +5,7 @@
 class Api::DailyOperations
   include Api::ReportingOperations, Api::PlanningOperations, Api::InvestmentOperations, Api::ProcessOperations,
     Api::AdministrationOperations, Api::IntegrationOperations, Api::ParityOperations, Api::HouseholdOperations,
-    Api::BankEvidenceOperations
+    Api::BankEvidenceOperations, Api::CurationOperations
   attr_reader :access, :user, :family
 
   def initialize(access:)
@@ -52,7 +52,11 @@ class Api::DailyOperations
   def get_context(_args)
     { user: { id: user.id, role: user.role }, family: { id: family.id, currency: family.currency, timezone: Time.zone.name },
       scopes: access.scopes, capabilities: { read: access.readable?, write: access.writable?, mcp: Mcp::Configuration.enabled? },
-      contracts: { money: "Decimal strings; positive ledger amounts are outflows", dates: "YYYY-MM-DD in family timezone" } }
+      contracts: { money: "Decimal strings; positive ledger amounts are outflows", dates: "YYYY-MM-DD in family timezone" },
+      knowledge: readable_knowledge.group(:status).count.then { |counts|
+        { validated: counts.fetch("validated", 0), hypotheses: counts.fetch("hypothesis", 0),
+          usage: "Semantic conventions for interpreting and curating movements. Read them with search_knowledge before preparing a sync." }
+      } }
   end
 
   def list_accounts(args)
@@ -472,7 +476,7 @@ class Api::DailyOperations
         raise Api::Access::Forbidden, "Family-wide organization requires an administrator with complete account access" unless access.family_admin? && access.complete_account_visibility?
       end
       references!(args)
-      account(args["account_id"], Mcp::Catalog.fetch(name)[:annotations][:readOnlyHint] || name.in?(%w[set_default_account set_finance_inclusion]) ? :read : :write) if args["account_id"]
+      account(args["account_id"], Mcp::Catalog.fetch(name)[:annotations][:readOnlyHint] || name.in?(%w[set_default_account set_finance_inclusion create_knowledge_entry update_knowledge_entry create_review_point]) ? :read : :write) if args["account_id"]
       %w[source_account_id destination_account_id].each { |key| account(args[key], :write) if args[key] }
       permission = Mcp::Catalog.fetch(name)[:annotations][:readOnlyHint] ? :read : name.in?(%w[update_transaction attach_transaction_file]) ? :annotate : :write
       %w[transaction_id outflow_transaction_id inflow_transaction_id].each { |key| transaction_entry(args[key], permission) if args[key] }

@@ -120,6 +120,11 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/loans/loan-detail').then((m) => m.LoanDetailPage),
       },
       {
+        path: 'knowledge',
+        title: 'Conocimiento · Relay',
+        loadComponent: () => import('./pages/knowledge').then((m) => m.KnowledgePage),
+      },
+      {
         path: 'bank-evidence/:id',
         title: 'Evidencia bancaria · Relay',
         loadComponent: () => import('./pages/bank-evidence').then((m) => m.BankEvidencePage),

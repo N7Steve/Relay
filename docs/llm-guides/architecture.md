@@ -257,6 +257,22 @@ existing tools. Ingestion is all or nothing; identity keys and content digests
 are deterministic; deleting or unlinking the account or disconnecting Enable
 Banking keeps all acquired evidence.
 
+## Supervised curation
+
+[Supervised curation](../api/curation.md) lets agents learn from the user's
+audits. `KnowledgeEntry` holds each user's own semantic knowledge (validated
+conventions or hypotheses; global means all of that user's accounts), separate
+from the generic, user-agnostic MCP operating instructions. Never seed personal
+knowledge from migrations or code. `Account::ReviewPoint` and `Account::Consolidation` store an
+`Account::CurationSnapshot` of curated fields to report later corrections and
+retroactive changes; consolidations are accepted only when Relay's recalculated
+balance matches and never block edits. `ProposalVerification` rehearses
+operations through `Api::DailyOperations` inside an always-rolled-back
+transaction and measures balances with `Account::BalanceProbe` (native
+`Account::Recalculator`). A verified MCP proposal stores `Account::LedgerState`
+tokens and refuses to apply over a changed ledger. None of it depends on bank
+evidence or connections; do not link it to evidence records.
+
 ## Provider interfaces and APIs
 
 Enable Banking is the only account provider; its client lives in

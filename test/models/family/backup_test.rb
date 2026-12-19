@@ -11,6 +11,41 @@ class Family::BackupTest < ActiveSupport::TestCase
     @tag = @source.tags.create!(name: "Household", color: "#4da568")
   end
 
+  test "round trips curation knowledge, consolidations and review points with their snapshots remapped" do
+    owner = @source.users.create!(email: "curator@example.com", password: "Password123!", role: "admin")
+    expense = transaction(@account, "Luz", 40)
+    expense.transaction.update!(tags: [ @tag ])
+    member = @source.users.create!(email: "curator-member@example.com", password: "Password123!", role: "member")
+    @source.knowledge_entries.create!(title: "Global rule", body: "Text", concepts: [ "IBERDROLA" ], status: "validated", user: owner, last_channel: "web")
+    @source.knowledge_entries.create!(title: "Checking rule", body: "Text", account: @account, user: member, last_channel: "mcp")
+    rows = Account::CurationSnapshot.rows(@account, from: nil, to: Date.new(2026, 10, 31))
+    @account.consolidations.create!(as_of: Date.new(2026, 10, 31), balance: 860, currency: "EUR", snapshot: rows, entries_count: rows.size,
+      created_by: owner, channel: "web")
+    @account.review_points.create!(window_start: Date.new(2026, 9, 1), window_end: Date.new(2026, 10, 31), snapshot: rows, entries_count: rows.size,
+      channel: "mcp")
+
+    content = Family::Backup.new(@source).generate_ndjson
+    @source.users.each { |user| user.update_column(:email, "source-#{user.id}@example.com") }
+    result = Family::DataImporter.new(@target, content).import!
+
+    assert_equal "matched", result[:verification]["status"]
+    account = @target.accounts.find_by!(name: "Checking")
+    assert_equal [ [ "Checking rule", account.id ], [ "Global rule", nil ] ],
+      @target.knowledge_entries.order(:title).pluck(:title, :account_id)
+    restored_member = @target.users.find_by!(email: "curator-member@example.com")
+    assert_equal [ restored_member.id ], @target.knowledge_entries.where(title: "Checking rule").pluck(:user_id),
+      "each entry keeps its owner"
+    assert_not_equal restored_member.id, @target.knowledge_entries.find_by!(title: "Global rule").user_id
+    point = account.consolidations.sole
+    restored = account.entries.find_by!(name: "Luz")
+    row = point.snapshot.find { |item| item["name"] == "Luz" }
+    assert_equal [ restored.id, restored.entryable_id, restored.transaction.category_id ], row.values_at("entry_id", "transaction_id", "category_id")
+    viewer = @target.users.find_by!(role: "admin")
+    assert_equal 0, point.changes(viewer: viewer).values_at(:modified_count, :deleted_count, :added_count).sum,
+      "a restored consolidation still matches the restored ledger"
+    assert_equal rows.size, account.review_points.sole.entries_count
+  end
+
   test "round trips personal tags with identical names without merging their owners" do
     first = @source.users.create!(email: "tag-owner-one@example.com", password: "Password123!", role: "admin")
     second = @source.users.create!(email: "tag-owner-two@example.com", password: "Password123!", role: "member")

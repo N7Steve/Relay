@@ -11843,6 +11843,337 @@ components:
       - source_id
       - idempotency_key
       additionalProperties: false
+    DailyInputSearchKnowledge:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 100
+        query:
+          type: string
+          maxLength: 200
+        recognize:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            maxLength: 500
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        include_global:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - validated
+          - hypothesis
+        topic:
+          type: string
+          enum:
+          - identification
+          - classification
+          - grouping
+          - refunds
+          - transfers
+          - balances
+          - other
+      required: []
+      additionalProperties: false
+    DailyInputGetKnowledgeEntry:
+      type: object
+      properties:
+        entry_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      required:
+      - entry_id
+      additionalProperties: false
+    DailyInputCreateKnowledgeEntry:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 120
+        body:
+          type: string
+          maxLength: 4000
+        examples:
+          type: string
+          maxLength: 4000
+        concepts:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 2
+            maxLength: 120
+          description: Recognizable texts (bank concepts, merchant names, references)
+            that identify where the entry applies.
+        topic:
+          type: string
+          enum:
+          - identification
+          - classification
+          - grouping
+          - refunds
+          - transfers
+          - balances
+          - other
+        status:
+          type: string
+          enum:
+          - validated
+          - hypothesis
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - title
+      - body
+      - idempotency_key
+      additionalProperties: false
+    DailyInputUpdateKnowledgeEntry:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 120
+        body:
+          type: string
+          maxLength: 4000
+        examples:
+          type: string
+          maxLength: 4000
+        concepts:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 2
+            maxLength: 120
+          description: Recognizable texts (bank concepts, merchant names, references)
+            that identify where the entry applies.
+        topic:
+          type: string
+          enum:
+          - identification
+          - classification
+          - grouping
+          - refunds
+          - transfers
+          - balances
+          - other
+        status:
+          type: string
+          enum:
+          - validated
+          - hypothesis
+        entry_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        account_id:
+          type: string
+          nullable: true
+        expected_version:
+          type: integer
+          minimum: 0
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - entry_id
+      - idempotency_key
+      additionalProperties: false
+    DailyInputDeleteKnowledgeEntry:
+      type: object
+      properties:
+        entry_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - entry_id
+      - idempotency_key
+      additionalProperties: false
+    DailyInputCreateReviewPoint:
+      type: object
+      properties:
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        start_date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        notes:
+          type: string
+          maxLength: 2000
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - account_id
+      - idempotency_key
+      additionalProperties: false
+    DailyInputListReviewPoints:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 100
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      required:
+      - account_id
+      additionalProperties: false
+    DailyInputGetCurationChanges:
+      type: object
+      properties:
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        review_point_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        limit:
+          type: integer
+          minimum: 0
+          maximum: 200
+      required:
+      - account_id
+      additionalProperties: false
+    DailyInputListConsolidations:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 100
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        changes_limit:
+          type: integer
+          minimum: 0
+          maximum: 100
+      required:
+      - account_id
+      additionalProperties: false
+    DailyInputCreateConsolidation:
+      type: object
+      properties:
+        account_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        as_of:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        balance:
+          type: string
+          pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+          maxLength: 40
+        balance_source:
+          type: string
+          enum:
+          - manual
+          - statement
+          - bank_api
+          - screenshot
+          - bank_evidence
+          - other
+        notes:
+          type: string
+          maxLength: 2000
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - account_id
+      - as_of
+      - balance
+      - idempotency_key
+      additionalProperties: false
+    DailyInputDeleteConsolidation:
+      type: object
+      properties:
+        consolidation_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - consolidation_id
+      - idempotency_key
+      additionalProperties: false
+    DailyInputVerifyProposal:
+      type: object
+      properties:
+        change_set_id:
+          type: string
+          pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        open_proposal:
+          type: boolean
+        operations:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - name
+            - arguments
+            properties:
+              name:
+                type: string
+                maxLength: 100
+              arguments:
+                type: object
+        targets:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - account_id
+            - balance
+            properties:
+              account_id:
+                type: string
+                pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              balance:
+                type: string
+                pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+                maxLength: 40
+              date:
+                type: string
+                pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      required: []
+      additionalProperties: false
 paths:
   "/api/v1/account_security":
     get:
@@ -28969,6 +29300,717 @@ paths:
               properties:
                 arguments:
                   "$ref": "#/components/schemas/DailyInputSyncBankEvidenceSource"
+        required: true
+  "/api/v1/actions/search_knowledge":
+    post:
+      summary: 'Search the authenticated user''s knowledge base. Knowledge is semantic
+        and personal: how to interpret, classify, name and group the authenticated
+        user''s movements. It complements the operating instructions, which say how
+        to work in Relay. A validated entry is a convention the user confirmed; a
+        hypothesis awaits confirmation and must not be applied as a rule. query matches
+        title, body, examples and concepts. recognize takes texts such as bank concepts
+        or merchant names and returns entries whose concepts appear inside them. With
+        account_id it returns that account''s entries plus global ones (include_global:
+        false for only the account). Without filters it lists every readable entry.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputSearchKnowledge"
+        required: true
+  "/api/v1/actions/get_knowledge_entry":
+    post:
+      summary: One knowledge entry with its version (pass it as expected_version when
+        updating) and entries sharing a concept in the same scope.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetKnowledgeEntry"
+        required: true
+  "/api/v1/actions/create_knowledge_entry":
+    post:
+      summary: 'Add a knowledge entry. Knowledge is semantic and personal: how to
+        interpret, classify, name and group the authenticated user''s movements. It
+        complements the operating instructions, which say how to work in Relay. A
+        validated entry is a convention the user confirmed; a hypothesis awaits confirmation
+        and must not be applied as a rule. Search first and prefer updating an overlapping
+        entry over adding a duplicate or a contradiction. Generalize: record reusable
+        conventions, not one-off classifications. Without account_id the entry is
+        global for the authenticated user (all their accounts, never other users);
+        with it, it applies to that account only. Agents'' entries default to hypothesis.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputCreateKnowledgeEntry"
+        required: true
+  "/api/v1/actions/update_knowledge_entry":
+    post:
+      summary: 'Change a knowledge entry: refine its text or concepts, move its scope,
+        or validate it (status: validated) once the user confirms. expected_version
+        rejects the change if someone edited the entry after you read it.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputUpdateKnowledgeEntry"
+        required: true
+  "/api/v1/actions/delete_knowledge_entry":
+    post:
+      summary: Delete a knowledge entry that is wrong or superseded. Movements are
+        not affected.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputDeleteKnowledgeEntry"
+        required: true
+  "/api/v1/actions/create_review_point":
+    post:
+      summary: Record the current curated state of an account's movements (names,
+        categories, merchants, tags, amounts, groupings) from start_date to today,
+        so later corrections can be read with get_curation_changes. Add it as the
+        LAST operation of a sync proposal (it then captures the state right after
+        the approved changes) and after reviewing corrections. Defaults to the day
+        after the latest consolidation, or 90 days. It changes no movement and is
+        not a consolidation.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputCreateReviewPoint"
+        required: true
+  "/api/v1/actions/list_review_points":
+    post:
+      summary: Review points of an account, newest first, with how many movements
+        were modified, deleted or added since each.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputListReviewPoints"
+        required: true
+  "/api/v1/actions/get_curation_changes":
+    post:
+      summary: 'What changed in an account''s movements since a review point (the
+        latest by default): before and after of each curated field, deleted movements
+        and added ones. Use it when the user asks you to learn from their corrections:
+        extract reusable conventions and propose knowledge entries or updates. A single
+        correction is not a rule; ask when unsure.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputGetCurationChanges"
+        required: true
+  "/api/v1/actions/list_consolidations":
+    post:
+      summary: Consolidation points of an account, newest first. A consolidation is
+        the user's declaration that the balance and the curation of every movement
+        dated on or before as_of are correct. Each reports intact, affected (its movements
+        or the balance on its date changed since) or affected_by_earlier. consolidated_through
+        is the latest date still intact. A consolidated account is not the same as
+        a mathematically balanced one.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputListConsolidations"
+        required: true
+  "/api/v1/actions/create_consolidation":
+    post:
+      summary: Declare an account consolidated through as_of (inclusive) at the given
+        available balance. Only propose it when the user explicitly confirms. Relay
+        recalculates its own balance for that day and refuses unless it matches to
+        the cent. Movements recorded for pending holds count, as money already committed.
+        Later edits stay possible and are reported.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputCreateConsolidation"
+        required: true
+  "/api/v1/actions/delete_consolidation":
+    post:
+      summary: Remove a consolidation point declared by mistake. Movements and balances
+        are not affected.
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputDeleteConsolidation"
+        required: true
+  "/api/v1/actions/verify_proposal":
+    post:
+      summary: 'Rehearse a proposal against Relay''s ledger and report, per affected
+        account, the balance before, the balance after, the net impact and, for each
+        target, the exact difference to the cent. Operations run with your permissions
+        and the native rules inside a transaction that is always rolled back; nothing
+        is saved. Verify your open proposal (open_proposal: true, or change_set_id)
+        and/or extra operations ({name, arguments}, which may reference the proposal
+        with pending:<change_id>:<field>). Targets are available balances (movements
+        for pending holds already count) from any source: statement, app, screenshot
+        or the user. Verifying a proposal records its starting ledger state: approval
+        then refuses to apply it if those accounts changed. Never close a difference
+        with artificial adjustments.'
+      tags:
+      - Daily operations
+      security:
+      - apiKeyAuth: []
+      description: Shared operation with MCP. Money uses signed decimal strings. Writes
+        require a unique actor-scoped idempotency_key; reusing a key with changed
+        arguments returns 422. Account permissions are checked on every call. Family-wide
+        organization writes require administrator and complete account visibility.
+      parameters: []
+      responses:
+        '200':
+          description: operation result
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DailyOperationResult"
+        '401':
+          description: missing, expired or revoked credential
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: credential scope or account permission denied
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: resource unavailable to this actor
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: invalid input or idempotency conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - arguments
+              additionalProperties: false
+              properties:
+                arguments:
+                  "$ref": "#/components/schemas/DailyInputVerifyProposal"
         required: true
   "/api/v1/email_change":
     get:

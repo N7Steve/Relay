@@ -55,7 +55,7 @@ describe('railFor', () => {
   const paths = (accounts: Partial<Account>[]) => railFor(accounts.map((item) => ({ account_type: 'depository', ...item }))).map((item) => item.path);
 
   it('shows Inversiones, Préstamos and Hogar only with accounts of their kind', () => {
-    expect(paths([{}])).toEqual(['/', '/transactions', '/agenda', '/reports']);
+    expect(paths([{}])).toEqual(['/', '/transactions', '/agenda', '/reports', '/knowledge']);
     expect(paths([{ account_type: 'crypto' }, { account_type: 'loan' }, { household: true }])).toEqual([
       '/',
       '/transactions',
@@ -64,6 +64,7 @@ describe('railFor', () => {
       '/investments',
       '/loans',
       '/household',
+      '/knowledge',
     ]);
   });
 });

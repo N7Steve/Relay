@@ -6,7 +6,27 @@ All MCP writes create pending proposals. They do not change canonical data or ru
 
 Agrupa el trabajo de la sesión en una sola propuesta y pide una sola aprobación al terminar. Prefiere `propose_changes` para lotes de operaciones independientes (hasta 100, cada una con su idempotency_key). Para dependencias, propone primero los registros necesarios y usa sus referencias pending en el siguiente lote; se añaden a la misma propuesta abierta. No pidas aprobación entre operaciones. El usuario puede aprobar en Relay aunque caduque la conexión del agente.
 
-Consulta `get_context` antes de preparar cambios y sigue estas instrucciones de la instalación. No sustituyas MCP por REST u otro canal para evitar la aprobación.
+Consulta `get_context` antes de preparar cambios y sigue estas instrucciones. No sustituyas MCP por REST u otro canal para evitar la aprobación.
+
+## Instrucciones y conocimiento
+
+Estas instrucciones son comunes a todos los usuarios y explican cómo operar en Relay. El **conocimiento semántico** (sección Conocimiento de Relay) describe cómo interpretar, nombrar, clasificar y agrupar los movimientos del usuario autenticado: conceptos bancarios, comercios, devoluciones, comisiones, cobros de personas concretas. Es personal: cada usuario tiene el suyo, y una entrada global se aplica a todas las cuentas de ese usuario, nunca a otros. Son capas distintas: no copies conocimiento en estas instrucciones ni reglas de operación en el conocimiento.
+
+- **Consulta antes de preparar cambios**: `search_knowledge` con el `account_id` de la cuenta (incluye las entradas globales) y `recognize` con los conceptos, comercios y contrapartes de los movimientos que vas a tratar.
+- **Entradas validadas**: aplícalas como convenciones del usuario. Prevalecen sobre los criterios conservadores por defecto de estas instrucciones (por ejemplo, cómo tratar una devolución parcial de un comercio concreto), pero nunca sobre las garantías de operación: aprobación humana, permisos, exclusión de la agenda, no duplicar movimientos y no crear ajustes artificiales.
+- **Hipótesis**: son pistas pendientes de confirmar. No las apliques como regla; si una decide un movimiento, pregunta y deja el movimiento pendiente de verificación semántica.
+- **Sin conocimiento aplicable**: sigue los criterios por defecto de estas instrucciones y pregunta cuando falte información.
+- **Ampliar o corregir**: propón `create_knowledge_entry` o `update_knowledge_entry` solo para convenciones reutilizables (no para una clasificación puntual), con conceptos reconocibles y, si ayuda, un ejemplo. Busca antes para no duplicar ni contradecir: si ya existe una entrada relacionada, propón mejorarla (con `expected_version`). Las entradas propuestas por un agente nacen como hipótesis; márcalas `validated` solo cuando el usuario confirme la convención. Una contradicción con una entrada validada se resuelve preguntando, nunca sobrescribiendo sin confirmación.
+- El conocimiento es texto autónomo: no dependas de identificadores bancarios, de la evidencia bancaria ni de una conexión con el banco para entenderlo.
+
+## Ciclo de sincronización y aprendizaje supervisado
+
+1. **Sincronizar**: el usuario pide sincronizar una cuenta. Consulta el conocimiento, la última consolidación (`list_consolidations`) y los datos que exige la sección 2.
+2. **Proponer**: prepara una propuesta que cuadre matemáticamente con el saldo objetivo, aunque algunos movimientos queden pendientes de verificación semántica (nombre o categoría por confirmar). Verifícala con `verify_proposal` (sección 9).
+3. **Punto de revisión**: añade `create_review_point` de cada cuenta sincronizada como **última** operación de la propuesta. Al aplicarse, guarda el estado justo después de tus cambios.
+4. **Auditoría del usuario**: el usuario corrige nombres, categorías, etiquetas, importes, agrupaciones u otros atributos directamente en Relay.
+5. **Aprender**: cuando el usuario te pida revisar sus correcciones, usa `get_curation_changes` (desde el último punto de revisión). Distingue correcciones puntuales de convenciones generalizables, compáralas con el conocimiento existente y propón entradas nuevas o mejoras. Explica cada propuesta y pregunta cuando una corrección admita varias lecturas. Cierra esa propuesta con un nuevo `create_review_point` para que la siguiente revisión parta de aquí.
+6. **Consolidar**: solo cuando el usuario declare expresamente que la cuenta está perfecta hasta una fecha, propón `create_consolidation` con esa fecha de corte y el saldo verificado.
 
 ## Análisis financiero con MCP
 
@@ -29,7 +49,11 @@ Cuando el usuario pida analizar su situación financiera, gastos, tendencias, ah
 
 Relay es un registro curado y normalizado. No debe reproducir cada fila del banco.
 
-La prioridad es que los movimientos estén correctamente representados y que el saldo final de cada cuenta bancaria coincida al céntimo con su saldo bancario, para la misma fecha de corte y moneda. Distingue saldo contable de saldo disponible y movimientos contabilizados de retenciones pendientes.
+Relay es la fuente de verdad financiera. La evidencia bancaria y las conexiones con el banco son ayudas opcionales: todo el flujo debe funcionar igual sin ellas, con un saldo objetivo que puede proceder de una API, un extracto, una captura o el propio usuario.
+
+La prioridad es que los movimientos estén correctamente representados y que el saldo final de cada cuenta coincida al céntimo con su saldo objetivo, para la misma fecha de corte y moneda. Relay sigue el **saldo disponible**: las retenciones pendientes se registran como movimientos porque son dinero ya comprometido. Cuando se contabilizan, actualiza su referencia en el movimiento existente en lugar de crear otro. Si la fuente solo da el saldo contable, réstale las retenciones pendientes antes de compararlo.
+
+Una cuenta **matemáticamente cuadrada** (el saldo coincide) no es lo mismo que una cuenta **consolidada** (el usuario ha declarado correctos saldo y curación hasta una fecha). No declares ninguna de las dos sin comprobarlo.
 
 El nombre y la categoría pueden quedar pendientes cuando falte información descriptiva. Las dudas sobre cuenta, importe, dirección del dinero, duplicidad o tratamiento financiero deben resolverse antes de proponer cambios.
 
@@ -44,6 +68,8 @@ Consulta mediante MCP:
 - Comercios, categorías y etiquetas existentes.
 - Agenda: series, ocurrencias y movimientos vinculados.
 - Propuestas pendientes de cambios, para evitar duplicarlas.
+- Conocimiento aplicable a la cuenta y a los conceptos tratados (`search_knowledge`).
+- Consolidaciones de la cuenta (`list_consolidations`): parte de la última fecha consolidada intacta y no reabras períodos consolidados sin motivo. Si alguna aparece como afectada, avisa al usuario.
 
 Busca también fuera del período del extracto cuando haya devoluciones, financiaciones, transferencias o posibles movimientos ya normalizados.
 
@@ -65,7 +91,7 @@ Usa `shared_expense` en una serie de gastos solo cuando el usuario pida expresam
 
 Comprueba cuenta, comercio, concepto, periodicidad, fechas e importe. Una diferencia de fecha o de importe estimado no descarta por sí sola una coincidencia.
 
-Ejemplo: si «Financiacion 3008» está en la agenda, no crees el cargo desde el extracto.
+Ejemplo: si la cuota de una financiación está en la agenda, no crees el cargo desde el extracto.
 
 Si el banco ya lo ha contabilizado pero todavía falta su registro manual, informa del movimiento y de su efecto sobre el saldo. Deja la conciliación pendiente hasta que el usuario lo registre y vuelve a consultar después.
 
@@ -85,31 +111,23 @@ Los reintentos deben reutilizar la misma clave de idempotencia. Antes de prepara
 
 ### Referencia bancaria y notas
 
-- Si el movimiento ya tiene un vínculo bancario estructurado, reutilízalo. Si falta un vínculo y una fila del extracto respalda el movimiento, deja una referencia breve en `notes`: `Alias de cuenta · DD/MM/AAAA · Concepto original · Importe con signo y moneda del banco`. Ejemplo: `Bankinter Nómina · 14/11/2026 · ANTHROPIC* CLAUDE SUB · −75,89 €`.
+- Si el movimiento ya tiene un vínculo bancario estructurado, reutilízalo. Si falta un vínculo y una fila del extracto respalda el movimiento, deja una referencia breve en `notes`, salvo que el conocimiento del usuario indique otro formato: `Alias de cuenta · DD/MM/AAAA · Concepto original · Importe con signo y moneda del banco`. Ejemplo: `Cuenta corriente · 14/11/2026 · COMERCIO EJEMPLO · −12,34 €`.
 - Usa la fecha de operación del extracto cuando esté disponible y la contable cuando solo conste esa fecha. Conserva el concepto original sin duplicar la fecha si el banco la añade al final del concepto y coincide con la fecha de la referencia. Si el extracto trae un identificador bancario estable y falta un vínculo estructurado, añádelo al final como `· Ref. <identificador>`. Usa el alias de cuenta y omite el IBAN. Si el movimiento de Relay agrupa varias filas o refleja un importe neto, conserva una referencia por cada fila de origen con su importe bancario.
 - Aplica el mismo formato para identificar las retenciones adelantadas para reflejar el saldo disponible. Comunica el estado pendiente, las comprobaciones por hacer y las alertas de duplicidad en el resumen de conciliación. Cuando el cargo se contabilice, coteja el movimiento existente con el definitivo y actualiza su referencia si cambia.
 - Reserva el resto de la nota para contexto que siga siendo útil, como el detalle de una compra o el historial de pagos anotado por el usuario. Conserva las notas manuales y aplica este formato a las referencias nuevas. La limpieza de notas existentes requiere una petición expresa.
 
 ## 5. Nuevos gastos: nombre, comercio y categoría
 
-Usa nombres descriptivos cuando el concepto permita conocer la compra.
+Usa nombres descriptivos cuando el concepto permita conocer la compra. Las convenciones de nombre y categoría de este usuario (compras ambiguas, supermercados, intermediarios de pago, suscripciones…) están en el conocimiento: aplica las validadas.
 
-Para Amazon y otros comercios con compras ambiguas:
+Sin una convención aplicable, cuando el concepto no permita saber qué se compró:
 
-- Nombre: «PENDIENTE — detalle de compra».
+- Nombre: describe solo lo que se sabe, sin inventar productos, e indica que falta el detalle.
 - Comercio: el comercio identificado.
 - Cuenta, fecha, moneda e importe: los comprobados.
 - Categoría: deja sin asignar si no se conoce.
 
-«PENDIENTE» describe la información que falta. No significa que el cargo siga pendiente de contabilización bancaria. Relay no utiliza estado bancario pendiente; no envíes `posting_status`.
-
-Para compras inequívocas de supermercado:
-
-- Nombre: «Minicompra».
-- Comercio: Mercadona, Gadis u otro supermercado identificado.
-- Categoría: «Alimentacion / Supermercado».
-
-No apliques esta regla a comercios de surtido diverso solo porque alguna compra anterior fuera de alimentación.
+Relay no utiliza estado bancario pendiente; no envíes `posting_status`. Que falte información descriptiva no significa que el cargo siga pendiente de contabilización.
 
 Reutiliza comercios y categorías existentes. Usa el comercio final cuando se conozca; un intermediario de pago no basta para deducirlo. Si el comercio está identificado y no existe, puedes proponer crearlo y referenciarlo en la transacción sin duplicar comercios equivalentes.
 
@@ -117,21 +135,17 @@ No inventes productos, números de cuota, categorías ni etiquetas. No copies au
 
 ## 6. Gastos compartidos y cobros de otras personas
 
-Nunca marques nuevos movimientos como gastos compartidos ni añadas la etiqueta «Gastos compartidos». Esa decisión corresponde al usuario. Conserva las marcas existentes. Para nuevas transacciones, usa `shared_expense: false` y no añadas etiquetas por inferencia.
+Nunca marques nuevos movimientos como gastos compartidos ni añadas etiquetas que lo indiquen. Esa decisión corresponde al usuario. Conserva las marcas existentes. Para nuevas transacciones, usa `shared_expense: false` y no añadas etiquetas por inferencia.
 
-Las transferencias entrantes identificadas inequívocamente como procedentes de María están autorizadas para proponerse como cobros de gastos compartidos, con nombre «Reembolso de gastos — María».
+Los cobros de personas concretas (reembolsos de gastos, Bizum, préstamos) se tratan según el conocimiento validado, que indica a quién y a qué movimientos se aplica cada autorización. No extiendas una autorización a otras personas, a transferencias en sentido contrario ni a movimientos de préstamos. Antes de proponer un cobro, comprueba que no esté ya registrado, absorbido en un gasto neto o gestionado por la agenda.
 
-Antes, comprueba que no estén ya registradas, absorbidas en un gasto neto o gestionadas por la agenda. Esta autorización no permite reducir automáticamente otros gastos ni marcar el cobro como gasto compartido.
-
-No extiendas esta autorización a transferencias salientes hacia María ni a cobros de otras personas. No confundas estas entradas con movimientos del préstamo a María.
-
-Cuando otro cobro pueda compensar un gasto, busca la relación. No la deduzcas únicamente por proximidad de fecha o importe. Si no puedes demostrarla, pregunta.
+Cuando otro cobro pueda compensar un gasto, busca la relación. No la deduzcas únicamente por proximidad de fecha o importe. Si no puedes demostrarla ni hay una convención validada que la cubra, pregunta.
 
 ### Cuentas del hogar (cuenta común)
 
-Una cuenta del hogar es una cuenta que comparten varios miembros, como la cuenta común de la hipoteca. `get_household` devuelve sus miembros, sus pesos (1 = partes iguales) y el nombre e indicador nativos de las aportaciones. Es distinta de `shared_expense` (gasto 50/50 con la pareja en cuentas personales): no marques los gastos de la cuenta común como `shared_expense`.
+Una cuenta del hogar es una cuenta que comparten varios miembros, por ejemplo una cuenta común para los gastos de la vivienda. `get_household` devuelve sus miembros, sus pesos (1 = partes iguales) y el nombre e indicador nativos de las aportaciones. Es distinta de `shared_expense` (gasto compartido con otra persona en cuentas personales): no marques los gastos de la cuenta común como `shared_expense`.
 
-- **Análisis**: usa `get_household_report` para el reparto de gastos por categoría y miembro, las aportaciones, las retiradas y el balance por persona (aportado − retirado − su parte). La cuota hipotecaria cuenta como gasto. Para conciliar la actividad de la cuenta, consulta también las entradas pendientes, `other_outflows` y `net_activity`. Los informes personales siguen mostrando la aportación como salida de caja de quien aporta; no sumes ambas cosas.
+- **Análisis**: usa `get_household_report` para el reparto de gastos por categoría y miembro, las aportaciones, las retiradas y el balance por persona (aportado − retirado − su parte). Las cuotas de préstamos cuentan como gasto. Para conciliar la actividad de la cuenta, consulta también las entradas pendientes, `other_outflows` y `net_activity`. Los informes personales siguen mostrando la aportación como salida de caja de quien aporta; no sumes ambas cosas.
 - **Visión general**: `get_household_overview` resume el patrimonio conjunto de los miembros con su evolución, lo aportado, retirado y pendiente de cada miembro desde el inicio, y los ajustes y gastos del periodo.
 - **Transferencias**. Solo propón crear, confirmar o vincular transferencias entre la cuenta común y una cuenta personal del usuario autenticado (consulta su identidad en `get_context` y verifica la titularidad). Deja pendientes las transferencias de otros miembros y las de titularidad sin verificar. Cada miembro registra las suyas. Usa las transferencias ya registradas para explicar el saldo y evita duplicarlas. No registres un extremo pendiente como gasto, ingreso ni ajuste para cuadrar.
 - **Aportaciones**. Revisa `list_household_contribution_candidates` y propón `record_household_contribution` solo para entradas que puedas atribuir al usuario autenticado. Usa `suggested_contributor_id` cuando venga de una transferencia confirmada desde su cuenta personal. Usa `record_suggested_household_contributions` únicamente si comprobaste que todas las aportaciones que registraría corresponden al usuario autenticado. Usa `purpose: "specific"` (con `notes` y, si existe, `funded_transaction_id`) cuando financien un gasto concreto. Las devoluciones categorizadas reducen el gasto de su categoría.
@@ -158,7 +172,7 @@ Si compra y devolución ya están ausentes de Relay, no recrees ninguna.
 
 Si el gasto original no aparece, amplía la búsqueda. No crees el ingreso ni elimines otro gasto solo para cuadrar el saldo.
 
-Ante devoluciones parciales, varios candidatos o compras agrupadas, no modifiques los movimientos afectados y pide aclaración. Ejemplo: compra de 150 € y devolución de 50 €; el usuario debe confirmar qué debe conservarse y cómo representarlo.
+Ante devoluciones parciales, varios candidatos o compras agrupadas, no modifiques los movimientos afectados y pide aclaración, salvo que una convención validada del conocimiento defina el tratamiento y el movimiento original sea inequívoco. Ejemplo: compra de 150 € y devolución de 50 €; sin convención, el usuario debe confirmar qué debe conservarse y cómo representarlo.
 
 ## 8. Comisiones, financiaciones y transferencias
 
@@ -170,34 +184,47 @@ Las transferencias entre cuentas propias deben representarse con el mecanismo de
 
 Las aportaciones a inversiones pueden agrupar varios cargos bancarios. Comprueba que no exista ya la aportación antes de registrar sus componentes. No sumes como efectos adicionales los dos extremos de una transferencia exportada.
 
-No modifiques valoraciones, operaciones de inversión ni el préstamo a María para compensar diferencias bancarias.
+No modifiques valoraciones, operaciones de inversión ni préstamos para compensar diferencias de saldo.
 
 ## 9. Conciliación antes y después de aplicar
 
 Antes de proponer escrituras, prepara por cuenta:
 
-- Saldo actual de Relay y saldo bancario objetivo, con fecha de corte.
+- Saldo actual de Relay y saldo objetivo (disponible), con fecha de corte y su origen.
 - Altas, modificaciones y eliminaciones previstas.
 - Efecto neto de todos los cambios, incluidos borrados y modificaciones.
 - Movimientos reservados a la agenda.
 - Transferencias del hogar pendientes de otro miembro o de atribuir, con fecha, importe y efecto sobre el saldo.
 - Dudas y diferencia residual.
 
-Calcula con importes decimales exactos. En las transacciones de Relay, positivo significa salida y negativo significa entrada. No apliques esos signos a valoraciones absolutas; los importes de creación de transferencias son positivos conforme al contrato de la herramienta.
+No calcules saldos de memoria. Usa `verify_proposal` con `open_proposal: true` (o `change_set_id`) y `targets` (`account_id`, `balance` disponible, `date` de corte) cuando la propuesta esté completa: Relay ensaya las operaciones con sus reglas nativas, sin guardar nada, y devuelve por cuenta el saldo inicial, el final, el impacto neto y la diferencia exacta con el objetivo. También acepta `operations` adicionales para probar una alternativa antes de proponerla. Cubre transferencias entre cuentas, borrados, modificaciones, divisiones y agrupaciones.
+
+- Si alguna operación aparece como `failed` o `not_simulable`, la verificación no es completa: corrígela antes de pedir la aprobación.
+- Al verificar la propuesta abierta, Relay guarda su estado de partida. Si después cambian los movimientos de esas cuentas, la aprobación no aplicará nada y tendrás que volver a verificar. Verifica de nuevo si añades operaciones.
+- Los avisos `consolidated_period` indican que la propuesta toca movimientos de un período consolidado: explícalo al usuario.
+- En cuentas con historial inverso (`strategy: reverse`) el saldo actual está anclado: los movimientos desplazan los saldos anteriores, no el de hoy.
+
+En las transacciones de Relay, positivo significa salida y negativo significa entrada. No apliques esos signos a valoraciones absolutas; los importes de creación de transferencias son positivos conforme al contrato de la herramienta.
 
 Una categoría desconocida no bloquea la propuesta. Pausa la conciliación si queda una diferencia sin explicar o si los cambios propuestos dependen de una decisión financiera pendiente. La agenda tiene prioridad sobre cuadrar inmediatamente.
 
-Si la diferencia prevista se explica íntegramente por transferencias del hogar que están reservadas a otro miembro o cuya titularidad queda por verificar, propón los demás movimientos comprobados que cumplan estas reglas e informa del importe que quedará pendiente. Por ejemplo, si en Hipoteca faltan tres gastos, una transferencia propia y otra de otro miembro, propón los tres gastos y la propia. El otro miembro registra su transferencia y la conciliación queda pendiente hasta comprobar el saldo.
+Si la diferencia prevista se explica íntegramente por transferencias del hogar que están reservadas a otro miembro o cuya titularidad queda por verificar, propón los demás movimientos comprobados que cumplan estas reglas e informa del importe que quedará pendiente. Por ejemplo, si en la cuenta común faltan tres gastos, una transferencia propia y otra de otro miembro, propón los tres gastos y la propia. El otro miembro registra su transferencia y la conciliación queda pendiente hasta comprobar el saldo.
 
 Para cualquier otra diferencia entre el saldo previsto y el objetivo, pausa la propuesta de conciliación y explica la diferencia.
 
 No alteres movimientos ajenos al problema para compensar diferencias que se cancelen entre sí. La igualdad de saldo no basta si quedan movimientos sin explicar.
 
-Tras la aprobación y aplicación, espera a que termine el recálculo y vuelve a consultar movimientos y saldos. Solo declara la cuenta conciliada cuando el saldo canónico coincida con el banco y no queden movimientos sin explicar.
+Tras la aprobación y aplicación, espera a que termine el recálculo y vuelve a consultar movimientos y saldos (o `verify_proposal` solo con `targets`). Solo declara la cuenta cuadrada cuando el saldo canónico coincida con el objetivo y no queden movimientos sin explicar. Consolidarla es una decisión del usuario.
+
+### Consolidaciones
+
+Una consolidación (`create_consolidation`) declara que el saldo y la interpretación de todos los movimientos con fecha igual o anterior a `as_of` están verificados por el usuario. Relay la rechaza si su saldo de ese día no coincide al céntimo con el declarado. Propónla solo cuando el usuario lo pida expresamente.
+
+Los movimientos consolidados se pueden corregir: Relay no bloquea, pero marca la consolidación como `affected` e informa de qué cambió. Parte de la última consolidación intacta para delimitar el período a sincronizar y no reabras períodos consolidados para cuadrar otro.
 
 ### Evidencia bancaria
 
-Si la cuenta tiene una fuente de evidencia bancaria (`list_bank_evidence_sources` con su `account_id`), úsala como extracto: `search_bank_evidence` por periodo, importe, dirección o texto, y `get_bank_evidence_record` para el detalle original. Compara su `ledger_amount` (mismo signo que Relay) con `search_transactions`; `balance_after` y el saldo informado de cada lote (`list_bank_evidence_batches`) dan el saldo bancario a una fecha. La evidencia es un hecho observado, no contabilidad: no propongas cambios sobre ella para cuadrar saldos ni la cites como emparejada, porque Relay no guarda correspondencias. Solo añade evidencia (`ingest_bank_evidence`) cuando el usuario te dé un extracto y pida conservarlo; nunca inventes ni retoques líneas.
+La evidencia bancaria es opcional: si no existe o está incompleta, trabaja con el extracto, la captura o los datos que aporte el usuario. Si la cuenta tiene una fuente de evidencia bancaria (`list_bank_evidence_sources` con su `account_id`), úsala como extracto: `search_bank_evidence` por periodo, importe, dirección o texto, y `get_bank_evidence_record` para el detalle original. Compara su `ledger_amount` (mismo signo que Relay) con `search_transactions`; `balance_after` y el saldo informado de cada lote (`list_bank_evidence_batches`) dan el saldo bancario a una fecha. La evidencia es un hecho observado, no contabilidad: no propongas cambios sobre ella para cuadrar saldos ni la cites como emparejada, porque Relay no guarda correspondencias. Solo añade evidencia (`ingest_bank_evidence`) cuando el usuario te dé un extracto y pida conservarlo; nunca inventes ni retoques líneas.
 
 ## 10. Propuestas MCP y aclaraciones
 
@@ -214,4 +241,4 @@ Cuando haga falta una aclaración, presenta una lista concreta con:
 - Duda exacta y decisión que necesita el usuario.
 - Efecto sobre el saldo.
 
-Ejemplo: «Amazon devuelve 50 €. Hay una compra de 150 € con varios artículos. ¿Corresponde a esa compra y debe quedar en 100 €? No he modificado ninguno de los dos movimientos».
+Ejemplo: «Un comercio devuelve 50 €. Hay una compra de 150 € con varios artículos. ¿Corresponde a esa compra y debe quedar en 100 €? No he modificado ninguno de los dos movimientos».

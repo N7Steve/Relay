@@ -70,6 +70,7 @@ class Mcp::Catalog
       item = { type: "object" } if name.in?(%w[list_trades list_holdings list_valuations list_local_prices list_exchange_rates list_rules list_rule_runs list_imports list_import_rows list_import_mappings list_statements list_documents list_attachments list_backups])
       item = { type: "object" } if name.in?(%w[list_members list_invitations list_account_shares list_budget_shares list_sessions list_api_keys list_oauth_grants list_diagnostics list_insights list_bank_connections list_bank_accounts list_syncs list_drive_schedules list_drive_runs list_background_operations])
       item = { type: "object" } if name.in?(%w[list_transfers list_rejected_transfers list_local_securities list_bank_evidence_batches search_bank_evidence])
+      item = { type: "object" } if name.in?(%w[list_consolidations list_review_points])
       return { type: "object", required: %w[data pagination], properties: {
         data: { type: "array", items: item, maxItems: 100 },
         pagination: { type: "object", required: %w[page per_page total_count next_page], properties: {
@@ -142,7 +143,7 @@ class Mcp::Catalog
         tools << definition("replace_#{kind}", { "#{kind}_id" => ID, replacement_id: ID }, required: [ "#{kind}_id", "replacement_id" ], destructive: true) if kind.in?([ :category, :tag ])
       end
       tools += Mcp::ReportingCatalog.definitions + Mcp::PlanningCatalog.definitions + Mcp::InvestmentCatalog.definitions + Mcp::ProcessCatalog.definitions + Mcp::AdministrationCatalog.definitions + Mcp::IntegrationCatalog.definitions + Mcp::ParityCatalog.definitions + Mcp::HouseholdCatalog.definitions +
-        Mcp::BankEvidenceCatalog.definitions
+        Mcp::BankEvidenceCatalog.definitions + Mcp::CurationCatalog.definitions
       tools.index_by { |tool| tool[:name] }.freeze
     end
   end

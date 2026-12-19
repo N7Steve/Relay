@@ -178,7 +178,8 @@ class McpController < Api::V1::BaseController
           defer_preview = arguments["defer_until_approval"] == true
           arguments = arguments.except("defer_until_approval")
         end
-        deferred = read && (Mcp::ProposalCatalog.references?(arguments) || defer_preview)
+        # A verification resolves pending references itself, in its rehearsal.
+        deferred = read && name != "verify_proposal" && (Mcp::ProposalCatalog.references?(arguments) || defer_preview)
         if read && !deferred
           Api::DailyOperations.new(access: api_access).call(name, name.start_with?("preview_") ? arguments.except("idempotency_key") : arguments)
         else

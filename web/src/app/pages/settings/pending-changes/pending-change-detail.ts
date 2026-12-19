@@ -1,5 +1,7 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { type PendingChange, SettingsApi } from '../../../core/settings';
+import { formatMoney, minorUnits } from '../../../core/format';
+import { toCents } from '../../../core/planning';
+import { type PendingChange, type PendingChangeVerification, SettingsApi } from '../../../core/settings';
 import { Icon } from '../../../shared/icon';
 import { ConfirmDialog } from '../confirm-dialog';
 import { Feedback, SECTION_STYLES, formatDateTime } from '../shared';
@@ -95,6 +97,50 @@ import {
           </table>
         </div>
       </section>
+
+      @if (current.verification; as check) {
+        <section class="card summary-card">
+          <relay-card-head icon="scale" [tone]="verificationTone(check)" title="Verificación de saldos" [divided]="true"
+            [subtitle]="verificationSubtitle(check)" />
+          @if (check.ledger_changed && current.status === 'pending') {
+            <relay-callout kind="warning">Los movimientos de alguna cuenta verificada han cambiado después de la verificación. Si apruebas, Relay no aplicará nada:
+              pide al asistente que vuelva a verificar la propuesta.</relay-callout>
+          } @else if (!check.current) {
+            <relay-callout kind="warning">Se añadieron operaciones después de la verificación: sus cifras no las incluyen.</relay-callout>
+          }
+          @for (failure of check.failed_operations; track $index) {
+            <relay-callout kind="warning">No se pudo ensayar {{ failure.name }}: {{ failure.error || failure.reason }}</relay-callout>
+          }
+          @for (warning of check.warnings; track $index) {
+            <relay-callout kind="info">{{ warning.account_name }}: modifica movimientos consolidados hasta el {{ warning.as_of }}.</relay-callout>
+          }
+          <div class="grid-wrap">
+            <table>
+              <thead><tr><th>Cuenta</th><th class="num">Saldo inicial</th><th class="num">Cambio neto</th><th class="num">Saldo final</th><th class="num">Objetivo</th><th class="num">Diferencia</th></tr></thead>
+              <tbody>
+                @for (row of check.accounts; track row.account_id) {
+                  <tr>
+                    <td class="privacy-sensitive"><strong>{{ row.name }}</strong><small>{{ row.date }}{{ row.strategy_note ? ' · historial inverso' : '' }}</small>
+                      @if (row.error) {
+                        <small class="err">{{ row.error }}</small>
+                      }
+                    </td>
+                    <td class="num privacy-sensitive">{{ money(row.balance_before, row.currency) }}</td>
+                    <td class="num privacy-sensitive">{{ money(row.net_change, row.currency, true) }}</td>
+                    <td class="num privacy-sensitive">{{ money(row.balance_after, row.currency) }}</td>
+                    <td class="num privacy-sensitive">{{ money(row.target_balance, row.currency) }}</td>
+                    <td class="num privacy-sensitive" [class.err]="row.balanced === false">
+                      {{ row.balanced === null ? '—' : row.balanced ? 'Cuadra' : money(row.difference, row.currency, true) }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      } @else if (current.status === 'pending') {
+        <relay-callout kind="info">El asistente no ha verificado los saldos de esta propuesta. Puedes pedirle que use verify_proposal antes de aprobar.</relay-callout>
+      }
 
       <relay-callout kind="info">Los valores actuales se leen al abrir esta página: no son un historial ni garantizan el resultado. Solo se muestran los campos propuestos; los importes conservan su signo y moneda.</relay-callout>
 
@@ -221,6 +267,23 @@ export class PendingChangeDetail {
   protected readonly value = fieldValue;
   protected readonly operation = operationLabel;
   protected readonly detailContext = detailContext;
+
+  protected money(value: string | null, currency: string, sign = false): string {
+    if (value === null || value === undefined) return '—';
+    return formatMoney(toCents(value, minorUnits(currency)), currency, { sign });
+  }
+
+  protected verificationTone(check: PendingChangeVerification): 'green' | 'orange' | 'gray' {
+    if (check.ledger_changed || !check.complete || check.balanced === false) return 'orange';
+    return check.balanced ? 'green' : 'gray';
+  }
+
+  protected verificationSubtitle(check: PendingChangeVerification): string {
+    const when = check.verified_at ? `Ensayada el ${formatDateTime(check.verified_at)} con las reglas de Relay, sin guardar nada.` : '';
+    if (!check.complete) return `${when} El ensayo no pudo completarse.`;
+    if (check.balanced === null) return `${when} Sin saldo objetivo: muestra el efecto de la propuesta.`;
+    return `${when} ${check.balanced ? 'Todas las cuentas cuadran con su saldo objetivo.' : 'Alguna cuenta no cuadra con su saldo objetivo.'}`;
+  }
 
   constructor() {
     effect(() => {
