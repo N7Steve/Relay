@@ -102,8 +102,8 @@ describe('AccountCuration', () => {
     const list: ConsolidationList = {
       account_id: 'account-1',
       consolidated_through: null,
-      last_intact_as_of: null,
       latest_status: 'affected',
+      balanced: false,
       recalculating: false,
       data: [
         {
@@ -114,6 +114,7 @@ describe('AccountCuration', () => {
           currency: 'EUR',
           balance_source: 'statement',
           notes: null,
+          coverage: 'full',
           window_start: null,
           entries_count: 12,
           created_by_name: 'Ana',
@@ -122,7 +123,7 @@ describe('AccountCuration', () => {
           status: 'affected',
           current_balance: '1195.5',
           balance_difference: '-5.0',
-          affected_by: null,
+          balanced: false,
           changes: {
             modified_count: 1,
             deleted_count: 0,
@@ -133,6 +134,27 @@ describe('AccountCuration', () => {
             added: [],
             truncated: false,
           },
+          capabilities: { delete: true },
+        },
+        {
+          id: 'c0',
+          account_id: 'account-1',
+          as_of: '2026-10-31',
+          balance: '900.0',
+          currency: 'EUR',
+          balance_source: 'manual',
+          notes: null,
+          coverage: 'full',
+          window_start: null,
+          entries_count: 9,
+          created_by_name: 'Ana',
+          channel: 'web',
+          created_at: '2026-11-01T10:00:00Z',
+          status: 'superseded',
+          current_balance: '890.0',
+          balance_difference: '-10.0',
+          balanced: false,
+          changes: null,
           capabilities: { delete: true },
         },
       ],
@@ -146,6 +168,11 @@ describe('AccountCuration', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.textContent).toContain('afectada por cambios posteriores');
     expect(element.textContent).toContain('Importe 30.0 → 35.0');
+    expect(element.textContent).toContain('Saldo descuadrado');
+    const history = element.querySelector('details')!;
+    expect(history.open).toBe(false);
+    expect(history.textContent).toContain('Consolidaciones anteriores (1)');
+    expect(history.textContent).toContain('Sustituida');
     expect(element.textContent).toContain('2 modificados · 1 eliminados');
 
     const start = [...element.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Consolidar'))!;

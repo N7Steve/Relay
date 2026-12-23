@@ -26,9 +26,10 @@ import { Callout } from '../settings/ui';
 
 /**
  * Consolidation and review of one account, from its page menu. A
- * consolidation is the user's declaration that balance and curation are right
- * up to a date; Relay only accepts it when its own balance on that day
- * matches. Review points let an assistant see what was corrected after a sync.
+ * consolidation is the user's certification that balance and curation of the
+ * whole history are right up to a date; Relay only accepts it when its own
+ * balance on that day matches. The latest is the account's reference and
+ * earlier ones are kept, collapsed, as an audit trail. Review points let an assistant see what was corrected after a sync.
  * Neither blocks editing old movements: changes are reported instead.
  */
 @Component({
@@ -42,8 +43,9 @@ import { Callout } from '../settings/ui';
       .headline { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
       .headline[data-tone='ok'] { color: var(--color-success, var(--color-green-600)); }
       .headline[data-tone='warning'] { color: var(--color-warning); }
-      .rows { display: flex; flex-direction: column; }
-      .row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--border-primary); }
+      .rows { display: flex; flex-direction: column; margin: 0; border-top: 0; }
+      .rows .row:hover { background-color: transparent; }
+      .row { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 0; border-top: 1px solid var(--border-primary); border-bottom: 0; }
       .row:first-child { border-top: 0; }
       .row-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
       .row-line strong { font-size: 14px; font-weight: var(--font-weight-medium); }
@@ -52,6 +54,11 @@ import { Callout } from '../settings/ui';
       .changes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px 10px; border-radius: 8px; background-color: var(--color-surface-inset);
         font-size: 12.5px; list-style: none; }
       .changes b { font-weight: var(--font-weight-medium); }
+      .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; }
+      .facts dt { font-size: 12.5px; color: var(--text-secondary); }
+      .facts dd { margin: 2px 0 0; font-size: 14px; font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; }
+      .facts dd[data-tone='warning'] { color: var(--color-warning); }
+      details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); }
       .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
       .grid .wide { grid-column: 1 / -1; }
       .hint { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
@@ -80,8 +87,9 @@ import { Callout } from '../settings/ui';
         <p class="headline" [attr.data-tone]="headline().tone">
           <relay-icon [name]="headline().tone === 'warning' ? 'triangle-alert' : headline().tone === 'ok' ? 'badge-check' : 'circle-dashed'" />{{ headline().label }}
         </p>
-        <p class="hint">Consolidar declara que el saldo y la interpretación de todos los movimientos hasta esa fecha (incluida) están verificados.
-          Que el saldo cuadre no basta: tú confirmas también nombres, categorías y agrupaciones. Los movimientos de retenciones pendientes cuentan como dinero ya comprometido.</p>
+        <p class="hint">Consolidar certifica el saldo y la interpretación de todo el historial hasta esa fecha (incluida), tal como está ahora, y sustituye a la
+          consolidación anterior. Que el saldo cuadre no basta: tú confirmas también nombres, categorías y agrupaciones. Los movimientos de retenciones pendientes
+          cuentan como dinero ya comprometido.</p>
         @if (list()?.recalculating) {
           <p class="hint"><relay-icon name="loader-circle" class="spin" /> La cuenta se está recalculando: las diferencias de saldo pueden estar actualizándose.</p>
         }
@@ -117,37 +125,66 @@ import { Callout } from '../settings/ui';
           </div>
         }
 
-        @if (list(); as current) {
-          <div class="rows">
-            @for (point of current.data; track point.id) {
-              <div class="row">
-                <div class="row-line">
-                  <strong>{{ date(point.as_of) }}</strong>
-                  <span class="tag-soft" [class.tone-green]="point.status === 'intact'" [class.tone-orange]="point.status !== 'intact'">{{ statusLabel(point) }}</span>
-                  <span class="value privacy-sensitive">{{ money(point.balance, point.currency) }}</span>
-                  @if (point.capabilities.delete) {
-                    <button type="button" class="icon-button" title="Eliminar consolidación" aria-label="Eliminar consolidación" (click)="deleting.set(point)">
-                      <relay-icon name="trash-2" />
-                    </button>
-                  }
-                </div>
-                <span class="small">{{ sourceLabel(point.balance_source) }} · {{ point.entries_count }} movimientos{{ point.window_start ? ' desde el ' + date(point.window_start) : '' }} ·
-                  {{ dateTime(point.created_at) }}{{ point.created_by_name ? ' · ' + point.created_by_name : '' }}{{ point.notes ? ' · ' + point.notes : '' }}</span>
-                @if (point.balance_difference && point.balance_difference !== '0.0') {
-                  <span class="small privacy-sensitive">El saldo de Relay en esa fecha es ahora {{ money(point.current_balance!, point.currency) }}
-                    ({{ signed(point.balance_difference, point.currency) }}).</span>
+        @if (list()) {
+          @if (reference(); as point) {
+            <div class="row">
+              <div class="row-line">
+                <strong>{{ date(point.as_of) }}</strong>
+                <span class="tag-soft" [class.tone-green]="point.status === 'current'" [class.tone-orange]="point.status !== 'current'">{{ statusLabel(point) }}</span>
+                @if (point.balanced !== null) {
+                  <span class="tag-soft" [class.tone-green]="point.balanced" [class.tone-orange]="!point.balanced">{{ point.balanced ? 'Saldo cuadrado' : 'Saldo descuadrado' }}</span>
                 }
-                @if (point.affected_by) {
-                  <span class="small">Afectada por cambios en el período de la consolidación del {{ date(point.affected_by.as_of) }}.</span>
-                }
-                @if (total(point.changes)) {
-                  <ng-container [ngTemplateOutlet]="changeList" [ngTemplateOutletContext]="{ $implicit: point.changes }" />
+                @if (point.capabilities.delete) {
+                  <button type="button" class="icon-button value" title="Eliminar consolidación" aria-label="Eliminar consolidación" (click)="deleting.set(point)">
+                    <relay-icon name="trash-2" />
+                  </button>
                 }
               </div>
-            } @empty {
-              <p class="hint">Aún no hay consolidaciones.</p>
-            }
-          </div>
+              <dl class="facts">
+                <div><dt>Saldo bancario certificado</dt><dd class="privacy-sensitive">{{ money(point.balance, point.currency) }}</dd></div>
+                <div><dt>Saldo de Relay en esa fecha</dt><dd class="privacy-sensitive">{{ point.current_balance === null ? '—' : money(point.current_balance, point.currency) }}</dd></div>
+                <div><dt>Diferencia</dt><dd class="privacy-sensitive" [attr.data-tone]="point.balanced === false ? 'warning' : null">{{
+                  point.balance_difference === null ? '—' : signed(point.balance_difference, point.currency) }}</dd></div>
+              </dl>
+              <ng-container [ngTemplateOutlet]="origin" [ngTemplateOutletContext]="{ $implicit: point }" />
+              @if (point.status === 'partial') {
+                <span class="small">Se declaró cuando cada consolidación cubría solo su período. Revisa la cuenta y consolida de nuevo para certificar todo el historial.</span>
+              }
+              @if (point.changes && total(point.changes)) {
+                <span class="small">Cambios relevantes desde que se consolidó:</span>
+                <ng-container [ngTemplateOutlet]="changeList" [ngTemplateOutletContext]="{ $implicit: point.changes }" />
+                @if (point.status === 'affected') {
+                  <span class="small">Si son correctos, consolida de nuevo: no hace falta eliminar esta consolidación.</span>
+                }
+              } @else if (point.status === 'current') {
+                <span class="small">Sin cambios relevantes desde que se consolidó.</span>
+              }
+            </div>
+          } @else {
+            <p class="hint">Aún no hay consolidaciones.</p>
+          }
+          @if (history().length) {
+            <details>
+              <summary>Consolidaciones anteriores ({{ history().length }})</summary>
+              <div class="rows">
+                @for (point of history(); track point.id) {
+                  <div class="row">
+                    <div class="row-line">
+                      <strong>{{ date(point.as_of) }}</strong>
+                      <span class="tag-soft tone-gray">{{ statusLabel(point) }}</span>
+                      <span class="value privacy-sensitive">{{ money(point.balance, point.currency) }}</span>
+                      @if (point.capabilities.delete) {
+                        <button type="button" class="icon-button" title="Eliminar consolidación" aria-label="Eliminar consolidación" (click)="deleting.set(point)">
+                          <relay-icon name="trash-2" />
+                        </button>
+                      }
+                    </div>
+                    <ng-container [ngTemplateOutlet]="origin" [ngTemplateOutletContext]="{ $implicit: point }" />
+                  </div>
+                }
+              </div>
+            </details>
+          }
         } @else {
           <p class="skeleton skeleton-row">&nbsp;</p>
         }
@@ -196,6 +233,11 @@ import { Callout } from '../settings/ui';
         }
       </section>
 
+      <ng-template #origin let-point>
+        <span class="small">{{ sourceLabel(point.balance_source) }} · {{ point.entries_count }} movimientos{{ point.window_start ? ' desde el ' + date(point.window_start) : '' }} ·
+          {{ dateTime(point.created_at) }}{{ point.created_by_name ? ' · ' + point.created_by_name : '' }}{{ point.notes ? ' · ' + point.notes : '' }}</span>
+      </ng-template>
+
       <ng-template #changeList let-changes>
         <ul class="changes privacy-sensitive">
           @for (row of changes.modified; track row.entry_id) {
@@ -220,7 +262,7 @@ import { Callout } from '../settings/ui';
 
     @if (deleting(); as point) {
       <relay-settings-confirm animate.leave="motion-dialog-leave" title="¿Eliminar esta consolidación?" action="Eliminar" [busy]="feedback.busy()"
-        [body]="'Se borra la declaración del ' + date(point.as_of) + '. Los movimientos y saldos no cambian.'"
+        [body]="deletionBody(point)"
         (confirmed)="removeConsolidation(point)" (cancelled)="deleting.set(null)" />
     }
   `,
@@ -238,6 +280,8 @@ export class AccountCuration implements OnInit {
   protected readonly deleting = signal<Consolidation | null>(null);
   protected readonly expanded = signal<string | null>(null);
   protected readonly expandedChanges = signal<CurationChanges | null>(null);
+  protected readonly reference = computed(() => this.list()?.data[0] ?? null);
+  protected readonly history = computed(() => this.list()?.data.slice(1) ?? []);
   protected readonly headline = computed(() => consolidationHeadline(this.list()));
   protected readonly sources = BALANCE_SOURCES;
   protected readonly today = isoDate(new Date());
@@ -260,8 +304,12 @@ export class AccountCuration implements OnInit {
   }
 
   protected statusLabel(point: Consolidation): string {
-    if (point.status === 'intact') return 'Intacta';
-    return point.status === 'affected' ? 'Afectada' : 'Afectada por una anterior';
+    return { current: 'Vigente', affected: 'Afectada', superseded: 'Sustituida', partial: 'Parcial' }[point.status];
+  }
+
+  protected deletionBody(point: Consolidation): string {
+    const body = `Se borra la declaración del ${longDate(point.as_of)}. Los movimientos y saldos no cambian.`;
+    return point.status !== 'superseded' && this.history().length ? `${body} La anterior volverá a ser la referencia de la cuenta.` : body;
   }
 
   protected total(changes: CurationChanges): number {

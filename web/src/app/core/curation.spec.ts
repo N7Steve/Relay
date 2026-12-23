@@ -24,14 +24,20 @@ describe('draftArguments', () => {
 describe('consolidationHeadline', () => {
   const point = { as_of: '2026-11-30' } as never;
 
-  it('distinguishes never consolidated, intact and affected accounts', () => {
+  const state = { balanced: true, recalculating: false };
+
+  it('distinguishes never consolidated, current, unbalanced, affected and partial consolidations', () => {
     expect(consolidationHeadline(null).tone).toBe('none');
-    expect(consolidationHeadline({ consolidated_through: null, latest_status: null, data: [] }).tone).toBe('none');
-    expect(consolidationHeadline({ consolidated_through: '2026-11-30', latest_status: 'intact', data: [point] })).toEqual({
+    expect(consolidationHeadline({ consolidated_through: null, latest_status: null, balanced: null, recalculating: false, data: [] }).tone).toBe('none');
+    expect(consolidationHeadline({ ...state, consolidated_through: '2026-11-30', latest_status: 'current', data: [point] })).toEqual({
       tone: 'ok',
       label: 'Consolidada hasta el 30 de noviembre de 2026',
     });
-    expect(consolidationHeadline({ consolidated_through: null, latest_status: 'affected', data: [point] }).tone).toBe('warning');
+    const drifted = { consolidated_through: '2026-11-30', latest_status: 'current' as const, balanced: false, data: [point] };
+    expect(consolidationHeadline({ ...drifted, recalculating: false }).label).toContain('el saldo no cuadra');
+    expect(consolidationHeadline({ ...drifted, recalculating: true }).tone).toBe('ok');
+    expect(consolidationHeadline({ ...state, consolidated_through: null, latest_status: 'affected', data: [point] }).label).toContain('afectada');
+    expect(consolidationHeadline({ ...state, consolidated_through: null, latest_status: 'partial', data: [point] }).label).toContain('parcial');
   });
 });
 

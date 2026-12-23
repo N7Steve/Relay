@@ -19,7 +19,9 @@ class Family::BackupTest < ActiveSupport::TestCase
     @source.knowledge_entries.create!(title: "Global rule", body: "Text", concepts: [ "IBERDROLA" ], status: "validated", user: owner, last_channel: "web")
     @source.knowledge_entries.create!(title: "Checking rule", body: "Text", account: @account, user: member, last_channel: "mcp")
     rows = Account::CurationSnapshot.rows(@account, from: nil, to: Date.new(2026, 10, 31))
-    @account.consolidations.create!(as_of: Date.new(2026, 10, 31), balance: 860, currency: "EUR", snapshot: rows, entries_count: rows.size,
+    expense.transaction.update_column(:household_user_ids, [ member.id ])
+    certified = Account::CertifiedSnapshot.rows(@account, from: nil, to: Date.new(2026, 10, 31))
+    @account.consolidations.create!(as_of: Date.new(2026, 10, 31), balance: 860, currency: "EUR", snapshot: certified, entries_count: rows.size,
       created_by: owner, channel: "web")
     @account.review_points.create!(window_start: Date.new(2026, 9, 1), window_end: Date.new(2026, 10, 31), snapshot: rows, entries_count: rows.size,
       channel: "mcp")
@@ -43,6 +45,7 @@ class Family::BackupTest < ActiveSupport::TestCase
     viewer = @target.users.find_by!(role: "admin")
     assert_equal 0, point.changes(viewer: viewer).values_at(:modified_count, :deleted_count, :added_count).sum,
       "a restored consolidation still matches the restored ledger"
+    assert_equal [ restored_member.id ], row["household_user_ids"]
     assert_equal rows.size, account.review_points.sole.entries_count
   end
 

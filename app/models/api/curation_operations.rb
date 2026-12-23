@@ -55,14 +55,13 @@ module Api::CurationOperations
 
   def list_consolidations(args)
     record = account(args.fetch("account_id"))
-    statuses = Account::Consolidation.statuses(record, viewer: user, limit: args.fetch("changes_limit", 20))
-    latest_intact = statuses.reverse.find { |row| row[:status] == "intact" }
+    rows = Account::Consolidation.assess(record, viewer: user, limit: args.fetch("changes_limit", 20))
+    reference = rows.first
     page, limit = args.fetch("page", 1), args.fetch("per_page", 25)
-    rows = statuses.reverse
     { account_id: record.id, account_name: record.name, currency: record.currency,
-      consolidated_through: statuses.last && statuses.last[:status] == "intact" ? statuses.last[:consolidation].as_of.iso8601 : nil,
-      last_intact_as_of: latest_intact&.dig(:consolidation)&.as_of&.iso8601,
-      latest_status: statuses.last&.dig(:status),
+      consolidated_through: reference && reference[:status] == "current" ? reference[:consolidation].as_of.iso8601 : nil,
+      latest_status: reference&.dig(:status),
+      balanced: reference&.dig(:balanced),
       recalculating: record.syncing?,
       data: rows.slice((page - 1) * limit, limit).to_a.map { |row| consolidation_json(row) },
       pagination: { page: page, per_page: limit, total_count: rows.size, next_page: page * limit < rows.size ? page + 1 : nil } }
@@ -74,9 +73,8 @@ module Api::CurationOperations
     invalid!("as_of cannot be in the future") if as_of > Date.current
     point = Account::Consolidation.declare!(account: record, as_of: as_of, balance: decimal(args.fetch("balance")), created_by: user,
       channel: access.channel, balance_source: args.fetch("balance_source", "manual"), notes: args["notes"])
-    status = Account::Consolidation.statuses(record, viewer: user, limit: 0).find { |row| row[:consolidation].id == point.id }
-    consolidation_json(status)
-  rescue Account::Consolidation::BalanceMismatch => error
+    consolidation_json(Account::Consolidation.assess(record, viewer: user, limit: 0).find { |row| row[:consolidation].id == point.id })
+  rescue Account::Consolidation::Refused => error
     invalid!(error.message)
   end
 
@@ -173,13 +171,12 @@ module Api::CurationOperations
 
     def consolidation_json(row)
       point = row.fetch(:consolidation)
-      changes = row.fetch(:changes)
       { id: point.id, account_id: point.account_id, as_of: point.as_of.iso8601, balance: point.balance.to_d.to_s("F"), currency: point.currency,
-        balance_source: point.balance_source, notes: point.notes, window_start: point.window_start&.iso8601, entries_count: point.entries_count,
+        balance_source: point.balance_source, notes: point.notes, coverage: point.partial? ? "partial" : "full",
+        window_start: point.window_start&.iso8601, entries_count: point.entries_count,
         created_by_name: point.created_by&.display_name, channel: point.channel, created_at: point.created_at.iso8601,
         status: row.fetch(:status), current_balance: row[:current_balance]&.to_s("F"), balance_difference: row[:balance_difference]&.to_s("F"),
-        affected_by: row[:affected_by] && { id: row[:affected_by].id, as_of: row[:affected_by].as_of.iso8601 },
-        changes: changes, capabilities: { delete: access.allowed?(point.account, :write) } }
+        balanced: row[:balanced], changes: row.fetch(:changes), capabilities: { delete: access.allowed?(point.account, :write) } }
     end
 
     def review_point_json(point, with_counts: false)

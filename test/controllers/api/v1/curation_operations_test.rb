@@ -121,18 +121,39 @@ class Api::V1::CurationOperationsTest < ActionDispatch::IntegrationTest
     invoke("create_consolidation", account_id: @account.id, as_of: 2.days.ago.to_date.iso8601, balance: "802", balance_source: "statement",
       notes: "Extracto", idempotency_key: "c2")
     assert_response :success, response.body
-    assert_equal [ "intact", "statement", "802.0" ], response.parsed_body.values_at("status", "balance_source", "balance")
+    assert_equal [ "current", "full", "statement", "802.0" ], response.parsed_body.values_at("status", "coverage", "balance_source", "balance")
 
     @entry.update!(name: "Remuneración")
     invoke("list_consolidations", account_id: @account.id)
     assert_response :success, response.body
     body = response.parsed_body
     assert_nil body["consolidated_through"]
-    assert_equal "affected", body["data"].sole["status"]
+    assert_equal "affected", body["latest_status"]
+    assert_equal 1, body["data"].sole.dig("changes", "modified_count")
 
     member_key = api_key(@member, %w[read_write])
     invoke("delete_consolidation", consolidation_id: body["data"].sole["id"], idempotency_key: "c3", key: member_key)
     assert_response :not_found
+  end
+
+  test "a new consolidation takes over from an affected one, which stays in the history" do
+    invoke("create_consolidation", account_id: @account.id, as_of: 2.days.ago.to_date.iso8601, balance: "802", idempotency_key: "n1")
+    first = response.parsed_body["id"]
+    @entry.update!(name: "Remuneración")
+    invoke("create_consolidation", account_id: @account.id, as_of: Date.current.iso8601, balance: "802", idempotency_key: "n2")
+    assert_response :success, response.body
+    second = response.parsed_body["id"]
+    Account::Recalculator.new(@account).recalculate
+
+    invoke("list_consolidations", account_id: @account.id)
+    body = response.parsed_body
+    assert_equal [ Date.current.iso8601, "current", true ], body.values_at("consolidated_through", "latest_status", "balanced")
+    assert_equal [ [ second, "current" ], [ first, "superseded" ] ], body["data"].map { |row| row.values_at("id", "status") }
+    assert_nil body["data"].last["changes"], "a superseded one is not compared with the ledger"
+
+    invoke("create_consolidation", account_id: @account.id, as_of: 1.day.ago.to_date.iso8601, balance: "802", idempotency_key: "n3")
+    assert_response :unprocessable_entity
+    assert_includes response.parsed_body["message"], "already consolidated through"
   end
 
   test "verifies explicit operations and targets through the shared adapter" do

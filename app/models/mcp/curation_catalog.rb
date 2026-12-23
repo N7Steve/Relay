@@ -61,17 +61,23 @@ class Mcp::CurationCatalog
           "conventions and propose knowledge entries or updates. A single correction is not a rule; ask when unsure."),
       c.definition("list_consolidations", c::PAGE.merge(account_id: c::ID, changes_limit: { type: "integer", minimum: 0, maximum: 100 }),
         required: %w[account_id], read: true,
-        description: "Consolidation points of an account, newest first. A consolidation is the user's declaration that the balance and the " \
-          "curation of every movement dated on or before as_of are correct. Each reports intact, affected (its movements or the balance on " \
-          "its date changed since) or affected_by_earlier. consolidated_through is the latest date still intact. A consolidated account is " \
-          "not the same as a mathematically balanced one."),
+        description: "Consolidations of an account, latest declared first. Each is the user's certification that the balance and the curation " \
+          "of every movement dated on or before as_of were correct when declared, regardless of earlier ones. The first is the reference: " \
+          "current, or affected when a relevant change (amount, date, name, category, merchant, tags, grouping, notes, transfers, splits, " \
+          "sharing; not bank references nor technical data) touched its period since; changes lists them. Earlier ones are superseded, kept " \
+          "for audit. partial marks one declared under the former model, covering only its own period: the account needs a new one. " \
+          "consolidated_through is the certified date while the reference is current. balanced tells whether Relay's balance on that date " \
+          "still equals the certified one: a mathematically balanced account is not the same as a consolidated one."),
       c.definition("create_consolidation", { account_id: c::ID, as_of: c::DATE, balance: c::MONEY,
         balance_source: { type: "string", enum: Account::Consolidation::SOURCES }, notes: text.call(2000) }, required: %w[account_id as_of balance],
-        description: "Declare an account consolidated through as_of (inclusive) at the given available balance. Only propose it when the " \
-          "user explicitly confirms. Relay recalculates its own balance for that day and refuses unless it matches to the cent. Movements " \
-          "recorded for pending holds count, as money already committed. Later edits stay possible and are reported."),
+        description: "Certify an account's whole history through as_of (inclusive) at the given available balance. It replaces any earlier " \
+          "consolidation as the reference, even an affected one, which need not be deleted. Only propose it when the " \
+          "user explicitly confirms. Relay recalculates its own balance for that day and refuses unless it matches to the cent, or when a " \
+          "current consolidation already covers a later date. Movements recorded for pending holds count, as money already committed. " \
+          "Later edits stay possible and are reported."),
       c.definition("delete_consolidation", { consolidation_id: c::ID }, required: %w[consolidation_id], destructive: true,
-        description: "Remove a consolidation point declared by mistake. Movements and balances are not affected."),
+        description: "Remove a consolidation declared by mistake; the previous one becomes the reference again, compared with the live ledger. " \
+          "Never needed to consolidate anew. Movements and balances are not affected."),
       c.definition("verify_proposal", { change_set_id: c::ID, open_proposal: c::BOOLEAN,
         operations: { type: "array", maxItems: Mcp::ChangeSet::MAX_OPERATIONS, items: operation },
         targets: { type: "array", maxItems: ProposalVerification::MAX_TARGETS, items: target } }, read: true,

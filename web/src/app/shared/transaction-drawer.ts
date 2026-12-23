@@ -156,8 +156,8 @@ type AccountLike = Pick<Account, 'name' | 'logo_url' | 'account_type'> & { id: s
         }
         @if (current()?.consolidated_through; as consolidated) {
           <p class="alert alert--info txd-alert" role="note">
-            <relay-icon name="triangle-alert" />Pertenece a un período consolidado (hasta el {{ dateLabel(consolidated) }}). Puedes editarlo, pero la
-            consolidación quedará marcada como afectada.
+            <relay-icon name="triangle-alert" />Pertenece a un período consolidado (hasta el {{ dateLabel(consolidated) }}). Puedes editarlo, pero los
+            cambios relevantes dejarán la consolidación afectada.
           </p>
         }
 

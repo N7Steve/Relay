@@ -137,7 +137,11 @@ export interface CurationChanges {
   truncated: boolean;
 }
 
-export type ConsolidationStatus = 'intact' | 'affected' | 'affected_by_earlier';
+/**
+ * current/affected: the account's reference, the latest declared. superseded: kept for audit.
+ * partial: a reference declared under the former model, which only covers its own period.
+ */
+export type ConsolidationStatus = 'current' | 'affected' | 'superseded' | 'partial';
 
 export interface Consolidation {
   id: string;
@@ -147,6 +151,7 @@ export interface Consolidation {
   currency: string;
   balance_source: string;
   notes: string | null;
+  coverage: 'full' | 'partial';
   window_start: string | null;
   entries_count: number;
   created_by_name: string | null;
@@ -155,17 +160,20 @@ export interface Consolidation {
   status: ConsolidationStatus;
   current_balance: string | null;
   balance_difference: string | null;
-  affected_by: { id: string; as_of: string } | null;
-  changes: CurationChanges;
+  /** Whether Relay's balance on that date still equals the certified one (null: not calculated yet). */
+  balanced: boolean | null;
+  /** Null for superseded ones: only the reference is compared with the ledger. */
+  changes: CurationChanges | null;
   capabilities: { delete: boolean };
 }
 
 export interface ConsolidationList {
   account_id: string;
   consolidated_through: string | null;
-  last_intact_as_of: string | null;
   latest_status: ConsolidationStatus | null;
+  balanced: boolean | null;
   recalculating: boolean;
+  /** Latest declared first: the first one is the reference. */
   data: Consolidation[];
 }
 
@@ -203,14 +211,19 @@ export interface ReviewPointChanges extends ReviewPoint {
   changes: CurationChanges;
 }
 
-/** The headline of an account's consolidation state: never consolidated, intact through a date, or affected. */
-export function consolidationHeadline(list: Pick<ConsolidationList, 'consolidated_through' | 'latest_status' | 'data'> | null): {
+/** The headline of an account's consolidation state: never consolidated, consolidated through a date (balanced or not), affected or partial. */
+export function consolidationHeadline(list: Pick<ConsolidationList, 'consolidated_through' | 'latest_status' | 'balanced' | 'recalculating' | 'data'> | null): {
   tone: 'ok' | 'warning' | 'none';
   label: string;
 } {
   if (!list || !list.data.length) return { tone: 'none', label: 'Sin consolidar' };
-  if (list.consolidated_through) return { tone: 'ok', label: `Consolidada hasta el ${longDate(list.consolidated_through)}` };
-  return { tone: 'warning', label: `Consolidación del ${longDate(list.data[0].as_of)} afectada por cambios posteriores` };
+  if (list.consolidated_through) {
+    const label = `Consolidada hasta el ${longDate(list.consolidated_through)}`;
+    return list.balanced === false && !list.recalculating ? { tone: 'warning', label: `${label}, pero el saldo no cuadra` } : { tone: 'ok', label };
+  }
+  const date = longDate(list.data[0].as_of);
+  if (list.latest_status === 'partial') return { tone: 'warning', label: `Consolidación parcial del ${date}: consolida de nuevo` };
+  return { tone: 'warning', label: `Consolidación del ${date} afectada por cambios posteriores` };
 }
 
 const longFormat = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -233,6 +246,21 @@ export const CHANGE_FIELD_LABELS: Record<string, string> = {
   kind: 'Tipo',
   transfer_id: 'Transferencia',
   parent_entry_id: 'División',
+  shared_expense: 'Gasto compartido',
+  household_user_ids: 'Reparto del hogar',
+  household_adjustment: 'Ajuste del hogar',
+  household_contributor_id: 'Aportación de',
+  household_contribution_purpose: 'Destino de la aportación',
+  forecast_behavior: 'Comportamiento en previsiones',
+  investment_activity_label: 'Actividad de inversión',
+  qty: 'Cantidad',
+  price: 'Precio',
+  security_id: 'Valor',
+};
+
+const CHANGE_VALUE_LABELS: Record<string, Record<string, string>> = {
+  household_contribution_purpose: { common: 'Fondo común', specific: 'Gasto concreto' },
+  forecast_behavior: { normal: 'Normal', exceptional_once: 'Excepcional', irregular_recurring: 'Irregular recurrente' },
 };
 
 /** A before/after value of get_curation_changes as text. */
@@ -245,7 +273,7 @@ export function changeValue(field: string, value: unknown): string {
   }
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
   if (field === 'transfer_id' || field === 'parent_entry_id') return 'Vinculado';
-  return String(value);
+  return CHANGE_VALUE_LABELS[field]?.[String(value)] ?? String(value);
 }
 
 @Injectable({ providedIn: 'root' })

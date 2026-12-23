@@ -1,18 +1,19 @@
 # The curated state of an account's movements in a date window, stored as
-# plain JSON so it can be compared later with the live ledger. Consolidation
-# points use it to detect retroactive changes; review points use it to show an
-# agent what the user corrected after a sync. It is a picture of the ledger,
-# not a log of decisions, and never blocks editing.
+# plain JSON so it can be compared later with the live ledger. Review points
+# use it to show an agent what the user corrected after a sync; consolidations
+# extend it (Account::CertifiedSnapshot) to detect retroactive changes. It is a
+# picture of the ledger, not a log of decisions, and never blocks editing.
 #
 # Keys ending in _id/_ids are remapped by complete family backups.
 class Account::CurationSnapshot
   COMPARED_FIELDS = %w[date amount currency name notes excluded category_id merchant_id tag_ids kind transfer_id parent_entry_id].freeze
+  ASSOCIATIONS = %i[category merchant taggings transfer_as_outflow transfer_as_inflow].freeze
   NOTES_LIMIT = 500
 
   def self.rows(account, from:, to:)
     scope = account.entries.where("entries.date <= ?", to)
     scope = scope.where("entries.date >= ?", from) if from
-    scope.includes(entryable: [ :category, :merchant, :taggings, :transfer_as_outflow, :transfer_as_inflow ])
+    scope.includes(entryable: self::ASSOCIATIONS)
       .order(:date, :id).map { |entry| row(entry) }
   end
 
@@ -67,12 +68,7 @@ class Account::CurationSnapshot
       now = current[id]
       next unless now
 
-      fields = COMPARED_FIELDS.filter_map do |field|
-        old_value, new_value = comparable(field, row), comparable(field, now)
-        next if old_value == new_value
-
-        { field: field, before: display(field, row, old_value), after: display(field, now, new_value) }
-      end
+      fields = field_changes(row, now)
       { entry_id: id, transaction_id: now["transaction_id"], entryable_type: now["entryable_type"], date: now["date"], name: now["name"],
         amount: now["amount"], currency: now["currency"], changes: fields } if fields.any?
     end
@@ -93,6 +89,18 @@ class Account::CurationSnapshot
   end
 
   private
+    # Only what the stored row recorded can be compared.
+    def field_changes(row, now)
+      self.class::COMPARED_FIELDS.filter_map do |field|
+        next unless row.key?(field)
+
+        old_value, new_value = comparable(field, row), comparable(field, now)
+        next if old_value == new_value
+
+        { field: field, before: display(field, row, old_value), after: display(field, now, new_value) }
+      end
+    end
+
     def comparable(field, row)
       value = row[field]
       case field

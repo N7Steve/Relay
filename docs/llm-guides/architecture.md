@@ -265,7 +265,9 @@ conventions or hypotheses; global means all of that user's accounts), separate
 from the generic, user-agnostic MCP operating instructions. Never seed personal
 knowledge from migrations or code. `Account::ReviewPoint` and `Account::Consolidation` store an
 `Account::CurationSnapshot` of curated fields to report later corrections and
-retroactive changes. An applied MCP proposal captures review points itself for
+retroactive changes. Each consolidation certifies the whole history up to its
+date (`Account::CertifiedSnapshot`); the latest declared is the only one compared
+with the ledger, and never inherits the state of earlier ones. An applied MCP proposal captures review points itself for
 the accounts whose `Account::CurationState` token changed; the superseded point
 keeps the user's unanalyzed corrections as they stood before the proposal
 (`mcp_change_sets.curation_baseline`) until an agent reports them reviewed; consolidations are accepted only when Relay's recalculated

@@ -54,8 +54,7 @@ class Api::V1::TransactionsController < Api::V1::BaseController
     @split_parent_ids = Entry.where(parent_entry_id: @transactions.map { |transaction| transaction.entry.id })
       .distinct.pluck(:parent_entry_id).to_set
     @edit_locks = Transaction::EditPolicy.locks_for(@transactions)
-    @consolidated_through = Account::Consolidation.where(account_id: @transactions.map { |transaction| transaction.entry.account_id }.uniq)
-      .group(:account_id).maximum(:as_of)
+    @consolidated_through = Account::Consolidation.certified_dates(@transactions.map { |transaction| transaction.entry.account_id }.uniq)
 
     # Rails will automatically use app/views/api/v1/transactions/index.json.jbuilder
     render :index

@@ -39,7 +39,7 @@ class ProposalVerification
     candidate_ids = access.accounts.pluck(:id)
     before_state = Account::LedgerState.tokens(candidate_ids)
     dates = targets.transform_values { |target| target[:date] }
-    cutoffs = Account::Consolidation.where(account_id: candidate_ids).group(:account_id).maximum(:as_of)
+    cutoffs = Account::Consolidation.certified_dates(candidate_ids)
     consolidated_before = consolidation_tokens(cutoffs)
     outcomes, after_readings, after_state, consolidated_after = rehearse(rows, candidate_ids, before_state, targets.keys, dates, cutoffs)
     affected = (after_state.keys.select { |id| after_state[id] != before_state[id] } + targets.keys).uniq

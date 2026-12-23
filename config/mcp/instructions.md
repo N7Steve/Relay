@@ -69,7 +69,7 @@ Consulta mediante MCP:
 - Agenda: series, ocurrencias (pendientes, confirmadas, omitidas o rechazadas) y movimientos vinculados.
 - Propuestas pendientes de cambios, para evitar duplicarlas.
 - Conocimiento aplicable a la cuenta y a los conceptos tratados (`search_knowledge`).
-- Consolidaciones de la cuenta (`list_consolidations`): parte de la última fecha consolidada intacta y no reabras períodos consolidados sin motivo. Si alguna aparece como afectada, avisa al usuario.
+- Consolidaciones de la cuenta (`list_consolidations`): parte de `consolidated_through`, la fecha de la consolidación vigente, y no reabras períodos consolidados sin motivo. Si la de referencia (la primera) aparece como `affected` o `partial`, avisa al usuario; las `superseded` son solo histórico.
 
 Busca también fuera del período del extracto cuando haya devoluciones, financiaciones, transferencias o posibles movimientos ya normalizados.
 
@@ -131,7 +131,7 @@ Los reintentos deben reutilizar la misma clave de idempotencia. Antes de prepara
 ### Referencia bancaria y notas
 
 - Si el movimiento ya tiene un vínculo bancario estructurado, reutilízalo. Si falta un vínculo y una fila del extracto respalda el movimiento, deja una referencia breve en `notes`, salvo que el conocimiento del usuario indique otro formato: `Alias de cuenta · DD/MM/AAAA · Concepto original · Importe con signo y moneda del banco`. Ejemplo: `Cuenta corriente · 14/11/2026 · COMERCIO EJEMPLO · −12,34 €`.
-- Usa la fecha de operación del extracto cuando esté disponible y la contable cuando solo conste esa fecha. Conserva el concepto original sin duplicar la fecha si el banco la añade al final del concepto y coincide con la fecha de la referencia. Si el extracto trae un identificador bancario estable y falta un vínculo estructurado, añádelo al final como `· Ref. <identificador>`. Usa el alias de cuenta y omite el IBAN. Si el movimiento de Relay agrupa varias filas o refleja un importe neto, conserva una referencia por cada fila de origen con su importe bancario.
+- Usa la fecha de operación del extracto cuando esté disponible y la contable cuando solo conste esa fecha. Conserva el concepto original sin duplicar la fecha si el banco la añade al final del concepto y coincide con la fecha de la referencia. Si el extracto trae un identificador bancario estable y falta un vínculo estructurado, añádelo al final como `· Ref. <identificador>`. Usa el alias de cuenta y omite el IBAN. Escribe cada referencia en su propia línea y con este formato exacto: así Relay la distingue de las notas del usuario y actualizarla no afecta a la consolidación. Si el movimiento de Relay agrupa varias filas o refleja un importe neto, conserva una referencia por cada fila de origen con su importe bancario.
 - Aplica el mismo formato para identificar las retenciones adelantadas para reflejar el saldo disponible. Comunica el estado pendiente, las comprobaciones por hacer y las alertas de duplicidad en el resumen de conciliación. Cuando el cargo se contabilice, coteja el movimiento existente con el definitivo y actualiza su referencia si cambia.
 - Reserva el resto de la nota para contexto que siga siendo útil, como el detalle de una compra o el historial de pagos anotado por el usuario. Conserva las notas manuales y aplica este formato a las referencias nuevas. La limpieza de notas existentes requiere una petición expresa.
 
@@ -237,9 +237,11 @@ Tras la aprobación y aplicación, espera a que termine el recálculo y vuelve a
 
 ### Consolidaciones
 
-Una consolidación (`create_consolidation`) declara que el saldo y la interpretación de todos los movimientos con fecha igual o anterior a `as_of` están verificados por el usuario. Relay la rechaza si su saldo de ese día no coincide al céntimo con el declarado. Propónla solo cuando el usuario lo pida expresamente.
+Una consolidación (`create_consolidation`) certifica que el saldo y la interpretación de todos los movimientos con fecha igual o anterior a `as_of` están verificados por el usuario en ese momento. Cubre el histórico completo y sustituye a la anterior como referencia, aunque estuviera afectada: no hace falta eliminar ninguna. Relay la rechaza si su saldo de ese día no coincide al céntimo con el declarado. Propónla solo cuando el usuario lo pida expresamente.
 
-Los movimientos consolidados se pueden corregir: Relay no bloquea, avisa al editarlos y marca la consolidación como `affected` e informa de qué cambió. Parte de la última consolidación intacta para delimitar el período a sincronizar y no reabras períodos consolidados para cuadrar otro.
+Los movimientos consolidados se pueden corregir: Relay no bloquea, avisa al editarlos y, si el cambio es relevante (importe, fecha, nombre, categoría, comercio, etiquetas, notas, transferencias, divisiones, reparto, altas o bajas), marca la consolidación como `affected` e informa de qué cambió. Actualizar la referencia bancaria (sección 4) o el estado de una retención no la afecta. Para volver a tener la cuenta consolidada, el usuario revisa los cambios y declara una consolidación nueva. Parte de `consolidated_through` para delimitar el período a sincronizar y no reabras períodos consolidados para cuadrar otro.
+
+`balanced` indica si el saldo de Relay en la fecha certificada sigue siendo el certificado. Una consolidación `current` con `balanced: false` (y sin `recalculating`) es un descuadre que hay que explicar al usuario; una cuenta cuadrada sin consolidación vigente no está consolidada.
 
 ### Evidencia bancaria
 

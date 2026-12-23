@@ -44,7 +44,7 @@ class Account < ApplicationRecord
   has_many :goal_pledges, dependent: :destroy
   # Bank evidence outlives the account: deleting it only unlinks the source.
   has_one :bank_evidence_source, class_name: "BankEvidence::Source", dependent: :nullify
-  # Curation: user-declared consolidation points, review baselines for agents
+  # Curation: consolidations certified by the user, review baselines for agents
   # and the users' semantic knowledge that applies only to this account.
   has_many :consolidations, class_name: "Account::Consolidation", dependent: :delete_all
   has_many :review_points, class_name: "Account::ReviewPoint", dependent: :delete_all

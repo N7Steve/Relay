@@ -11,7 +11,8 @@ propuestas ([contrato](docs/api/curation.md)). Preservar: las instrucciones MCP
 son genéricas y agnósticas respecto al usuario; el conocimiento es personal de
 cada usuario (las globales lo son para ese usuario), se puebla por la API/MCP y
 nunca desde migraciones, y distingue validadas de hipótesis; las consolidaciones solo se aceptan si el saldo nativo
-coincide al céntimo, conservan historial y avisan sin bloquear; los puntos de
+coincide al céntimo, conservan historial y avisan sin bloquear; cada una certifica el histórico completo y la última
+declarada es la única referencia, sin heredar el estado de las anteriores ni afectarse por referencias bancarias (23 de diciembre de 2026); los puntos de
 revisión son fotos, no un registro de decisiones; Relay los crea al aplicar
 una propuesta en cada cuenta cuya curación cambió y el punto sustituido conserva
 las correcciones aún no analizadas tal como estaban antes de la propuesta;

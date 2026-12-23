@@ -3286,9 +3286,9 @@ components:
           type: string
           format: date
           nullable: true
-          description: Date of the account's latest consolidation when it covers this
-            movement. Editing is still allowed; that consolidation is then reported
-            as affected
+          description: Date of the account's reference consolidation when it covers
+            this movement. Editing is still allowed; a relevant change then marks
+            that consolidation as affected
         classification:
           type: string
         account:
@@ -29789,12 +29789,18 @@ paths:
         required: true
   "/api/v1/actions/list_consolidations":
     post:
-      summary: Consolidation points of an account, newest first. A consolidation is
-        the user's declaration that the balance and the curation of every movement
-        dated on or before as_of are correct. Each reports intact, affected (its movements
-        or the balance on its date changed since) or affected_by_earlier. consolidated_through
-        is the latest date still intact. A consolidated account is not the same as
-        a mathematically balanced one.
+      summary: 'Consolidations of an account, latest declared first. Each is the user''s
+        certification that the balance and the curation of every movement dated on
+        or before as_of were correct when declared, regardless of earlier ones. The
+        first is the reference: current, or affected when a relevant change (amount,
+        date, name, category, merchant, tags, grouping, notes, transfers, splits,
+        sharing; not bank references nor technical data) touched its period since;
+        changes lists them. Earlier ones are superseded, kept for audit. partial marks
+        one declared under the former model, covering only its own period: the account
+        needs a new one. consolidated_through is the certified date while the reference
+        is current. balanced tells whether Relay''s balance on that date still equals
+        the certified one: a mathematically balanced account is not the same as a
+        consolidated one.'
       tags:
       - Daily operations
       security:
@@ -29849,11 +29855,13 @@ paths:
         required: true
   "/api/v1/actions/create_consolidation":
     post:
-      summary: Declare an account consolidated through as_of (inclusive) at the given
-        available balance. Only propose it when the user explicitly confirms. Relay
-        recalculates its own balance for that day and refuses unless it matches to
-        the cent. Movements recorded for pending holds count, as money already committed.
-        Later edits stay possible and are reported.
+      summary: Certify an account's whole history through as_of (inclusive) at the
+        given available balance. It replaces any earlier consolidation as the reference,
+        even an affected one, which need not be deleted. Only propose it when the
+        user explicitly confirms. Relay recalculates its own balance for that day
+        and refuses unless it matches to the cent, or when a current consolidation
+        already covers a later date. Movements recorded for pending holds count, as
+        money already committed. Later edits stay possible and are reported.
       tags:
       - Daily operations
       security:
@@ -29908,8 +29916,9 @@ paths:
         required: true
   "/api/v1/actions/delete_consolidation":
     post:
-      summary: Remove a consolidation point declared by mistake. Movements and balances
-        are not affected.
+      summary: Remove a consolidation declared by mistake; the previous one becomes
+        the reference again, compared with the live ledger. Never needed to consolidate
+        anew. Movements and balances are not affected.
       tags:
       - Daily operations
       security:

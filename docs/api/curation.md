@@ -15,13 +15,14 @@ de una API, un extracto, una captura o el propio usuario.
 | --- | --- | --- | --- |
 | Conocimiento semántico | `KnowledgeEntry` (`knowledge_entries`) | Entradas de texto de un usuario que explican cómo interpretar, nombrar, clasificar y agrupar sus movimientos | Instrucciones de operación, reglas automáticas, un motor de reglas o conocimiento compartido de la instalación |
 | Punto de revisión | `Account::ReviewPoint` (`account_review_points`) | Foto de la curación de una cuenta tras una sincronización o auditoría, para ver después qué corrigió el usuario | Un registro de decisiones, ni una declaración de que la cuenta está bien |
-| Consolidación | `Account::Consolidation` (`account_consolidations`) | Declaración del usuario de que saldo y curación son correctos hasta una fecha, con su saldo verificado | Un bloqueo de edición |
+| Consolidación | `Account::Consolidation` (`account_consolidations`) | Certificación del usuario de que saldo y curación de todo el histórico son correctos hasta una fecha, con su saldo verificado | Un bloqueo de edición, ni un tramo de una cadena |
 | Verificación de propuestas | `ProposalVerification` (PORO) | Ensayo determinista de operaciones con las reglas nativas, que se revierte siempre | Una simulación aproximada del modelo de IA ni un generador de ajustes |
 
 `Account::CurationSnapshot` es el componente común: guarda en JSON los campos
 curados de los movimientos de una ventana de fechas (fecha, importe, moneda,
 nombre, notas, exclusión, categoría, comercio, etiquetas, tipo, transferencia y
-división) y los compara con el libro vivo. `Account::LedgerState` resume en un
+división) y los compara con el libro vivo. Las consolidaciones lo amplían con
+`Account::CertifiedSnapshot`. `Account::LedgerState` resume en un
 token el estado que afecta a los saldos (existencia, fechas, importes, monedas y
 estructura de división); los cambios de nombre o categoría no lo alteran.
 `Account::BalanceProbe` mide el saldo de fin de día con `Account::Recalculator`
@@ -118,30 +119,103 @@ mezcla ni las borra:
 
 ## Consolidaciones
 
+> Una consolidación certifica el estado íntegro del histórico hasta una fecha en
+> el instante de su creación. Solo los cambios relevantes posteriores a esa
+> certificación pueden invalidarla.
+
 - **Límite temporal inequívoco.** `as_of` es inclusivo: entran todos los
-  movimientos con fecha igual o anterior, sea cual sea su estado bancario. Los
-  movimientos que Relay registra para retenciones pendientes forman parte del
-  saldo disponible, que es el que se declara. Cuando la retención se contabiliza
-  se actualiza el mismo movimiento, sin duplicarlo.
+  movimientos con fecha igual o anterior, sea cual sea su estado bancario y
+  hubiera o no consolidaciones previas. Los movimientos que Relay registra para
+  retenciones pendientes forman parte del saldo disponible, que es el que se
+  declara. Cuando la retención se contabiliza se actualiza el mismo movimiento,
+  sin duplicarlo.
 - **Solo si cuadra.** Relay recalcula su saldo nativo de ese día y rechaza la
   consolidación si no coincide al céntimo con el declarado. Se registra el
   origen del saldo (`manual`, `statement`, `bank_api`, `screenshot`,
   `bank_evidence`, `other`) y notas.
-- **Historial.** Se conservan todas; se pueden eliminar por error sin tocar
-  movimientos ni saldos. Cada consolidación guarda la foto de su ventana: desde
-  el día siguiente a la consolidación anterior (o todo el historial si es la
-  primera).
-- **Avisos retroactivos sin bloqueo.** `list_consolidations` informa por punto
-  `intact`, `affected` (cambió algún movimiento de su ventana o el saldo de su
-  fecha, con el detalle) o `affected_by_earlier` (una consolidación anterior,
-  que también cubre, está afectada). `consolidated_through` es la última fecha
-  intacta. El saldo comparado es el materializado; mientras la cuenta recalcula
-  se indica `recalculating`. `verify_proposal` avisa cuando una propuesta toca
-  movimientos consolidados, y la API de movimientos expone
-  `consolidated_through` para que Relay web avise al editar uno (sin bloquear).
-- **Cuadrada no es consolidada.** Una cuenta está matemáticamente cuadrada
-  cuando su saldo coincide con el objetivo (`verify_proposal` con `targets`); está
-  consolidada cuando el usuario lo declara.
+- **Independientes.** La última declarada es la **referencia** de la cuenta y
+  la única que se compara con el libro vivo. No hereda nada de las anteriores,
+  que quedan como histórico de auditoría con su foto original. No hace falta
+  borrar ninguna para volver a tener la cuenta consolidada. Mientras la
+  referencia siga vigente se rechaza declarar otra con fecha anterior, que ya
+  está cubierta; si está afectada, sí se puede.
+- **Sin bloqueo.** Los movimientos consolidados se pueden editar.
+  `verify_proposal` avisa cuando una propuesta toca movimientos consolidados, y
+  la API de movimientos expone `consolidated_through` para que Relay web avise
+  al editar uno.
+
+### Estados
+
+| `status` | Significado |
+| --- | --- |
+| `current` (vigente) | Referencia sin cambios relevantes en su período desde que se declaró |
+| `affected` (afectada) | Referencia con cambios relevantes; `changes` los detalla |
+| `superseded` (sustituida) | Declarada antes que la referencia; no se vuelve a evaluar (`changes: null`) |
+| `partial` (parcial) | Referencia del modelo anterior que solo cubre su propio período (ver compatibilidad) |
+
+`list_consolidations` las devuelve de la más reciente a la más antigua por
+momento de declaración: la primera es la referencia. `consolidated_through` es
+su fecha solo si está vigente y `latest_status` su estado. Al borrar la
+referencia, la anterior vuelve a serlo y se compara de nuevo con el libro.
+
+### Qué afecta a una consolidación
+
+`Account::CertifiedSnapshot` guarda la foto y decide qué es relevante:
+
+- **Sí:** altas y bajas dentro del período (o mover un movimiento dentro o fuera
+  de él); fecha, importe, moneda, nombre, exclusión, categoría, comercio,
+  etiquetas, tipo, transferencia y división; gasto compartido, reparto, ajuste y
+  aportaciones del hogar; comportamiento en previsiones; actividad de inversión,
+  cantidad, precio y valor de una operación; y las notas del usuario.
+- **No:** referencias bancarias, evidencia bancaria, estado de contabilización de
+  una retención, identificadores y metadatos del proveedor, protecciones, y el
+  nombre que Relay genera para las valoraciones.
+
+**Notas y referencias bancarias.** Ambas conviven en `notes`.
+`Entry::BankReferenceNotes` reconoce como referencia una línea completa con el
+formato que siguen los agentes (`Alias · DD/MM/AAAA · Concepto · Importe con
+signo y moneda`, con `· Ref. <id>` opcional) o solo `Ref. <id>`, y la aparta al
+comparar. Cualquier otro texto se considera del usuario: ante la duda la
+consolidación queda afectada, nunca al revés. No se modifica ninguna nota. Los
+puntos de revisión siguen comparando la nota completa.
+
+### Cuadrada no es consolidada
+
+El saldo se informa aparte del estado: `balance` (certificado),
+`current_balance` (el de Relay en esa fecha), `balance_difference` y `balanced`.
+Una diferencia de saldo sin cambios en el período no marca la consolidación como
+afectada, porque nada de lo certificado ha cambiado; pero se avisa. Ocurre
+mientras la cuenta recalcula (`recalculating`), en cuentas con historial inverso
+(saldo anclado a hoy: un movimiento posterior desplaza los saldos anteriores) o
+por precios y tipos de cambio. Una cuenta también puede cuadrar (`verify_proposal`
+con `targets`) sin estar consolidada.
+
+### Compatibilidad con las consolidaciones del modelo anterior
+
+Hasta el 23 de diciembre de 2026 cada consolidación guardaba solo la foto de su
+ventana (desde la anterior) y `affected_by_earlier` encadenaba los estados: una
+consolidación nueva no podía certificar los períodos anteriores, así que
+heredaba sus cambios aunque el usuario los hubiera revisado.
+
+No hay migración de datos: el esquema es el mismo y ninguna fila se reescribe.
+Al leerlas,
+
+- las que tienen `window_start` son `coverage: partial`: como referencia
+  aparecen como `partial` y no consolidan la cuenta; hay que declarar una nueva;
+- las que no lo tienen ya contenían la foto de todo el historial y siguen siendo
+  completas. Solo se compara lo que registraron (sin reparto ni previsiones, y
+  las notas hasta 500 caracteres).
+
+La API deja de devolver `intact`, `affected_by_earlier`, `affected_by` y
+`last_intact_as_of`.
+
+### Coste
+
+Cada consolidación guarda la foto completa: con 5.000 movimientos, unos 0,6 MB
+en la base de datos (4 MB de JSON en una copia de seguridad), unos 2 s al
+declararla y 1,5 s al consultarla (medido en el entorno de pruebas). Las
+sustituidas no se cargan ni se comparan. No se guardan diferencias entre fotos
+porque volverían a depender unas de otras.
 
 ## Verificación matemática de propuestas
 
@@ -188,8 +262,9 @@ cuyo estado cambió y las de los objetivos.
   por texto, estado, tema y ámbito; alta, edición, validación y borrado; aviso
   de entradas que comparten conceptos.
 - **Cuenta → Consolidación y revisión** (menú de la cuenta, y la marca bajo el
-  saldo): estado de consolidación con el detalle de cambios, alta con el saldo
-  verificado y su origen, historial, y puntos de revisión con las correcciones
+  saldo): consolidación de referencia con su fecha, saldo certificado, saldo de
+  Relay, diferencia y cambios relevantes; alta con el saldo verificado y su
+  origen; consolidaciones anteriores en un desplegable; y puntos de revisión con las correcciones
   posteriores (pendientes de analizar o ya analizadas).
 - **Editor de movimientos**: aviso no bloqueante cuando el movimiento pertenece
   a un período consolidado.
@@ -242,10 +317,13 @@ aunque contenga referencias `pending:`).
 
 - Las fotos guardan los nombres de categoría y comercio del momento; las
   etiquetas se nombran con las actuales (una etiqueta borrada deja de compararse).
-- El estado de una consolidación usa saldos materializados: durante un recálculo
-  puede no reflejar todavía el último cambio (se indica `recalculating`).
-- Borrar una consolidación intermedia deja sin vigilar su ventana salvo por la
-  comparación de saldo de las posteriores.
+- La diferencia de saldo de una consolidación usa saldos materializados: durante
+  un recálculo puede no reflejar todavía el último cambio (se indica
+  `recalculating`).
+- Una referencia bancaria escrita en otro formato cuenta como nota del usuario:
+  cambiarla afecta a la consolidación.
+- Sustituir un movimiento por otro idéntico (borrar y volver a crear, o fusionar
+  un duplicado) afecta a la consolidación: es una baja y un alta.
 - La guarda de estado de partida no detecta cambios solo de etiquetas, nombres o
   categorías, por diseño. Una edición posterior del usuario en el mismo campo
   que una operación aprobada sigue siendo sustituida por la operación (contrato
