@@ -97,5 +97,15 @@ class PrivateRegistryTest(unittest.TestCase):
                 release_local.verify_private_image(image)
 
 
+class SignerDigestsTest(unittest.TestCase):
+    def test_reads_every_apksigner_format(self):
+        a, b = "a" * 64, "b" * 64
+        old = f"Signer #1 certificate DN: CN=Relay\nSigner #1 certificate SHA-256 digest: {a}\nSigner #1 certificate SHA-1 digest: {'c' * 40}\n"
+        new = f"V2 Signer: certificate SHA-256 digest: {a}\r\nV3.1 Signer: certificate SHA-256 digest: {b}\r\n"
+        self.assertEqual({a}, release_local.signer_digests(old))
+        self.assertEqual({a, b}, release_local.signer_digests(new))
+        self.assertEqual(set(), release_local.signer_digests("DOES NOT VERIFY\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

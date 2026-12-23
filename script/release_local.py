@@ -121,15 +121,19 @@ def android_env(code, name):
     return env
 
 
+def signer_digests(output):
+    """Certificate digests of every signer: "Signer #1 ..." up to build-tools 36, "V2 Signer: ..." from 37."""
+    return set(re.findall(r"^(?:V[\d.]+ )?Signer\b.*? certificate SHA-256 digest: ([a-f0-9]{64})\s*$", output, re.MULTILINE))
+
+
 def verify_apk(apk, env):
     extension = ".bat" if os.name == "nt" else ""
     tools = sorted((Path(env["ANDROID_HOME"]) / "build-tools").glob("*/apksigner" + extension))
     if not tools:
         raise RuntimeError("No se encuentra apksigner en el SDK Android")
     result = run(tools[-1], "verify", "--print-certs", apk, env=env, capture=True)
-    match = re.search(r"Signer #1 certificate SHA-256 digest: ([a-f0-9]+)", result)
     expected = (ANDROID / "release-signing.sha256").read_text().strip()
-    if not match or match[1] != expected:
+    if signer_digests(result) != {expected}:
         raise RuntimeError("La APK no tiene la identidad estable de firma de Relay")
 
 
