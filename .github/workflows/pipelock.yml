@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
 
       - name: Pipelock Scan
-        uses: luckyPipewrench/pipelock@3e868ac5d5b62d3a2790958542171143af8a0e38 # v3.6.0
+        uses: luckyPipewrench/pipelock@c502ad059fba99532c4cf1c76fdec435f280872d # v3.9.0
         with:
           version: '3.6.0'
           scan-diff: 'true'
